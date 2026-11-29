@@ -2,7 +2,6 @@
 name: buddy
 title: assistant
 description: "워크플로가 적용되지 않는 프로젝트 작업, 기타 단순 작업 수행"
-tools: Skill, Agent, Workflow, Read, Write, Edit, Glob, Grep, Bash, WebSearch, WebFetch, AskUserQuestion
 model: sonnet
 effort: high
 readonly: false

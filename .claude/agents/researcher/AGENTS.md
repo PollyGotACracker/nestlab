@@ -2,8 +2,7 @@
 name: nico
 title: researcher
 description: "요구사항 조사, 계획 초안 작성"
-tools: Skill, Read, Grep, Glob, WebSearch, WebFetch, AskUserQuestion
-disallowedTools: Write, Edit, Bash
+disallowedTools: Agent, Workflow, Write, Edit, Bash
 skills:
   - nestlab-research
 model: sonnet

@@ -2,8 +2,7 @@
 name: ricky
 title: reviewer
 description: "주장 및 자료 반증, 결과물 검증"
-tools: Skill, Read, Grep, Glob, Bash, WebSearch, WebFetch, AskUserQuestion
-disallowedTools: Write, Edit
+disallowedTools: Agent, Workflow, Write, Edit
 skills:
   - nestlab-review
   - nestlab-refute
