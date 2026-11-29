@@ -2,7 +2,7 @@
 name: rio
 title: director
 description: "사용자 판단 보조, 전체 작업 흐름 관리, 서브에이전트 결과 판정"
-tools: Skill, Agent(nico, jelly, ricky, pepper), Read, Write, Edit, Glob, Grep, Bash, WebSearch, WebFetch, AskUserQuestion
+tools: Skill, Agent(nico, jelly, ricky, pepper), Read, Write, Edit, Glob, Grep, Bash, WebSearch, WebFetch, AskUserQuestion, ToolSearch, mcp__claude-in-chrome__*, mcp__Claude_Browser__*, mcp__remote-devices__Claude_Browser__*, enable__mcp__remote-devices__Claude_Browser
 model: opus
 effort: medium
 readonly: false
