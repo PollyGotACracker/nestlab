@@ -4,7 +4,7 @@ title: README 문서 스킬
 description: "저장소를 조사해 프로젝트 README를 작성하거나 갱신할 때 사용한다."
 type: skill
 created: 2026-10-16
-modified: 2026-11-27
+modified: 2026-11-29
 ---
 
 ## 공통 규칙

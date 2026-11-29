@@ -4,7 +4,7 @@ title: 기술 문서 스킬
 description: "기술의 특징, 개념, 다른 기술과의 비교, 주요 API를 문서로 기록할 때 사용한다."
 type: skill
 created: 2026-10-16
-modified: 2026-11-27
+modified: 2026-11-29
 ---
 
 ## 공통 규칙
