@@ -105,6 +105,7 @@ Discord 채널의 웹훅 봇 목록
 
 - [GitHub CLI(gh)](https://github.com/cli/cli)
 - Claude/Codex Browser MCP
+- Notion MCP
 - [Anthropics/skills](https://github.com/anthropics/skills)
 - [DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail)
 - [inkeep/open-knowledge-skills](https://github.com/inkeep/open-knowledge-skills)
