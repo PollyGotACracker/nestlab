@@ -450,7 +450,7 @@ def strip_comments(text: str) -> str:
             if not line:
                 dropped = True
                 continue
-        elif not line.strip() and dropped and out and not out[-1].strip():
+        elif not line.strip() and dropped and (not out or not out[-1].strip()):
             continue
         dropped = False
         opening = re.match(r"^ {0,3}(`{3,}|~{3,})", line)
