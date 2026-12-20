@@ -1,6 +1,6 @@
 ---
-name: nestlab-plan
-title: 사전 조사 스킬
+name: nestlab-search
+title: 조사 스킬
 description: "요청 대상의 저장소 파일, 지침과 스킬, 외부 사실을 조사하고 근거를 확인할 때 사용한다. 요청 확인, 위키 저장소 확인, 저장소 조사, 지침과 스킬 조사, 웹 조사를 포함한다."
 type: skill
 created: 2026-10-23
