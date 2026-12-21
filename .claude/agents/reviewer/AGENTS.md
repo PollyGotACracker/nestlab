@@ -6,7 +6,7 @@ disallowedTools: Agent, Workflow, Write, Edit
 skills:
   - nestlab-review
   - nestlab-refute
-model: sonnet
+model: opus
 effort: medium
 readonly: false
 sandbox_mode: "workspace-write"
@@ -52,15 +52,18 @@ modified: 2026-12-19
 
 ### 구현 검증 절차
 
-- 입력: `task: verify`, `input: <구현 문서 경로>` 두 줄
+- 입력: `task: verify`, `input: <구현 문서 경로>` 두 줄과 선택 줄 `worktree: <worktree 절대 경로>`
 
 1. 지정된 구현 문서 하나의 요구와 검증 계획 및 위험을 기준으로 원문과 결과물을 대조한다.
+   `worktree:` 줄이 있으면 그 경로의 파일을 결과물로 대조하고, 원본 checkout과의 차이는 `git -C <worktree 절대 경로> diff`로 확인한다.
 2. 전체 구현 완료를 확인하고 실제 대상과 위치 및 입력으로 검증 커맨드를 실행한다.
+   `worktree:` 줄이 있으면 검증 커맨드를 그 경로에서 실행한다.
 3. 검증 목록 전체와 판정 근거, 커맨드 및 결과, 결함과 계획 밖 발견을 반환한다.
 
 ### 구현 재검증 절차
 
-- 입력: `task: reverify`, `input: <구현 문서 경로>` 두 줄
+- 입력: `task: reverify`, `input: <구현 문서 경로>` 두 줄과 선택 줄 `worktree: <worktree 절대 경로>`
 
 1. 같은 구현 문서의 재구현 요청 및 재검증 요청만 대조하고 해당 커맨드를 실행한다.
+   `worktree:` 줄이 있으면 그 경로의 파일을 대조하고 커맨드를 그 경로에서 실행한다.
 2. 검증 목록과 판정 근거, 실행 결과 및 계획 밖 발견을 반환한다.
