@@ -196,6 +196,9 @@ class SetHooksTest(unittest.TestCase):
     def test_real_example_files_install_into_temp_home(self):
         real = self.tmp / "real"
         shutil.copytree(set_hooks.SETTINGS, real, ignore=shutil.ignore_patterns("settings.json", "config.toml"))
+        config = self.home / ".codex/config.toml"
+        config.write_text('[tui]\ntheme = "custom"\n', encoding="utf-8")
+        set_hooks.install(real, self.bashrc, self.home)
         set_hooks.install(real, self.bashrc, self.home)
         self.assertIn("permissions", json.loads((self.home / ".claude/settings.json").read_text(encoding="utf-8")))
         text = (self.home / ".codex/config.toml").read_text(encoding="utf-8")
@@ -203,6 +206,9 @@ class SetHooksTest(unittest.TestCase):
         self.assertNotIn("<PYTHON>", text)
         data = tomllib.loads(text)
         self.assertEqual(data["personality"], "none")
+        self.assertEqual(data["tui"]["theme"], "custom")
+        server = data["tui"]["status_line_provider"]["server"]
+        self.assertEqual(data["mcp_servers"][server]["args"][-1], "--codex")
         self.assertTrue(data["features"]["default_mode_request_user_input"])
         for groups in data["hooks"].values():
             for group in groups:

@@ -3,7 +3,7 @@ title: Nestlab 설정 공통 설치
 description: "도구별 연결 전 모든 환경에서 수행하는 nestlab 설정 공통 설치 절차이다."
 type: document
 created: 2026-10-10
-modified: 2026-11-12
+modified: 2026-12-22
 ---
 
 # 공통 설치
@@ -35,19 +35,25 @@ python tools/set_hooks.py install
 source ~/.bashrc
 ```
 
-| **설치 위치**                  | **들어가는 내용**                                                                        |
-| ------------------------------ | ---------------------------------------------------------------------------------------- |
-| `~/.bashrc`                    | `claude agent`, `codex agent` 실행 함수                                                  |
-| `~/.claude/settings.json`      | 기본 에이전트, 권한, hook, 상태줄                                                        |
-| `~/.codex/config.toml`         | 샌드박스와 승인 정책, hook, hooks 기능 활성화, Windows 샌드박스(MXC 우선, elevated 대체) |
-| `~/.codex/rules/default.rules` | 커맨드 허용 규칙(읽기 커맨드 포함)                                                       |
-| `~/.local/bin/`                | 작업 문서 생성 `nestlab-task-docs`, 응답 생성 `nestlab-task-responses`, 현재 작업 지정 `nestlab-task-select` 커맨드와 Windows용 `.cmd` 파일 |
+| **설치 위치**                  | **들어가는 내용**                                                                                         |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------- |
+| `~/.bashrc`                    | `claude agent`, `codex agent` 실행 함수                                                                   |
+| `~/.claude/settings.json`      | 기본 에이전트, 권한, hook, 작업 상태표시줄                                                                |
+| `~/.codex/config.toml`         | 샌드박스와 승인 정책, hook, hooks 기능 활성화, Windows 샌드박스(MXC 우선, elevated 대체), 작업 상태표시줄 |
+| `~/.codex/rules/default.rules` | 커맨드 허용 규칙(읽기 커맨드 포함)                                                                        |
+| `~/.local/bin/`                | 에이전트용 커맨드(작업 지정, 작업 문서 및 응답 템플릿 생성)와 Windows 호환용 `.cmd` 파일                  |
 
 - `~/.local/bin/`을 PATH에 포함하고 설치 출력의 커맨드 해석 결과를 확인한다.
 - 같은 저장소 폴더에서 다시 실행하면 결과가 같다.
 - 설치 원본에 없는 키와 목록 항목은 그대로 두고, 원본과 같은 키는 원본 값으로 덮어쓴다.
   `~/.codex/config.toml`의 `approvals_reviewer` 줄은 지운다.
 - 다른 폴더에 새로 clone해 설치하면 이전 폴더의 hook 항목이 `~/.claude/settings.json`에 남는다.
+
+### Codex 작업 상태표시줄 선택
+
+1. Codex 입력창에 `/statusline`을 입력한다.
+2. `Choose a status line provider`를 선택한다.
+3. `nestlab_status`를 선택한다.
 
 ## 에이전트 연결
 

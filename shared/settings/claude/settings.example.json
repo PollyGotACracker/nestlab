@@ -16,7 +16,8 @@
     "type": "command",
     "command": "\"<PYTHON>\" \"<NESTLAB>/hooks/show_statusline.py\"",
     "padding": 0,
-    "statusMessage": "Nestlab 에이전트 상태줄 이름 표시"
+    "refreshInterval": 1,
+    "statusMessage": "Nestlab 에이전트 상태표시줄 이름 표시"
   },
   "permissions": {
     "defaultMode": "bypassPermissions",
