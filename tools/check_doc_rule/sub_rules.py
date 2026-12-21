@@ -89,7 +89,7 @@ def check_file(
 
             # 절 참조가 가리키는 제목이 있는지 확인한다.
             for match in SECTION_REF.finditer(line):
-                targets = section_targets(line, match.start(), path, names)
+                targets = section_targets(line, match.start(), path)
                 if targets is None:
                     violations.append((rel, lineno, KIND_CROSS, match.group(0)))
                     continue
