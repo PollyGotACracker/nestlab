@@ -83,7 +83,8 @@ class ResponseQuality(unittest.TestCase):
 
     # 마지막 두 문장에서 미해결을 선언하면 차단한다.
     def test_weak_ending(self):
-        for phrase in ("오류를 해결하지 못했어요", "이 문제는 미결입니다", "철회해요", "아직입니다"):
+        for phrase in ("오류를 해결하지 못했어요", "이 문제는 미결입니다", "철회해요", "아직입니다",
+                       "문제가 해결되지 않았어요", "아직 해결되지 않았습니다", "문제가 해결되지 않는다"):
             with self.subTest(phrase=phrase):
                 self.assertEqual(self.check([user], f"{phrase}."), hook.REASON_WEAK)
                 self.assertEqual(self.check([user], f"첫 문장. {phrase}! 끝입니다."), hook.REASON_WEAK)
@@ -96,7 +97,8 @@ class ResponseQuality(unittest.TestCase):
         for message in (claim + " (출처: tests/test_input.py:12)",
                         "두 항목을 구분해 표시했어요. 외부 호출은 제외했어요.",
                         "각 대안의 한계와 위험을 비교했어요.", "승인 조건과 폐기 절차를 문서에 기록했어요.",
-                        "해결하지 못했던 오류를 수정했어요.", "철회 절차를 설명했어요."):
+                        "해결하지 못했던 오류를 수정했어요.", "철회 절차를 설명했어요.",
+                        "해결되지 않던 오류를 수정했어요.", "해결되지 않은 오류 3건을 수정했어요."):
             with self.subTest(message=message):
                 self.assertIsNone(self.check([user], message))
 

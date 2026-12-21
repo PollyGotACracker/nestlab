@@ -330,7 +330,7 @@ def check_doc(data: dict, path: Path, r: str, user: str) -> str | None:
     return None
 
 
-READ_CMD = re.compile(r"\b(?:Get-Content|cat|type|sed|head|less|more)\b", re.I)
+READ_CMD = re.compile(r"\b(?:Get-Content|cat|type|sed|head|less|more|rg|grep|Select-String)\b", re.I)
 RULE_DOCS = (("hooks/", "rules/harness-rules.md"), ("tools/", "rules/tool-rules.md"), ("shared/tools/", "rules/tool-rules.md"))
 
 
@@ -339,15 +339,19 @@ def rules_for(r: str) -> str | None:
     return next((doc for prefix, doc in RULE_DOCS if r.startswith(prefix) and r.endswith(".py")), None)
 
 
-# 세션 기록에 상세 규칙 문서를 읽은 호출이 있으면 True이다. Read 도구 호출이거나 읽기 커맨드가 문서 경로를 포함한 호출을 읽은 것으로 본다.
+# 세션 기록에 상세 규칙 문서를 읽은 호출이 있으면 True이다. Read, Grep 도구 호출이거나 읽기 커맨드가 문서 경로를 포함한 호출을 읽은 것으로 보며, 결과가 오류인 호출은 제외한다.
 def rules_read(data: dict, doc: str) -> bool:
     entries = read_session(agent_transcript(data) or data.get("transcript_path") or "")
+    failed = {i for e in entries for i, ok in (e.get("outcomes") or {}).items() if not ok}
     for e in entries:
-        for name, args in e["calls"]:
+        ids = e.get("ids") or []
+        for n, (name, args) in enumerate(e["calls"]):
+            if n < len(ids) and ids[n] in failed:
+                continue
             text = "\n".join(strings(args)).replace("\\", "/")
             if doc not in text:
                 continue
-            if name == "Read" or (name in SHELLS and READ_CMD.search(text)):
+            if name in ("Read", "Grep") or (name in SHELLS and READ_CMD.search(text)):
                 return True
             # Codex는 직접 실행한 커맨드와 exec 안의 exec_command 호출을 다르게 기록한다.
             if name == "exec_command":
