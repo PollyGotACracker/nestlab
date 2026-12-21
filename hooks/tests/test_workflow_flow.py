@@ -195,6 +195,34 @@ class WorkflowFlow(unittest.TestCase):
         broken = message.replace("  - 환경: CLI", "")
         self.assertIn("환경", form_gap(body_of(broken), "common-measure", broken))
 
+    # 사전 테스트 승인 직후 명시한 단독 커맨드만 실행하고 구현 단계로 전환하지 않는다.
+    def test_measure_command_scope(self):
+        create(self.root, TASK, "로그 형식 통일", "plan")
+        cmd = "python check.py sample"
+        request = self.respond("common-measure", ["터미널", "1", "로그", "CLI", "사전", "로그",
+                                                   f"`{cmd}` 1회 실행", "없음", "없음", "로그 확인", "없음", SOURCE])
+        for answer, shown, command, allowed in [
+            ("승인", request, cmd, True), ("사전 동적 테스트 승인", request, cmd, True),
+            ("안 승인", request, cmd, False), ("1 승인", request, cmd, False),
+            ("승인", request, cmd + " extra", False), ("승인", request, "python other.py", False),
+            ("승인", request, "cd hooks && " + cmd, False), ("승인", request.replace("사전", "사후"), cmd, False),
+            ("승인", request.replace("`python check.py sample`", "<!-- `python check.py sample` -->"), cmd, False),
+            ("승인", "추가 설명입니다.", cmd, False),
+        ]:
+            with self.subTest(answer=answer, command=command, allowed=allowed):
+                self.history = [user("시작"), agent(shown), user(answer)]
+                data = {"tool_name": "Bash", "cwd": str(self.root), "transcript_path": self.transcript(),
+                        "tool_input": {"command": command, "description": "사전 동작 확인"}}
+                reason = tool_hook.check(data, "claude")
+                self.assertEqual(reason is None, allowed, reason)
+                self.assertEqual(self.stage(), "계획")
+                if allowed:
+                    call = {"type": "tool_use", "id": "first", "name": "Bash", "input": data["tool_input"]}
+                    self.history.append({"type": "assistant", "message": {"content": [call]}})
+                    data["transcript_path"] = self.transcript()
+                    self.assertIsNone(tool_hook.check(dict(data, tool_use_id="first"), "claude"))
+                    self.assertEqual(tool_hook.check(dict(data, tool_use_id="second"), "claude"), tool_hook.REASON_SCRIPT)
+
     # 두 완료 명령 중 [complete] 경로에서는 사전 및 사후 테스트의 차단 조건도 확인한다.
     def run_full_flow(self, command: str):
         self.plan_until_confirmed()
@@ -251,12 +279,26 @@ class WorkflowFlow(unittest.TestCase):
             self.assertIn("브라우저", self.say(complete) or "")
             self.assertIsNone(self.write("status.md", status.replace("상태: 대기\n  - 결과: 기록 없음", "상태: 완료\n  - 결과: 조회 성공")))
         self.assertIsNone(self.say(complete))
+        if command != "[complete]":
+            self.prompt("1 승인")
+            self.assertEqual(self.stage(), "구현")
+            self.assertIsNone(self.say(complete))
         context = self.prompt(command)
         self.assertIn(prompt_hook.RECORDED.format(task=TASK, stage="완료"), context)
         self.assertNotIn(prompt_hook.RESPOND_NOTICE, context)
         self.assertEqual(self.stage(), "완료")
         index = (self.root / ".agent-logs" / "task" / "index.md").read_text(encoding="utf-8")
         self.assertIn(f"- [로그 형식 통일]({TASK}/status.md)", index.split("## 완료 작업 목록", 1)[1])
+
+    # 일부 구현안 승인이나 요구사항 폐기는 작업 전체의 구현 승인이 아니다.
+    def test_partial_answer_cannot_start_implementation(self):
+        self.plan_until_confirmed()
+        self.prompt("승인")
+        self.fill_documents()
+        for reply in ("1 승인", "요구사항 1 폐기\n승인", "1, 2 승인"):
+            self.assertIsNone(self.say(f"구현 승인 요청: {TASK}"))
+            self.prompt(reply)
+            self.assertEqual(self.stage(), "계획")
 
     # 구현 승인 요청 뒤 첫 `승인`만 승인을 기록하고, 구현 진행 뒤 다시 보낸 `승인`은 승인을 다시 기록하거나 완료로 기록하지 않는다.
     # 대화 기록에 현재 메시지가 아직 없는 경우와 이미 있는 경우를 모두 확인한다.

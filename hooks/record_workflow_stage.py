@@ -19,6 +19,7 @@ from sub_scope import PLACEHOLDER
 from sub_task_responses import response_stage_gap
 from sub_task_index import selected_status, refresh_index
 from sub_session import HARNESS, read_session
+from check_context_size import CONTEXT_REASON
 
 TASK = r"\d{8}-\d{6}-[a-z0-9]+(?:-[a-z0-9]+)*"
 REASON_FORMAT = ("머리줄: 사용자에게 첫 줄 머리줄 형식이 `[plan new]`, `[작업ID]`, `[plan]`, `[implement]`, `[complete]` "
@@ -44,7 +45,7 @@ REASON_REIMPLEMENT_FAILED = "작업 {task}: 구현 문서에 재구현 요청 �
 # 수정 위치에는 `: `를 쓸 수 없다.
 REIMPLEMENT_OPTION = re.compile(r"^재구현 요청 (\d+)\. ([^:\n]+): (.+?): (.+)$")
 # 폐기할 요구사항 번호를 공백으로 나열한 줄과, 마지막 줄에 승인할 구현안 번호를 공백으로 나열한 승인 줄이다.
-DROP_LINE = re.compile(r"(?m)^\s*요구사항((?:\s+\d+)+)\s+폐기\s*$")
+DROP_LINE = re.compile(r"(?m)^[ \t]*요구사항((?:[ \t]+\d+)+)[ \t]+폐기[ \t\r]*$")
 PICK_LINE = re.compile(r"^\s*((?:\d+\s+)*\d+)(?:번만\s+|\s+)승인\s*[.!~]*\s*$")
 RESPOND_NOTICE = ("`nestlab-task-responses` 표준 입력은 아래 템플릿별 자리표시자 순서에 맞춘 JSON 문자열 배열입니다.")
 
@@ -96,10 +97,9 @@ def decide(data: dict) -> str | None:
 # 그 작업 경과 문서에 구현 승인과 구현 단계를 기록하고 결과 문장을 반환한다. 해당하지 않으면 None이다.
 def record_approval(data: dict) -> str | None:
     from datetime import datetime, timedelta, timezone
-    from sub_approval import approved
     from sub_gate import REQUEST_LINE, approval_request, approved_status, live_numbers
     from sub_write import read
-    if not approved(data.get("prompt") or ""):
+    if not stage_approval(data.get("prompt") or ""):
         return None
     # 직전 응답 중 가장 가까운 요청 줄을 찾는다.
     shown = last_response(data)
@@ -125,11 +125,10 @@ def record_approval(data: dict) -> str | None:
 # 직전 응답에 완료 승인 요청이 있고 사용자 메시지가 승인이면 현재 진행 작업의 작업 단계를 완료로 기록하고 결과 문장을 반환한다.
 # 해당하지 않으면 None이다.
 def record_completion(data: dict) -> str | None:
-    from sub_approval import approved
     from sub_form import body_of, form_of
     root = project_root(data.get("cwd"))
     status = selected_status(root)
-    if not approved(data.get("prompt") or "") or status is None:
+    if not stage_approval(data.get("prompt") or "") or status is None:
         return None
     if form_of(body_of(last_response(data))) != "implement-complete":
         return None
@@ -141,12 +140,36 @@ def record_completion(data: dict) -> str | None:
     return RECORDED.format(task=task, stage=recorded)
 
 
-# 마지막 실제 사용자 메시지 이후의 에이전트 응답 중 마지막 본문만 반환한다.
+# 줄을 나눈 번호와 잘못된 폐기 표기를 전체 승인으로 해석하지 않는다.
+def invalid_selection(prompt: str) -> bool:
+    for line in prompt.splitlines():
+        if re.fullmatch(r"\s*\d[\d, \t]*", line):
+            return True
+        if re.match(r"\s*요구사항\s*\d.*폐기", line) and not DROP_LINE.fullmatch(line):
+            return True
+    return False
+
+
+# 번호 선택과 폐기가 포함된 답은 전체 구현 또는 완료 승인으로 처리하지 않는다.
+def stage_approval(prompt: str) -> bool:
+    from sub_approval import approved
+    return (approved(prompt) and not DROP_LINE.search(prompt) and not invalid_selection(prompt)
+            and not re.search(r"\d", prompt.strip().splitlines()[-1]))
+
+
+# 직전 턴의 마지막 본문을 반환한다. 구현안은 컨텍스트 기록 후 같은 확정 요청을 유지한 경우에만 복원한다.
 # 대화 기록 끝에 현재 사용자 메시지가 이미 있으면 건너뛴다. 뒤에 에이전트 항목이 있는 같은 문구의 메시지는 이전 메시지이다.
-def last_response(data: dict) -> str:
+def last_response(data: dict, *, confirmation: bool = False) -> str:
     prompt, replied = (data.get("prompt") or "").strip(), False
+    reminder, context = False, False
     for entry in reversed(read_session(data.get("transcript_path") or "")):
         text = entry["text"].strip()
+        if entry.get("broken"):
+            break
+        if reminder and entry.get("stop"):
+            if not entry["stop"]["reason"].startswith(CONTEXT_REASON):
+                break
+            context = True
         if entry["role"] == "user" and text and not text.startswith(HARNESS):
             if prompt and text == prompt and not replied:
                 prompt = ""
@@ -155,8 +178,23 @@ def last_response(data: dict) -> str:
         if entry["role"] == "assistant":
             replied = True
             if text:
+                if reminder:
+                    return text if context and text.startswith("[plan: confirmed]") else ""
+                if (confirmation and not text.startswith("[") and "[plan:" not in text
+                        and re.search(r"구현안[^\n]*확정을 기다", text) and "철회" not in text):
+                    reminder = True
+                    continue
                 return text
     return ""
+
+
+# 인사나 안내 뒤의 단일 계획 서식만 읽는다. 코드 예시와 여러 서식이 섞인 응답은 기록하지 않는다.
+def plan_body(text: str, kind: str) -> str:
+    headers = list(re.finditer(r"(?m)^\[(?:plan|common|implement|question): [^\]\n]+\][ \t\r]*$", text))
+    if len(headers) != 1 or headers[0][0].strip() != f"[plan: {kind}]":
+        return ""
+    start = headers[0].start()
+    return "" if re.search(r"(?m)^[ \t]*(?:```|~~~)", text[:start]) else text[start:]
 
 
 # 직전 응답 중 가장 최근 요구사항 보고의 항목을 현재 진행 작업 경과 문서 요구사항 목록에 기록하고 결과 문장을 반환한다.
@@ -165,8 +203,8 @@ def record_report(data: dict) -> str | None:
     from sub_form import report_items
     from sub_record import record_requirements
     status = selected_status(project_root(data.get("cwd")))
-    report = last_response(data)
-    if not report.startswith("[plan: request]"):
+    report = plan_body(last_response(data), "request")
+    if not report:
         return None
     items = report_items(report)
     if status is None or not items:
@@ -195,9 +233,11 @@ def record_confirmation(data: dict) -> str | None:
     task = status.parent.name
 
     # 번호가 포함된 승인 문구를 해석하지 못하면 전체 승인으로 처리하지 않는다.
-    proposals = parse_confirmed(last_response(data))
+    proposals = parse_confirmed(plan_body(last_response(data, confirmation=True), "confirmed"))
     if not proposals:
         return None
+    if invalid_selection(prompt):
+        return "번호는 공백으로 구분해 '요구사항 1 2 폐기'와 '3 4 승인'을 각각 한 줄에 작성하십시오."
     shown = {c["number"]: c for c in proposals}
     if len(shown) != len(proposals):
         return "구현안 번호가 중복되었습니다. 번호를 수정한 뒤 다시 승인을 요청하십시오."
