@@ -173,6 +173,15 @@ def merge_config(old: str, example: str) -> str:
         end = nxt.start() if nxt else len(text)
         body, n = re.subn(rf"^{key}\s*=.*\n?", lambda _: line, text[m.end():end], count=1, flags=re.M)
         text = text[:m.end()] + (body if n else line + body) + text[end:]
+    # 사용자가 선택한 다른 하단 표시 방식은 유지한다.
+    if "status_line_provider" not in tomllib.loads(text).get("tui", {}):
+        provider = re.search(r"^status_line_provider = .*", example, re.M)
+        if provider:
+            header = re.search(r"^\[tui\][^\n]*\n", text, re.M)
+            if header:
+                text = text[:header.end()] + provider[0] + "\n" + text[header.end():]
+            else:
+                text = text.rstrip() + "\n\n[tui]\n" + provider[0] + "\n"
     return put_block(text, wrap(example[example.index("[[hooks."):]))
 
 

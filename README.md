@@ -87,7 +87,7 @@ Discord 채널의 웹훅 봇 목록
 - [스킬 연결](docs/setup.md#스킬-연결)
 - [작업 선택과 단계 진행](docs/workflow.md)
 - [터미널 테마 설치](docs/terminal-theme.md)
-- [작업 상태줄 보기](docs/statusline.md)
+- [작업 상태표시줄 보기](docs/statusline.md)
 
 ## 환경별 연결
 
