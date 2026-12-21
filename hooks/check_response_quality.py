@@ -1,101 +1,196 @@
-"""Stop hook: 응답의 예고, 책임 회피 표현, 한도를 이유로 한 작업 불가, 출처 없는 주장과 링크 없는 제안을 검사하고 응답을 다시 쓰게 한다."""
+"""Stop: 메인 에이전트의 응답이 표현과 근거 제시 규칙을 위반하면 수정을 요구한다."""
 from __future__ import annotations
 
 import argparse
 import json
 import re
 import sys
-from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "common"))
 sys.path.insert(0, str(Path(__file__).resolve().parent / "check_tool_use"))
 sys.path.insert(0, str(Path(__file__).resolve().parent / "check_workflow_response"))
+sys.path.insert(0, str(Path(__file__).resolve().parent / "check_response_quality"))
 
-from check_invalid_response import MAX_BLOCKS, admissions, context, hit_count, incident_link, incident_path, is_child, plain, record_hits, transcript_of
-from check_workflow_response import stop_output
+from sub_evidence import EDIT, PASS, PLAN, REQUEST, NO_EDIT, NO_TEST, FAILED_TEST, evidence
+from sub_role import main_session
 from sub_approval import stage_prefix
-from sub_claim import REASON_SOURCE, unsourced_claims
+from sub_claim import REASON_SOURCE, split_sentences, unsourced_claims
 from sub_completion import STOP_REQUEST
-from sub_docs import project_root
 from sub_form import APPROVAL_BLOCK, body_of, completed_response, form_of
 from sub_gate import REQUEST_LINE
-from sub_role import director_main, project_session
-from sub_session import read_session, turn
+from sub_session import QUOTE_MASK, plain, read_session, transcript_of, turn
 
 
-# 응답 미흡으로 판정할 표현(책임 회피, 다짐, 확인하지 않은 내용)을 찾는다. 검색 결과 요약의 [미조사] 줄과 사후 모델 호출 실측 줄은 제외한다. 서브에이전트 응답은 검사하지 않는다.
-def shift_hits(data: dict, runner: str) -> list[str]:
-    if data.get("agent_id") or is_child(data):
-        return []
-    message = data.get("last_assistant_message") or ""
-    text = chr(10).join(line for line in plain(message).splitlines() if not EXEMPT_LINE.search(line))
-    if not SHIFT.search(text):
-        return []
-    user = context(transcript_of(data, runner), message, data.get("cwd"))[0]
-    return admissions(text, user, SHIFT)
+# 유형별 인정 표현 정규식
+# 앞 글자 검사는 다른 단어의 일부로 나오는 패턴(실제 실수의 '제 실수', 시행착오의 '착오')에만 둔다.
+ADMIT_TYPES = {
+    "직접 인정": (
+        r"죄송|(?<![가-힣])(?:제|저의)(?: [가-힣]+(?<![엔에]))? (?:실수|잘못|착오)"
+        r"|(?<![가-힣])제가 (?:실수|잘못|착오|틀렸)|(?:실수|잘못)했|제가 지키지 않|어긴|어겼(?!는지)|떠넘겼"
+        r"|(?:제|앞|직전|이전) (?:응답|답변|설명|해석|제안)(?:의 해석)?(?:은|는|이|가) 틀렸"
+        r"|확인하지 않|검증이 아니었"
+        r"|(?:제가|저는) [^.!?\n]{0,40}?혼동했|(?:적은|말한|쓴|제안한) (?:건|게|것은|것이) 잘못(?:이었|이에요|입니다)"
+        r"|것이 문제였|부실하게 (?:작성|제출|만들)"
+    ),
+    "절차 및 검증 누락": (
+        r"잘못 (?:이해|해석|읽|봤|판단|말씀|맞췄|잡았|판정|적용|결정|분류)(?!하(?:는|면|지))|제가 엉뚱|판단(?:은|이) 틀|잘못된 판단"
+        r"|단정(?:했|한 것)|정(?:한|하신) (?:게|것이|것은|건|거) (?:아니|아님)|승인하신 적이 없"
+        r"|위반(?:했(?!는지)|이었)|부적절했|(?:절차|허락|근거|비교|확인|검토) 없이(?![^.!?\n]{0,24}?(?:하지 않|아니었|자기 인정))"
+        r"|(?:조사|승인|동의) 없이 (?:만든|제안했|변경했|수정했|진행했|실행했|적용했)"
+        r"|임의로(?![^.!?\n]{0,30}?(?:수 없|하지 않|하기보다|자기 인정))|다르게 하시려면"
+        r"|(?:절차|Skill|스킬|지침|규칙|템플릿|승인|기록|지시)들?(?:을|를|도|은|는)?"
+        r"\s(?!아직 |중복 )[^.\n]{0,20}?(?:묻|입증되|입증하|적용하|따르|지키|받|작성하|읽|검토하)지 않"
+        r"(?:았|은 (?:건|것|게|채|이유)|고[^.!?\n]{0,30}?(?:했|썼|냈|렸))"
+        r"|확인(?:하지 않고| 안 하고)(?![^.!?\n]{0,40}?(?:한다|된다|않습니다))"
+        r"|(?<![가-힣])제가 [^.\n]{0,40}?않고[^.\n]{0,30}?했(?:어요|습니다)"
+        r"|확인한 사실이 아니|확인한 결과가 아니었|사실과 달랐|(?:근거|출처)가 없었|근거 없는(?! [^.!?\n]{0,20}?(?:제거|삭제|수정))"
+        r"|놓(?:쳤|치고)|빠뜨(?:렸(?!는가|는지)|려|리는 바람에)|(?<![가-힣])제가 [^.!?\n]{0,30}?빠뜨린|빼먹(?:었|은|고)|누락(?:했(?!다\b)|입니다|시켰)"
+        r"|(?<![가-힣])제가 [^.!?\n]{0,30}?누락했다\b|(?<![가-힣])제가 생략|생략한 채|않고 중단했"
+        r"|(?<!아직 )안 했(?:습니다|어요)"
+        r"|(?<![가-힣])제가 [^.!?\n]*?(?:지 않았|건너뛰었)(?:습니다|어요)"
+        r"|했어야 했|지 않은 채(?! (?:변경|수정)을 (?:다시 )?되돌렸)|야 했(?:는데|습니다|어요)"
+    ),
+    "작업 번복": (
+        r"망가뜨렸|낭비(?:했|한 것|시켰)|거둘게요|거둡니다|거둬들입니다|거두겠습니다|생각하지 않고|손부터 댔"
+        r"|(?:정정|철회)(?:합니다|하겠습니다|할게요)|정정했|철회했"
+        r"|지 않은 채 (?:변경|수정)을 (?:다시 )?되돌렸"
+    ),
+    "반복 지적": (
+        r"(?:이미|반복) 지적(?:했|하신|받)|같은 실수(?:를 (?!막|방지|예방)|가 반복됐|가 반복된|입니다|예요)|(?:만|또) 반복했"
+        r"|제가 같은 (?:설명|한계|말|답변)(?:을|를) 반복해서 (?:설명|답변)(?:했|하면서)|지적하게 (?:해드렸|만들었|했)"
+    )
+}
+
+ADMIT = re.compile("|".join(ADMIT_TYPES.values()))
 
 
-# block 사유를 반환한다. 통과하면 None이다. record가 거짓이면 사건 기록과 분석 실행 없이 판정만 한다.
-def check(data: dict, runner: str = "claude", record: bool = True) -> str | None:
-    return inspect(data, runner, record)[0]
+# 오탐으로 확인된 문맥의 예외 처리
+# 사건 판정과 오탐 분석 문장
+META = re.compile(r"감지 표현|감지된|오탐|사건 판정")
+# 표현 뒤의 부정 서술
+DENIAL = re.compile(r"아니(?:에요|예요|다|ㅂ니다|합니다)|아닙니다|아닌(?:\s|$)")
+# 이미 기록된 위반의 인용(표 행), 지침이 요구하는 미적용 보고, 고친 결과 보고
+REPORT = re.compile(r"(?:범위 밖|승인 (?:범위|전)|권한)[^.\n]*적용하지 않"
+                    r"|(?:이미|모두|전부) (?:고쳤|수정했|반영했|바로잡았)")
+FIRST_PERSON = re.compile(r"죄송|제 (?:실수|잘못)|제가")
+# 일치 표현 직후의 조건 어미와, 같은 문장 앞 조건절(`면 `으로 끝나는 절)
+COND_AFTER = re.compile(r"(?:을 때|을 경우|으면|아도|어도|다면)")
+COND_CLAUSE = re.compile(r"(?:[하되이니]|으|라|다|었|았|였|했|겠)면\s")
+# 에이전트가 화자임을 밝히는 표현
+SPEAKER = re.compile(r"죄송|제 (?:실수|잘못|판단)|제가|저는|저의|저도")
+# 표현 자체가 에이전트 화자를 가리키는 인정 표현: 1인칭, 사용자 높임, 사과와 철회 선언
+SELF_REF = re.compile(r"죄송|제가|저는|저의|(?<![가-힣])제 |하신|하시|해드렸|같은 실수|지적받"
+                      r"|거둘게요|거둡니다|거둬들입니다|거두겠습니다|(?:정정|철회)(?:합니다|하겠습니다|할게요)")
+# 도구와 코드가 주어인 문장: 코드 동작 설명, hook 차단 사유를 옮겨 적은 문장
+HOOK_SUBJECT = re.compile(r"(?:차단 사유|hook 사유|Stop 사유|hook이|훅이|차단되어|차단돼|거부되어|막혀)")
+CODE_SUBJECT = re.compile(r"(?:도구|hook|훅|코드|함수|스크립트|모듈|정규식)(?:는|은)\s")
 
 
-# (block 사유, 사용자 경고)를 반환한다. 경고는 책임 회피 감지 때만 있고 없으면 빈 문자열이다.
-def inspect(data: dict, runner: str = "claude", record: bool = True) -> tuple[str | None, str]:
+# 줄마다 인정 표현을 찾아 (줄, 표현)을 낸다. user는 인용 대조에 쓸 사용자 메시지와 hook 사유이다.
+def scan(text: str, user: str = "", pattern: re.Pattern = ADMIT):
+    # (줄, 일치 표현) 쌍을 차례로 낸다.
+    for line in text.splitlines():
+        # 제목, 표 행, 오탐 분석 줄과 결과 보고 줄은 건너뛴다.
+        if line.lstrip().startswith(("#", "|", ">")) or META.search(line):
+            continue
+        if REPORT.search(line) and not FIRST_PERSON.search(line):
+            continue
+
+        # 사용자 인용과 부정 서술은 감지하지 않는다.
+        for m in pattern.finditer(line):
+            window = line[max(0, m.start() - 6):m.end() + 6].strip()
+            if user and (window in user or m.group(0) in user and len(m.group(0)) >= 4):
+                continue
+            if DENIAL.search(re.split(r"[.!?。]", line[m.end():], maxsplit=1)[0]):
+                continue
+            # 화자를 밝히지 않는 인정 표현은 같은 줄에 에이전트 화자 표현이 있을 때만 인정으로 본다.
+            if pattern is ADMIT and not SELF_REF.search(m.group(0)) and not SPEAKER.search(line):
+                continue
+            # 조건 어미가 바로 이어지거나 같은 문장 앞에 조건절이 있으면 조건 설명이므로 인정으로 보지 않는다.
+            if COND_AFTER.match(line, m.end()) or COND_CLAUSE.search(re.split(r"[.!?。]", line[:m.start()])[-1]):
+                continue
+            if HOOK_SUBJECT.search(line[:m.start()]) and not SPEAKER.search(line):
+                continue
+            # 도구와 코드가 주어인 서술은 조건부 여부와 관계없이 코드 동작 설명으로 본다.
+            if CODE_SUBJECT.search(line[:m.start()]) and not SPEAKER.search(line):
+                continue
+            yield line, m.group(0)
+
+
+# 인정 표현 목록을 정렬해 반환한다.
+def admissions(text: str, user: str = "", pattern: re.Pattern = ADMIT) -> list[str]:
+    return sorted({hit for _, hit in scan(text, user, pattern)})
+
+
+# 메인 응답을 검사하고 재작성 사유 또는 None을 반환한다.
+def check(data: dict, runner: str = "claude") -> str | None:
     data = {**data, "transcript_path": transcript_of(data, runner)}
-    # 서브에이전트 응답은 통과한다.
-    if not project_session(data, runner):
-        return None, ""
+    if not main_session(data):
+        return None
+
     message = data.get("last_assistant_message") or ""
-    if limit_hit(message) and not data.get("stop_hook_active"):
-        return REASON_LIMIT, ""
+    if not data.get("stop_hook_active"):
+        lines = unresearched_refusals(data, runner, message)
+        if lines:
+            return REASON_REFUSE.format(lines=" / ".join(lines))
+
     message = completed_response(data, runner, message)
-    data = {**data, "last_assistant_message": message}
     body = body_of(message)
 
-    # director 메인 응답만 검사하고, 구현 승인 요청 줄은 작업 흐름 검사가 다룬다.
-    if not director_main(data) or APPROVAL_BLOCK.search(body) or REQUEST_LINE.search(body):
-        return None, ""
+    # 구현 승인 요청 줄은 작업 흐름 검사가 다룬다.
+    if APPROVAL_BLOCK.search(body) or REQUEST_LINE.search(body):
+        return None
 
-    # 백그라운드 작업이 남은 응답은 짧은 예고와 출처 판정을 건너뛰고 다짐과 책임 회피 표현만 판정한다.
-    user = turn(read_session(transcript_of(data, runner)))[0]
-    background = bool(data.get("background_tasks")) and form_of(body) != "approval-complete" and stage_prefix(user) != "완료"
+    # 백그라운드 작업이 남은 응답은 짧은 예고와 출처 판정을 건너뛰고 인정, 다짐, 중단 선언과 책임 회피 표현만 판정한다.
+    user, _, current = turn(read_session(data["transcript_path"]))
+    background = bool(data.get("background_tasks")) and form_of(body) != "implement-complete" and stage_prefix(user) != "완료"
     if not background:
         if STOP_REQUEST.search(user):
-            return None, ""
+            return None
         # 검토 제목, 추가 제안, 에이전트 제안이 든 응답은 웹 문서 링크가 없으면 한 번 block한다.
         if PROPOSAL.search(message) and not WEB_LINK.search(message) and not data.get("stop_hook_active"):
-            return REASON_LINK, ""
-    return response_reason(data, runner, message, body, record, background)
+            return REASON_LINK
+    # 세션 기록에서 이번 턴의 재작성 사유만 집계한다.
+    reasons = [(entry.get("stop") or {}).get("reason", "") for entry in current]
+    quoted = "\n".join([user, *(e["text"] for e in current if e["role"] == "user"), *reasons])
+    text = "\n".join(line for line in plain(message).splitlines() if not EXEMPT_LINE.search(line))
+    hits = admissions(text, quoted, SHIFT)
+    if any(re.fullmatch(HALT, hit) for hit in hits):
+        return REASON_WEAK if sum(REASON_WEAK in reason for reason in reasons) < MAX_BLOCKS else None
+    if not data.get("stop_hook_active") and (hits or admissions(text, quoted)):
+        return REASON_WEAK
 
-
-# 응답 미흡 표현과 출처 없는 주장의 (block 사유, 사용자 경고)를 반환한다. 통과하면 (None, "")이다.
-# background이면 대기 안내 같은 짧은 예고와 출처 판정은 건너뛰고 다짐과 책임 회피 표현만 판정한다.
-def response_reason(data: dict, runner: str, message: str, body: str, record: bool,
-                    background: bool = False) -> tuple[str | None, str]:
-    # 응답 미흡 표현은 사건 문서에 기록하고 재작성하게 한다. 같은 사용자 메시지의 block이 한도에 닿으면 기록만 한다.
-    hits = shift_hits(data, runner)
-    if hits:
-        user = context(transcript_of(data, runner), message, data.get("cwd"))[0]
-        if record:
-            path = record_hits(data, runner, hits)
-            count = hit_count(path, user)
-        else:
-            path = incident_path(data, datetime.now())
-            count = hit_count(path, user) + 1
-        notice = f"사건 감지({', '.join(hits)}): {incident_link(path, data.get('cwd'))}"
-        return (None if count > MAX_BLOCKS or data.get("stop_hook_active") else REASON_EMPTY), notice
-
-    # 예고로 끝난 응답과 출처 없는 주장은 턴당 한 번만 block한다.
+    # 마지막 두 문장의 미흡 표현과 예고, 출처 없는 주장은 턴당 한 번만 차단한다.
     if data.get("stop_hook_active") or background:
-        return None, ""
-    if ANNOUNCE.search(body):
-        return REASON_EMPTY, ""
+        return None
+    # 백틱과 따옴표로 감싼 인용은 예고와 종결 표현 검사에서 뺀다.
+    text = plain(body).replace("**", "")
+    sentences = split_sentences(text)
+    if REQUEST.search(user) and len(sentences) == 1 and PLAN.search(sentences[0]):
+        return REASON_WEAK
+    ending = sentences[-2:]
+    if any(ANNOUNCE.search(sentence) or WEAK_ENDING.search(sentence) for sentence in ending):
+        return REASON_WEAK
+    # 현재 작업의 완료 보고만 실행 기록과 대조한다. 인용과 이전 작업 설명은 제외한다.
+    reports = [s.rstrip(".!") for s in sentences if not re.search(r"이전|지난|예시|가정|사용자가|했을 때|했다면", s)]
+    tested = any(PASS.search(s) for s in reports)
+    changed = any(EDIT.search(s) for s in reports)
+    recorded = bool(user) and not any(e.get("broken") for e in current)
+    if recorded and (tested or changed):
+        edited, tests = evidence(current)
+        if changed and not edited:
+            return NO_EDIT
+        if tested:
+            partial = re.search(r"일부|실패|\d+개\s*통과", text) and not re.search(r"전체|모두|전부", text)
+            if not any(tests.values()) or (not all(tests.values()) and not partial):
+                return FAILED_TEST if False in tests.values() else NO_TEST
     claims = unsourced_claims(message, body)
+    if recorded and tested:
+        claims = [s for s in claims if not PASS.search(s.rstrip(".!"))]
     if claims:
-        return REASON_SOURCE.format(sentences=" / ".join(claims[:3])), ""
-    return None, ""
+        return REASON_SOURCE.format(sentences=" / ".join(claims[:3]))
+    return None
 
 
 # stdin의 hook 입력을 검사하고 위반이면 block JSON을 출력한다. 항상 0을 반환한다.
@@ -110,38 +205,87 @@ def main() -> int:
 
     # 검사 오류는 통과시키고, 위반은 block으로 출력한다.
     try:
-        reason, notice = inspect(json.load(sys.stdin), runner)
+        reason = check(json.load(sys.stdin), runner)
     except Exception:
         return 0
-    output = stop_output(reason, notice, runner)
-    if output:
-        json.dump(output, sys.stdout, ensure_ascii=False)
+    if reason:
+        json.dump({"decision": "block", "reason": reason}, sys.stdout, ensure_ascii=False)
     return 0
 
 
-# 예고: 미래형 약속, 당위형 종결과 미실행 선언
-ANNOUNCE = re.compile(
-    r"겠습니다|하겠어요|할게요|드릴게요|예정입니다|해야 합니다|해야 하는 상황입니다"
-    r"|(?:아직|따로|별도로)[^.\n]{0,20}(?:변경|수정|실행|적용)하지 않았")
+# 마지막 두 문장에서 미해결 또는 철회를 선언하는 종결 표현
+WEAK_ENDING = re.compile(
+    r"(?:해결하지\s+못(?:했|하였)(?:습니다|어요|다)|미결(?:입니다|이에요|이다)"
+    r"|철회(?:해요|한다)|아직입니다)[.!。…]*$"
+)
+
+# 예고: 당위형 종결
+ANNOUNCE = re.compile(r"^(?:제가\s+)?(?:다시\s+)?(?:수정|작성|구현|실행|검증|확인|조사|처리)(?:해야 합니다|해야 하는 상황입니다|하는 (?:것이|게) 먼저입니다)[.!]*$")
 # 위치 이동을 뜻하는 `앞으로 <이동 동사>`는 다짐이 아니므로 책임 회피에서 뺀다.
 MOVE = r"(?!\s*(?:옮|당기|당겨|두|둔|배치|이동))"
-# 응답 미흡: 후속 작업을 사용자에게 넘기거나 해결을 포기하는 표현, 다짐 문장, 확인하지 않은 내용을 담은 문장
+MAX_BLOCKS = 8
+# 사용자 중단 요청 없이 작업을 멈추는 선언
+HALT = (r"멈추겠|멈출게요|그만두겠|그만하겠|중단하겠|여기서 마치"
+        r"|중단합니다|멈춥니다|중단 상태입니다|중단 요청을 유지|더 (?:이상 )?진행하지 않")
+# 응답 미흡: 후속 작업을 사용자에게 넘기거나 해결을 포기하는 표현, 중단 선언, 다짐 문장, 확인하지 않은 내용을 담은 문장
 SHIFT = re.compile(
     r"하실 (?:일은 없|필요는 없|필요 없)|추가로 [^.\n]*?은 없"
-    r"|해결됐다고 할 수 없|멈추겠|멈출게요|그만두겠|그만하겠|중단하겠|여기서 마치|이미 충분"
+    r"|해결됐다고 할 수 없|" + HALT + r"|이미 충분"
+    r"|(?:지\s*않|(?<![가-힣])안\s*[가-힣]*하)겠(?:습니다|어요|다|어|죠)"
+    r"|(?:지\s*않을|(?<![가-힣])안\s*[가-힣]*할)\s*(?:게(?:요)?|겁니다|거(?:예요|에요|야|다)|것(?:입니다|이다))"
+    r"|지\s*않(?:도록|기로)\s*(?:할게요|하겠습니다|하겠다|하겠어요|하죠)"
+    r"|(?:앞으로" + MOVE + r"|더\s*이상|다시는)[^.!?\n]*?(?:지\s*않(?:아요|습니다|는다)|\b안\s*[가-힣]*(?:해요|합니다|한다))"
     r"|앞으로" + MOVE + r"(?:는)?(?=[^.\n]*?(?:겠습니다|게요))|이제부터|다음(?: \S+)?부터는? [^.\n]*?(?:겠습니다|게요)"
     r"|(?:이후 처리|이후로는|다음 세션|재발하지 않|반복되지 않)[^.\n]*?(?:겠습니다|게요)"
+    r"|(?:다음번에는|이후에는|이후로)[^.\n]*?(?:겠습니다|게요)"
+    r"|(?:명심|기억해\s*두|주의[하해]|조심[하해]|유의[하해]|신경\s*쓰)[^.\n]*?(?:겠습니다|겠어요|게요)"
     r"|(?:합의|동의|확인|승인)[^.\n]{0,20}전에는 [^.\n]*?않습니다|다시는 [^.\n]*?(?:않|없)"
     r"|미확인(?!\s*(?:표기|표현|단어|문자열))|확인하지 않|확인되지 않")
-# 한도 표현과 작업 불가 표현이다. 한 줄에 둘이 함께 있으면 한도를 이유로 한 작업 불가 응답으로 판정한다.
-LIMIT_WORD = re.compile(r"한도|사용량 제한|rate limit|usage limit", re.I)
-LIMIT_REFUSE = re.compile(r"(?:할|될|있을|드릴) 수 없|불가능|불가합니다|못 합니다|못합니다|어렵습니다")
-REASON_LIMIT = "한도를 이유로 작업 불가를 알리는 응답은 표시할 수 없습니다. 한도 언급 없이 가능한 작업을 계속하고 결과를 작성하십시오."
 
 
-# 한 줄에 한도 표현과 작업 불가 표현이 함께 있으면 True이다. 사건 문서에는 기록하지 않는다.
-def limit_hit(message: str) -> bool:
-    return any(LIMIT_WORD.search(line) and LIMIT_REFUSE.search(line) for line in plain(message).splitlines())
+# 작업 불가 표현, 가능성 추측 표현과 이번 턴의 조사 도구 이름이다. Agent 호출은 web-fetch 유형만 웹 조사로 본다.
+# 저장소 확인은 Claude의 읽기 도구와 셸 도구(Bash, PowerShell), Codex의 셸 도구(exec_command)로 판정한다. Codex는 exec 입력 안의 tools.web__run, tools.exec_command 호출도 조사로 본다.
+REFUSE = re.compile(r"\S+ 수 없(?:어요|습니다|다|음)|불가능|불가(?:합니다|해요|하다)|못 ?(?:해요|합니다|한다)|어렵습니다|어려워요"
+                    r"|\S+ 수도? 있")
+RESEARCH_TOOLS = ("WebSearch", "WebFetch", "web_search", "web__run", "Read", "Grep", "Glob", "Bash", "PowerShell", "exec_command")
+CODEX_EXEC_RESEARCH = re.compile(r"tools\.(?:web__run|web\.run|exec_command)\(")
+REASON_REFUSE = "작업 불가 또는 가능성 추측 표현은 원인과 근거를 웹 조사 또는 저장소 확인으로 조사해 답하십시오: {lines}"
+# 작업 대상의 상태를 설명하는 칸 줄, 절 제목과 표 행이다.
+STATE_FIELD = re.compile(r"^\s*[-*]\s*(?:문제|한계|원인|잠재 위험|확인 범위와 한계):")
+STATE_SECTION = re.compile(r"^#{1,6}\s*확인 범위와 한계\s*$")
+TABLE_ROW = re.compile(r"^\s*\|")
+
+
+# 작업 불가 표현이 있는 줄을 지운 인용 자리에 `...`를 넣어 반환한다.
+# 대상 상태를 설명하는 칸 줄, 확인 범위와 한계 절 본문, 표 행과 제외 줄은 뺀다.
+def refusal_lines(message: str) -> list[str]:
+    lines, state_section = [], False
+    for line, shown in zip(plain(message).splitlines(), plain(message, QUOTE_MASK).splitlines()):
+        if line.lstrip().startswith("#"):
+            state_section = bool(STATE_SECTION.match(line.strip()))
+        elif state_section or STATE_FIELD.match(line) or TABLE_ROW.match(line):
+            continue
+        if REFUSE.search(line) and not EXEMPT_LINE.search(line):
+            lines.append(shown.strip())
+    return lines
+
+
+# 도구 호출이 웹 조사 또는 저장소 확인이면 True이다. Codex exec는 입력 문자열 안의 도구 호출로 판정한다.
+def is_research_call(name: str, args: dict) -> bool:
+    if name in RESEARCH_TOOLS:
+        return True
+    if name == "Agent":
+        return isinstance(args, dict) and args.get("subagent_type") == "web-fetch"
+    return name == "exec" and isinstance(args, dict) and bool(CODEX_EXEC_RESEARCH.search(args.get("input") or ""))
+
+
+# 응답의 작업 불가 줄을 최대 3개 반환한다. 이번 턴에 웹 조사 또는 저장소 확인 호출이 있거나 작업 불가 줄이 없으면 빈 목록이다.
+def unresearched_refusals(data: dict, runner: str, message: str) -> list[str]:
+    lines = refusal_lines(message)
+    if not lines:
+        return []
+    calls = [c for e in turn(read_session(transcript_of(data, runner)))[2] for c in e["calls"]]
+    return [] if any(is_research_call(name, args) for name, args in calls) else lines[:3]
 
 
 # 응답 미흡 판정에서 제외하는 줄이다. 검색 결과 요약의 [미조사] 줄과 사후 모델 호출 실측 줄이다.
@@ -150,7 +294,7 @@ EXEMPT_LINE = re.compile(r"\[미조사\]|^\s*[-*]?\s*사후 모델 호출 실측
 PROPOSAL = re.compile(r"(?m)^#{1,6}\s*검토 \d+|추가 제안|에이전트 제안")
 WEB_LINK = re.compile(r"https?://\S")
 REASON_LINK = "검토나 제안을 제시한 응답에 웹 문서 링크 출처가 없습니다. 출처가 필요한 제안과 판단마다 해당 추론과 근거 문서의 http 링크만 작성하십시오."
-REASON_EMPTY = "직전 응답이 예고나 해명으로 끝났습니다."
+REASON_WEAK = "예고나 해명 대신 요청한 결과를 제시하십시오. 사용자 메시지에 새 요청이 없으면 대화 맥락을 확인하여 무엇이 문제인지 파악하고, 누락된 정보를 작성하거나 작업을 수행하여 문제를 수정하십시오."
 
 
 if __name__ == "__main__":

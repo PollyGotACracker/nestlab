@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""에이전트 지침 및 성향 원본 Markdown을 Claude Code나 Codex hook context에 넣는다."""
+"""SessionStart, SubagentStart: 에이전트 지침과 성향을 주입한다."""
 from __future__ import annotations
 import argparse
 import json
-import os
 import re
 import sys
 from pathlib import Path
@@ -12,7 +11,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent / "common"))
 
 from sub_paths import AGENT_REL
-from sub_agents import discover_agents, read_folder_agent
+from sub_agents import discover_agents
 from sub_role import main_session, resolve_role
 
 sys.stdin.reconfigure(encoding="utf-8")
@@ -43,7 +42,7 @@ def find_bundle_root() -> Path:
 
 # hook 입력과 실행 환경에서 에이전트 이름이나 역할을 정한다.
 # 정해지지 않으면 None이다.
-def resolve_agent(payload: dict, event: str, default_role: str | None) -> str | None:
+def resolve_agent(payload: dict, default_role: str | None) -> str | None:
     return resolve_role(payload, default_role)
 
 
@@ -55,6 +54,7 @@ ERR_COMMON_DOC = "공통 지침 문서를 {core_file}에서 찾지 못했습니�
 def main() -> int:
     # 인자와 hook 입력을 읽고 요청한 에이전트를 정한다.
     parser = argparse.ArgumentParser()
+    # 에이전트 지침은 항상 넣는다. 설치된 Codex 설정이 넘기는 인자라 받기만 한다.
     parser.add_argument("--include-role", action="store_true")
     parser.add_argument("--default-role")
     args = parser.parse_args()
@@ -62,7 +62,7 @@ def main() -> int:
     # 표준 입력에서 hook 입력을 읽고 요청된 역할을 구한다.
     payload = json.load(sys.stdin)
     event = payload.get("hook_event_name") or "SessionStart"
-    requested = resolve_agent(payload, event, args.default_role)
+    requested = resolve_agent(payload, args.default_role)
     if not requested:
         if payload.get("agent_type"):
             raise ValueError(f"에이전트 역할을 확인할 수 없어 persona 주입을 중단했습니다: {payload['agent_type']}")
@@ -90,15 +90,10 @@ def main() -> int:
     if not core_file.is_file():
         raise FileNotFoundError(ERR_COMMON_DOC.format(core_file=core_file))
 
-    # 성향 문서, 공통 지침(옵션), 모드별 작업 지침 순으로 합쳐 hook 출력으로 쓴다.
+    # 성향 문서, 에이전트 지침 순으로 합쳐 hook 출력으로 쓴다.
     # 성향 문서를 맨 앞에 두어 출력이 길어 잘려도 이름 선언이 남게 한다.
-    # SubagentStart는 SUB.md만, SessionStart는 MAIN.md만 넣는다. 해당 파일이 없으면 넣지 않는다.
-    sections = ["# Persona\n\n" + soul_file.read_text(encoding="utf-8").strip()]
-    mode_file = role_dir / ("SUB.md" if event == "SubagentStart" or not main_session(payload) else "MAIN.md")
-    if args.include_role or not mode_file.is_file():
-        sections.append("# Role\n\n" + strip_frontmatter(role_file.read_text(encoding="utf-8")))
-    if mode_file.is_file():
-        sections.append("# Task\n\n" + mode_file.read_text(encoding="utf-8").strip())
+    sections = ["# Persona\n\n" + soul_file.read_text(encoding="utf-8").strip(),
+                "# Role\n\n" + strip_frontmatter(role_file.read_text(encoding="utf-8"))]
     # 작업 색인은 director 메인 세션에만 주입한다. 다른 역할은 작업 단계를 기록하지 않는다.
     from sub_paths import TASK_INDEX_REL
     from sub_task_index import local
@@ -114,7 +109,7 @@ def main() -> int:
         status = selected_status(workspace)
         found = re.findall(r"(?m)^- 다음 작업:.*$", status.read_text(encoding="utf-8-sig")) if status else []
         if found:
-            sections.append("압축 전 기록한 현재 진행 작업의 다음 작업이다. 첫 응답에서 이 작업을 이어 수행하십시오.\n" + found[-1])
+            sections.append("압축 전 기록한 현재 진행 작업의 다음 작업입니다. 첫 응답에서 이 작업을 이어 수행하십시오.\n" + found[-1])
 
     # 에이전트 지침을 hook 출력으로 내보낸다.
     json.dump({

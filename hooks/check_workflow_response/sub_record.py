@@ -1,6 +1,6 @@
-"""질문 도구 답과 작업 단계, 승인 시각을 경과 문서와 명세 문서에 기록한다.
+"""요구사항과 구현안, 재구현 요청, 작업 단계와 승인 시각을 경과 문서와 구현 문서에 기록한다.
 
-호출자: hooks/check_workflow_response.py, hooks/check_context_size.py
+호출자: hooks/check_workflow_response.py, hooks/record_task_state.py, hooks/record_workflow_stage.py
 입력: hook 입력 dict, runner, 작업 문서 경로
 반환: 기록한 문서 본문 또는 경로 목록이며 기록 대상이 없으면 변경하지 않는다.
 한계: 세션 기록에 확정 답이 있을 때만 기록한다.
@@ -10,17 +10,15 @@ from __future__ import annotations
 
 import json
 import re
+import tempfile
 from datetime import datetime
 from pathlib import Path
 
-from check_invalid_response import transcript_of
 from sub_approval import APPROVED, approval_record_times, stage_of
-from sub_docs import project_root, section, sibling
-from sub_judgment import confirmed
+from sub_docs import project_root, section, sibling, titles
 from sub_paths import TASK_REL
-from sub_display import find_confirmed, norm, session_confirmed
-from sub_question import RECOMMENDED, REIMPLEMENT, REQUIREMENT, description_of, split_tag, tasks_of
-from sub_session import question_answers, read_session, turn
+from sub_question import split_tag, tasks_of
+from sub_session import transcript_of, question_answers, read_session, turn
 from sub_spec import apply as apply_spec
 from sub_write import PATCH_FILE, read, strings
 from sub_form import splice
@@ -105,46 +103,52 @@ def target_statuses(data: dict) -> list[Path]:
     return list(dict.fromkeys(p for p in (call_status(data), selected_status(project_root(data.get("cwd")))) if p))
 
 
-# 요구사항 확인 항목의 구분 키이다. `요구사항 <번호>.` 항목은 번호로, 그 밖의 항목은 이름 전체로 구분한다.
-def review_key(name: str) -> str:
-    m = REVIEW_KEY.match(name)
-    return m[1] if m else name
+# 경과 문서 요구사항 목록 항목 본문이다. 결과가 있으면 결과 줄도 쓴다.
+def requirement_block(number: int, name: str, goal: str, result: str = "", stamp: str = "") -> str:
+    lines = [f"- 요구사항 {number}. {name}", f"  목표: {goal or '기록 없음'}"]
+    return "\n".join(lines + ([f"  결과: {result} (사용자 확인 시각: {stamp})"] if result else []))
 
 
-# 요구사항 확인 절 본문에 (키, 항목 본문) 항목들을 넣는다. 같은 키는 바꾸고 새 키는 끝에 덧붙이며 템플릿 자리표시 항목은 지운다.
-def put_reviews(body: str, blocks: dict[str, str]) -> str:
+# 보고 원문은 이름이나 목표가 바뀐 항목을 기존 위치에서 결과 줄 없는 원문으로 교체하고, 같은 원문이면 기존 결과 줄을 유지한다.
+# 새 번호는 보고 순서대로 목록 끝에 추가한다. 승인과 폐기는 기존 요구사항에 결과 줄만 기록한다.
+def put_requirements(body: str, updates: dict[int, tuple[str, str, str]], stamp: str,
+                     report: dict[int, str] | None = None) -> str:
+    from sub_docs import REQUIREMENT_HEAD, requirement_items
     starts = list(re.finditer(r"(?m)^- (.+)$", body))
-    items = {review_key(m.group(1).strip()): body[m.start():(starts[i + 1].start() if i + 1 < len(starts) else len(body))].strip("\n")
-             for i, m in enumerate(starts) if not re.search(r"<[^<>\n]+>", m.group(1))}
-    for name, block in blocks.items():
-        # 시각을 뺀 내용이 같으면 기존 항목(시각 포함)을 둔다.
-        if not (name in items and TIME_LINE.sub("", items[name]) == TIME_LINE.sub("", block)):
-            items[name] = block
+    items, others = {}, []
+    for i, m in enumerate(starts):
+        block = body[m.start():(starts[i + 1].start() if i + 1 < len(starts) else len(body))].strip("\n")
+        head = REQUIREMENT_HEAD.match(m.group(0))
+        if head:
+            items[int(head[1])] = block
+        elif not re.search(r"<[^<>\n]+>", m.group(1)):
+            others.append(block)
+    known = requirement_items("## 요구사항 목록\n" + body)
+    for n, block in (report or {}).items():
+        if n not in items or items[n].split("\n  결과:", 1)[0] != block:
+            items[n] = block
+    for number, (name, goal, result) in updates.items():
+        old_name, old_goal, old_result = known.get(number, ("", "", ""))
+        if old_result == result:
+            continue
+        if old_goal:
+            original = items[number].split("\n  결과:", 1)[0]
+            items[number] = f"{original}\n  결과: {result} (사용자 확인 시각: {stamp})"
+        else:
+            items[number] = requirement_block(number, old_name or name, goal, result, stamp)
     head = body[:starts[0].start()] if starts else body.rstrip("\n") + "\n\n"
-    return head + "\n".join(items.values()) + ("\n\n" if body.endswith("\n\n") else "\n")
+    return head + "\n".join(others + list(items.values())) + ("\n\n" if body.endswith("\n\n") else "\n")
 
 
 # 경과 문서의 단일 단계를 반환하며 완료 검사에 실패하면 구현을 반환한다.
 def work_stage(path: Path, text: str) -> str:
     from sub_approval import stage_of, stage_completion_reason
-    stage = stage_of(text)
-    if stage:
-        return "구현" if stage == "완료" and stage_completion_reason(path, text) else stage
-    return "구현" if REQUEST_APPROVED(text) else "계획"
+    stage = stage_of(text) or "계획"
+    return "구현" if stage == "완료" and stage_completion_reason(path, text) else stage
 
 
-# 답이 선택지 라벨과 정확히 같을 때만 고른 라벨 목록을 반환한다. 여러 개를 고르면 ", "로 이은 라벨이다.
-# 자유 입력, Codex CLI `user_note:` 메모가 든 답은 수정 입력이므로 빈 목록이다.
-def picked_labels(question: dict, answer: str) -> list[str]:
-    labels = {RECOMMENDED.sub("", " ".join(str(o["label"]).split())): o for o in question.get("options") or []
-              if isinstance(o, dict) and o.get("label")}
-    answer = RECOMMENDED.sub("", answer.strip())
-    parts = [answer] if answer in labels else [RECOMMENDED.sub("", p.strip()) for p in answer.split(", ")]
-    return parts if parts and all(p in labels for p in parts) else []
-
-
-# 이번 턴 질문 도구 답을 경과 문서에 기록하고 작업 단계를 정규화한다. answers가 있으면 그 답을 쓴다.
-# 질문 문장 끝 작업 식별자의 경과 문서에 기록하고, 식별자가 없으면 색인의 현재 진행 작업에 기록한다.
+# 이번 턴 질문 도구 답이 가리키는 작업과 도구 호출이 쓴 작업의 경과 문서 작업 단계를 정규화한다. answers가 있으면 그 답을 쓴다.
+# 질문 문장 끝 작업 식별자의 경과 문서를 대상으로 하고, 식별자가 없으면 색인의 현재 진행 작업을 대상으로 한다.
 def record_answers(data: dict, runner: str, answers: list | None = None) -> None:
     # 이번 턴 질문 답을 읽고 식별자 꼬리를 뗀 질문과 대상 경과 문서로 묶는다.
     entries = read_session(transcript_of(data, runner))
@@ -153,24 +157,23 @@ def record_answers(data: dict, runner: str, answers: list | None = None) -> None
     groups: dict[Path, list] = {}
     for q, answer in answers:
         text, tag = split_tag(q.get("question") or "")
-        target = (tasks_of(data, runner, tag) or [None])[0]
+        target = (tasks_of(data, tag) or [None])[0]
         if target is not None:
             groups.setdefault(target, []).append(({**q, "question": text}, answer))
     if not answers and (path := call_status(data)) is not None:
         groups.setdefault(path, [])
-    confirmed = session_confirmed(entries)
-    for path, items in groups.items():
-        record_to(path, items, confirmed)
+    for path in groups:
+        rewrite(path, lambda text: staged(path, text))
 
 
 # 현재 세션의 작업 문서에 실제 사용자 기록 시각을 반영하며 같은 입력의 재처리는 파일을 바꾸지 않는다.
-def record_times(data: dict, runner: str) -> str:
+def record_times(data: dict) -> str:
     notices = []
     for path in sorted(target_statuses(data)):
-        rewrite(path, lambda text: approval_record_times(data, path, text))
+        rewrite(path, lambda text: approval_record_times(data, text))
         probe = read(path).replace("기록 없음", "<자동 시각>")
         missing = ["사용자 승인 시각"] if re.search(r"(?m)^\s*- 사용자 승인 시각: 기록 없음\s*$",
-                                                 approval_record_times(data, path, probe)) else []
+                                                 approval_record_times(data, probe)) else []
         if missing:
             notices.append(f"{path.as_posix()}: {', '.join(missing)}은 대응 사용자 이벤트의 timestamp를 확인할 수 없어 기록 없음으로 남겼습니다.")
     return "\n".join(notices)
@@ -181,7 +184,7 @@ def put_reimplement(body: str, item: str) -> str:
     starts = list(re.finditer(r"(?m)^- (.+)$", body))
     items = [body[m.start():(starts[i + 1].start() if i + 1 < len(starts) else len(body))].strip("\n")
              for i, m in enumerate(starts) if not re.search(r"<[^<>\n]+>", m.group(1)) and m.group(1).strip() != "없음"]
-    # 근거 시각이 달라도 수정 대상, 요구사항 번호와 기대 결과가 같으면 같은 항목이다.
+    # 근거 시각이 달라도 수정 대상, 구현안 번호와 기대 결과가 같으면 같은 항목이다.
     key = lambda text: re.sub(r" \(근거: 사용자 [^)]*\)", "", text)
     if key(item) not in map(key, items):
         items.append(item)
@@ -189,73 +192,94 @@ def put_reimplement(body: str, item: str) -> str:
     return head + "\n".join(items) + ("\n\n" if body.endswith("\n\n") else "\n")
 
 
-# 확정 질문의 선택지 답을 path 경과 문서 요구사항 확인 절에 한 줄로 기록한다. 확정 답은 직전 확정안(info-confirmed 응답)의 줄 원문을
-# 같은 작업 폴더 명세 문서 요구사항 절의 사용자 확인 시각, 문제, 목표, 기대 결과, 한계, 잠재 위험 칸에 기록하고, 폐기 답은 그 절을 폐기 절로 바꾼다.
-# 재구현 질문의 승인 답은 명세 문서 재구현 요청 절에 기록한다. 직접 입력 답과 템플릿 밖 질문은 기록하지 않는다.
-def record_to(path: Path, answers: list, confirmed: list | None = None) -> None:
-    now = f"{datetime.now():%Y-%m-%d %H:%M:%S}"
-    reviews, ops, names, requests = {}, [], {}, []
-    flat = lambda text: " ".join(str(text).split())
+# 사용자가 고른 재구현 요청을 path와 같은 작업 폴더 구현 문서 재구현 요청 절에 사용자 근거 항목으로 기록한다.
+# 항목은 수정 대상, 수정 위치, 구현안 번호, 사용자 확인 시각과 기대 결과로 이뤄진다. 재구현 요청 절이 없으면 기록하지 않고 False를 반환한다.
+def record_reimplement(path: Path, number: str, target: str, position: str, expected: str) -> bool:
     spec = path.with_name("spec.md")
-    line = lambda number, name, label: f"- 요구사항 {number}. {name}: {label} (사용자 확인 시각: {now})"
-    for q, answer in answers:
-        # 선택지 답이 아니면 기록하지 않는다.
-        question = flat(q.get("question") or "")
-        picked = picked_labels(q, answer)
-        if not picked:
-            continue
-        rev, redo = REQUIREMENT.match(question), REIMPLEMENT.match(question)
+    if "재구현 요청" not in titles(read(spec)):
+        return False
+    item = (f"- {target}: {position} (구현안 {number}) (근거: 사용자 {datetime.now():%Y-%m-%d %H:%M:%S})\n"
+            f"  - 기대 결과: {expected}")
+    rewrite(spec, lambda text: splice(text, "재구현 요청", lambda body: put_reimplement(body, item)))
+    return True
 
-        # 폐기 답은 요구사항 확인 절에 `폐기`를 기록하고 명세 절을 폐기 절로 바꾼다.
-        if rev and picked == ["폐기"]:
-            reviews[f"요구사항 {rev[1]}"] = line(rev[1], rev[2].strip(), "폐기")
-            ops.append(("drop", int(rev[1]), ""))
-        elif rev and picked == ["확정"]:
-            # 확정안과 확정 설명이 같을 때만 확정안 원문을 명세 칸에 기록한다.
-            number, name = int(rev[1]), rev[2].strip()
-            found = find_confirmed(confirmed or [], number, name, rev[3].strip())
-            if found and norm(found["fields"]["기대 결과"]) == norm(description_of(q, "확정")):
-                cell = found["fields"]
-                reviews[f"요구사항 {number}"] = line(number, name, "확정")
-                names[number] = name
-                ops.append(("confirm", number, name, cell["목표"], cell["기대 결과"], cell["한계"], cell["잠재 위험"], now,
-                            cell["문제"]))
-        elif redo and picked == ["승인"]:
-            # 수정 대상, 수정 위치, 요구사항 번호, 기대 결과와 사용자 확인 시각을 한 항목으로 만든다.
-            requests.append(f"- {redo[2].strip()}: {redo[3].strip()} (요구사항 {redo[1]}) (근거: 사용자 {now})\n"
-                            f"  - 기대 결과: {description_of(q, '승인')}")
 
-    # 명세 문서가 있으면 확정안과 재구현 요청을 기록한다.
-    spec_changed = False
-    if spec.is_file() and (ops or requests):
-        try:
-            before = read(spec)
-            if ops:
-                rewrite(spec, lambda text: splice(text, "요구사항 목록", lambda b: apply_spec(b, ops, names)))
-            spec_changed = read(spec) != before
-            for item in requests:
-                rewrite(spec, lambda text: splice(text, "재구현 요청", lambda b: put_reimplement(b, item)))
-        except (OSError, ValueError):
-            pass
+# 경과 문서의 작업 단계 줄을 현재 단계로 갱신한다.
+def staged(path: Path, text: str) -> str:
+    from sub_approval import normalize_stage
+    return normalize_stage(text, work_stage(path, text))
 
-    # 요구사항 확인 한 줄과 구현 승인 및 작업 단계를 갱신한다. 요구사항 목록이 바뀌었으면 구현 승인을 승인 대기로 되돌린다.
+
+# 경과 문서에 요구사항 보고의 목록 원문을 기록한다.
+def record_requirements(path: Path, items: dict[int, str]) -> None:
+    rewrite(path, lambda text: splice(text, "요구사항 목록", lambda body: put_requirements(body, {}, "", items)))
+
+
+# 같은 폴더의 임시 파일로 원본을 교체해 쓰기 실패 시 기존 내용을 보존한다.
+def replace_document(path: Path, content: bytes) -> None:
+    stream = tempfile.NamedTemporaryFile(dir=path.parent, delete=False)
+    temporary = Path(stream.name)
+    try:
+        with stream:
+            stream.write(content)
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+# 승인된 구현안(sub_display.parse_confirmed 항목)을 구현 문서 구현안 목록에, 연결된 요구사항의 확정을 경과 문서 요구사항 목록에 기록한다.
+# drops의 요구사항은 경과 문서에 폐기를 기록하고, `요구사항` 칸이 그 요구사항인 구현 문서 구현안 절을 지운다.
+# names는 폐기할 요구사항 번호별 이름이다. 구현안 목록이 바뀌면 구현 승인을 승인 대기로 되돌린다.
+def record_plan(path: Path, kept: list[dict], drops: set[int], names: dict[int, str]) -> None:
+    from sub_display import requirement_of
+    from sub_spec import linked_numbers
+    now = f"{datetime.now():%Y-%m-%d %H:%M:%S}"
+    spec = path.with_name("spec.md")
+    ops, plan_titles, updates = [], {}, {}
+    for c in kept:
+        number, name = requirement_of(c)
+        updates[number] = (name, c["fields"]["목표"], "확정")
+        plan_titles[c["number"]] = c["name"]
+        ops.append(("confirm", c["number"], c["name"], c["fields"], now))
+    for number in drops:
+        updates[number] = (names.get(number, ""), "", "폐기")
+
+    # 두 문서의 기록 위치를 확인한 뒤 변경 내용을 계산한다.
+    original = spec.read_bytes()
+    status = path.read_bytes()
+    before = original.decode("utf-8").replace("\r\n", "\n")
+    state = status.decode("utf-8").replace("\r\n", "\n")
+    if "구현안 목록" not in titles(before) or "요구사항 목록" not in titles(state):
+        raise ValueError("승인 기록 절 누락")
+    body = section(before, "구현안 목록")
+    ops = [("drop", k, "") for n in drops for k in linked_numbers(body, n)] + ops
+    after = splice(before, "구현안 목록", lambda b: apply_spec(b, ops, plan_titles)) if ops else before
+    spec_changed = after != before
+
     def edit(text: str) -> str:
         if spec_changed:
             text = splice(text, "구현 승인 범위", lambda body: re.sub(
-                r"(?m)^(\s*-\s*(?:사용자 )?승인 상태:\s*)승인\s*$", r"\1승인 대기", body))
-        if reviews:
-            text = splice(text, "요구사항 확인", lambda body: put_reviews(body, reviews))
-        # 단계가 있는 문서는 단일 항목으로 갱신하고 상태만 있는 기존 문서는 보존한다.
-        from sub_approval import normalize_stage, stage_of
-        return normalize_stage(text, work_stage(path, text)) if stage_of(text) else text
-    rewrite(path, edit)
+                r"(?m)^(\s*-\s*사용자 승인 상태:\s*)승인\s*$", r"\1승인 대기", body))
+        text = splice(text, "요구사항 목록", lambda body: put_requirements(body, updates, now))
+        return staged(path, text)
+
+    updated = edit(state)
+    if spec_changed:
+        replace_document(spec, (after.replace("\n", "\r\n") if b"\r\n" in original else after).encode())
+    try:
+        if updated != state:
+            replace_document(path, (updated.replace("\n", "\r\n") if b"\r\n" in status else updated).encode())
+    except OSError:
+        if spec_changed:
+            replace_document(spec, original)
+        raise
+
+
 UNRESOLVED = "중단 판정 미해결"
 
 
-REVIEW_KEY = re.compile(r"(요구사항 \d+)(?=[. ])")
 STATUS_PATH = re.compile(rf"{re.escape(TASK_REL)}/[\w.\-]+/(?:status|spec|research|refute)\.md")
 WRITE_TOOLS = ("Write", "Edit", "MultiEdit", "apply_patch", "exec")
-TIME_LINE = re.compile(r"\(사용자 확인 시각: [^)]*\)")
 APPLY_CALL = re.compile(r"tools\.apply_patch\(")
 
 

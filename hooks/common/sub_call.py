@@ -40,6 +40,9 @@ STAGE_FILE = {"research": "research", "refute": "refute"}
 # Codex 에이전트 이름의 역할 이름이다.
 AGENT_ROLES = {"jelly": "worker", "pepper": "documenter", "nico": "researcher", "ricky": "reviewer"}
 TASK_LINE = re.compile(r"^task: (" + "|".join(STAGE_NAMES) + r")$")
+# 검증과 재검증 배정에서 구현 결과가 있는 worktree의 절대 경로 줄
+WORKTREE_LINE = re.compile(r"(?m)^worktree: (\S.*?)\s*$")
+WORKTREE_STAGES = ("verify", "reverify")
 REFUTE_MARKER = "task: refute"
 # Codex spawn_agent의 message는 암호문이라 task_name에서 요청을 복원한다.
 CIPHER = re.compile(r"^gAAAAA[\w\-]+=*$")

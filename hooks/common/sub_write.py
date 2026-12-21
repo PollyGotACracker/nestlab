@@ -72,7 +72,7 @@ AMPERSAND = re.compile(r"\d*>&\d*|&>")
 FD_MERGE = re.compile(r"(?<!\S)\d+>&\d+(?=\s|[;&|]|$)")
 
 REASON_INLINE = "이 커맨드는 파일을 쓰거나 지우는 인라인 코드를 실행합니다. " + RETRY
-REASON_REDIRECT = "이 커맨드는 리다이렉트로 `{target}`에 내용을 씁니다. 파일을 쓰는 대신 명령 출력으로 즉시 처리하십시오."
+REASON_REDIRECT = "이 커맨드는 리다이렉트로 `{target}`에 내용을 씁니다. 파일을 쓰는 대신 커맨드 출력으로 즉시 처리하십시오."
 REASON_CONTENT = "이 커맨드는 `{command}`로 파일 내용을 씁니다. " + RETRY
 
 
@@ -176,18 +176,13 @@ def git_write_reason(command: str) -> str | None:
 
 REASON_GIT_C = "이 커맨드는 git -c로 설정을 바꿔 실행합니다. " + RETRY
 GIT_LOWER_C = re.compile(r"\bgit\s+-c\b")
-REASON_CD = "이 커맨드는 cd로 작업 위치를 변경합니다. " + RETRY
-CD_CMD = re.compile(
-    r"(?:^|[;&|(\n])\s*(?:(?:builtin|command)\s+)?(?:cd|pushd|chdir|Set-Location|sl|Push-Location)(?=[\s;&|)]|$)", re.I)
+REASON_CD = "{token}은 저장소 밖이거나 정할 수 없는 작업 위치입니다. 저장소 안 경로를 지정하십시오. " + RETRY
 
 
-# cd류 커맨드나 git -c가 든 커맨드이면 사유를 반환한다. 아니면 None이다. cd를 가장 먼저 검사한다.
+# git -c가 든 커맨드이면 사유를 반환한다. 아니면 None이다.
 def prompt_reason(command: str) -> str | None:
     # 따옴표 안 스크립트(bash -c 등)까지 같은 규칙으로 찾는다.
-    texts = [plain(s) for s in scripts(command)]
-    if any(CD_CMD.search(t) for t in texts):
-        return REASON_CD
-    if any(GIT_LOWER_C.search(t) for t in texts):
+    if any(GIT_LOWER_C.search(plain(s)) for s in scripts(command)):
         return REASON_GIT_C
     return None
 

@@ -1,4 +1,5 @@
 """linked worktree 결과의 원본 반영과 보류 및 apply 호출 허용 범위를 검증한다."""
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -37,6 +38,49 @@ class TaskWorktree(unittest.TestCase):
 
     def write(self, root, name, text):
         (root / name).write_text(text, encoding="utf-8", newline="\n")
+
+    # 배정 시점의 미추적 구현 문서와 미커밋 파일을 전달하고 그 뒤에 바뀐 원본은 보존한다.
+    def test_prepared_worktree(self):
+        spec = ".agent-logs/task/t/spec.md"
+        (self.source / spec).parent.mkdir(parents=True)
+        self.write(self.source, spec, "spec")
+        self.write(self.source, ".env", "sample")
+        self.write(self.source, "src/a.py", "staged\n")
+        self.git("add", "src/a.py")
+        self.write(self.source, "src/a.py", "working\n")
+        before = [self.git(*args) for args in (("rev-parse", "HEAD"), ("branch", "--show-current"),
+                                               ("ls-files", "-s"), ("status", "--porcelain"))]
+        data = {"cwd": str(self.source), "name": "t1"}
+        # 사용자 설정이 없는 홈에서도 설정 원본의 보안 문서 규칙으로 전달 대상을 거른다.
+        temp_env = dict(os.environ, TMPDIR=self.temp.name, TEMP=self.temp.name, TMP=self.temp.name,
+                        HOME=self.temp.name, USERPROFILE=self.temp.name)
+        path = subprocess.check_output([sys.executable, "-B", str(HOOKS / "create_task_worktree.py")],
+                                       input=json.dumps(data).encode(), env=temp_env)
+        tree = Path(path.decode().strip())
+        self.assertEqual(self.git("for-each-ref", "refs/nestlab/worktrees/"), "")
+        self.assertEqual((tree / spec).read_text(), "spec")
+        self.assertEqual((tree / "src/a.py").read_text(), "working\n")
+        self.assertFalse((tree / ".env").exists())
+        self.assertEqual(before, [self.git(*args) for args in (("rev-parse", "HEAD"), ("branch", "--show-current"),
+                                                              ("ls-files", "-s"), ("status", "--porcelain"))])
+        self.write(tree, "src/a.py", "worker\n")
+        self.git("-C", str(tree), "commit", "-am", "worker")
+        self.write(tree, "src/b.py", "worker\n")
+        self.write(self.source, "src/b.py", "external\n")
+        self.assertEqual(transfer.apply(self.source, tree), (["src/a.py"], ["src/b.py"]))
+        self.assertEqual((self.source / "src/b.py").read_text(), "external\n")
+
+    # Codex 구현 담당의 단일 worktree 커맨드만 준비 커밋을 지정한다.
+    def test_codex_worktree_command(self):
+        def invoke(command):
+            data = {"cwd": str(self.source), "agent_type": "worker", "tool_name": "Bash",
+                    "tool_input": {"command": command, "description": "작업 공간 준비"}}
+            return subprocess.check_output([sys.executable, "-B", str(HOOKS / "check_tool_use.py"), "--runner", "codex"],
+                                           input=json.dumps(data).encode()).decode()
+        self.assertEqual(invoke("git status"), "")
+        result = json.loads(invoke("git worktree add worker"))["hookSpecificOutput"]
+        self.assertEqual(result["permissionDecision"], "allow", result)
+        self.assertRegex(result["updatedInput"]["command"], r"^git worktree add --detach worker [0-9a-f]{40,64}$")
 
     # 원본이 기준 커밋과 같은 파일은 수정, 신규, 삭제 모두 반영하고 바뀌지 않은 파일은 건드리지 않는다.
     def test_unchanged_source_files_applied(self):

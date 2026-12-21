@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""MessageDisplay hook: 구현 승인 요청 줄을 생성 본문으로 바꿔 표시한다."""
+"""MessageDisplay: 작업 흐름 검사를 통과한 구현 승인 요청 줄을 승인 요청 본문으로 바꿔 표시한다."""
 from __future__ import annotations
 
 import json

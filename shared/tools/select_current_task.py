@@ -1,0 +1,32 @@
+#!/usr/bin/env python3
+"""기존 작업을 작업 색인의 현재 진행 작업으로 지정한다."""
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "hooks" / "common"))
+from sub_paths import TASK_REL
+from sub_task_docs import TASK_ID
+from sub_task_index import refresh_index
+
+
+# 작업 ID의 경과 문서가 있으면 작업 단계는 그대로 두고 현재 진행 작업만 바꾼 뒤 작업 색인 경로를 출력한다.
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--task", dest="task_id", required=True)
+    parser.add_argument("--root", type=Path)
+    args = parser.parse_args()
+    root = args.root or Path.cwd()
+    if not TASK_ID.fullmatch(args.task_id) or not (root / TASK_REL / args.task_id / "status.md").is_file():
+        parser.error(f"경과 문서가 없는 작업입니다: {args.task_id}")
+    try:
+        print(refresh_index(root, args.task_id, current=True))
+    except (ValueError, OSError) as error:
+        parser.error(str(error))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

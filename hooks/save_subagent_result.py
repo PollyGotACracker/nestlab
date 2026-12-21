@@ -1,4 +1,4 @@
-"""SubagentStop hook: researcher 최종 결과를 조사 문서의 조사 결과 절에, reviewer 반증 결과를 반증 문서의 회차 결과 절에 쓴다."""
+"""SubagentStop, Stop: researcher의 조사 결과와 reviewer의 반증 결과를 각각 조사 문서와 반증 문서에 저장한다."""
 from __future__ import annotations
 
 import argparse
@@ -14,13 +14,13 @@ sys.path.insert(0, str(HOOKS / "check_tool_use"))
 sys.path.insert(0, str(HOOKS / "check_workflow_response"))
 
 from sub_call import VERDICT, refute_mode, task_stage
-from sub_docs import doc, loop_count, saved_report, sibling, strip_task_comments, task_id, template_text
+from sub_docs import OPTION, OPTION_CLAIM, doc, loop_count, saved_report, sibling, strip_task_comments, task_id, template_text
 from sub_role import codex_rollout, director_assignment, first_prompt, main_session, parent_thread, resolve_role
 from sub_session import agent_transcript, handback_report
 from sub_task_docs import STAGE_LINE, document_stage_reason
 
 MAX_ROUNDS = 2
-CLAIM_LINE = re.compile(r"^\s*[-*]\s*주장\s*\d+\s*[:：].+$", re.M)
+CLAIM_LINE = re.compile(r"^[ \t]*[-*][ \t]*주장[ \t]*\d+[ \t]*[:：].+$", re.M)
 REQUESTED = re.compile(r"^item: (research \d+)\s*$", re.M)
 # 결과 블록 제목 줄이다. 조사는 `### 조사 <번호>. <항목명> 결과`, 반증은 `### <n>회차 반증 결과`이다.
 RESEARCH_BLOCK = re.compile(r"(?m)^### 조사 (\d+)\. .+ 결과[ \t]*$")
@@ -39,7 +39,7 @@ def transcript(data: dict, runner: str) -> str:
 
 
 # 하위 요청, Codex 부모 요청 순으로 작업 ID를 찾는다.
-def find_task(data: dict, runner: str, path: str, prompt: str) -> str | None:
+def find_task(runner: str, path: str, prompt: str) -> str | None:
     # 하위 요청에 작업 문서 경로가 있으면 그 작업 ID를 쓴다.
     tid = task_id(prompt)
     if tid:
@@ -49,12 +49,6 @@ def find_task(data: dict, runner: str, path: str, prompt: str) -> str | None:
     if runner == "codex":
         return task_id(first_prompt(codex_rollout(parent_thread(path))))
     return None
-
-
-# 본문 안의 가장 긴 backtick 연속보다 1개 긴 펜스이다. 최소 3개이다.
-def fence_for(body: str) -> str:
-    longest = max((len(run) for run in re.findall(r"`{3,}", body)), default=2)
-    return "`" * max(3, longest + 1)
 
 
 # 코드 블록 밖에서 title 제목(수준 level)의 절 범위를 (시작 줄, 끝 줄)로 반환한다. 끝은 같거나 높은 수준의 다음 제목 줄이다. 절이 없으면 None이다.
@@ -96,20 +90,40 @@ def result_template(kind: str) -> str:
 
 # 보고가 결과 템플릿의 모든 블록과 칸을 채웠는지 확인해 문제 목록을 반환한다. wanted는 결과가 필요한 조사 번호이다.
 def result_gaps(kind: str, message: str, wanted: list[str]) -> list[str]:
-    # sub_form은 사건 기록 모듈을 거쳐 이 모듈을 불러오므로 호출 시점에 불러온다.
     from sub_form import block_gaps
-    gaps = block_gaps(result_template(kind), message)
+    template = result_template(kind)
+    gaps = []
     if kind == "research":
-        # 결론 불가 보고는 후보 안 블록이 없어도 된다.
-        if "결론 불가" in message:
-            gaps = [g for g in gaps if not g.startswith("`안`")]
-        found = set(RESEARCH_BLOCK.findall(message))
+        from sub_docs import section
+        found = set()
+        for number, block in research_blocks(message):
+            if number in found:
+                gaps.append(f"조사 {number} 결과 블록이 중복됩니다")
+            found.add(number)
+            # 다른 항목의 대안과 주장이 빈칸을 대신하지 않도록 항목별로 검사한다.
+            issues = block_gaps(template, block)
+            options = OPTION.findall(block)
+            if not options and re.search(r"(?m)^- 비교 결과: 결론 불가", block):
+                issues = [g for g in issues if not g.startswith("`안`")]
+            gaps.extend(f"조사 {number}: {issue}" for issue in issues)
+            claims = section(block, "주장 목록")
+            if not claims.strip():
+                gaps.append(f"조사 {number} 주장 목록 칸이 비었습니다")
+            if not options:
+                continue
+            if len({name.split('.')[0] for name in options}) != len(options):
+                gaps.append(f"조사 {number} 안 번호가 중복됩니다")
+            linked = OPTION_CLAIM.findall(claims)
+            expected = {(number, name) for name in options}
+            for item, name in sorted(expected - set(linked)):
+                gaps.append(f"조사 {item}. {name}의 출처가 있는 주장이 필요합니다")
+            if set(linked) - expected or len(linked) != len(CLAIM_LINE.findall(block)):
+                gaps.append(f"조사 {number}의 주장 줄과 안 번호, 이름, 출처를 대조하십시오")
         gaps += [f"조사 {n} 결과 블록이 없습니다" for n in wanted if n not in found]
-        # 주장 목록 절은 줄이 하나 이상 있어야 한다.
-        for part in re.finditer(r"(?ms)^#### 주장 목록[ \t]*\n(.*?)(?=^#{1,4} |\Z)", message):
-            if not part[1].strip():
-                gaps.append("주장 목록 칸이 비었습니다")
+        if not found:
+            gaps.append("조사 결과 블록이 없습니다")
     else:
+        gaps = block_gaps(template, message)
         for part in re.finditer(r"(?ms)^#### 주장 판정[ \t]*\n(.*?)(?=^#{1,4} |\Z)", message):
             if not part[1].strip():
                 gaps.append("주장 판정 칸이 비었습니다")
@@ -119,7 +133,7 @@ def result_gaps(kind: str, message: str, wanted: list[str]) -> list[str]:
 # 칸 검사 결과 문제가 있으면 재제출을 요구하는 ValueError를 던진다.
 def require_filled(gaps: list[str]) -> None:
     if gaps:
-        raise ValueError("결과 템플릿의 칸을 채워 다시 제출하십시오. 누락: " + "; ".join(gaps[:8]))
+        raise ValueError("다음 항목을 보완해 다시 제출하십시오: " + "; ".join(gaps[:8]))
 
 
 # 결과 절 안의 템플릿 자리표시자(`<`가 든 `###` 제목) 블록을 지운다.
@@ -138,21 +152,26 @@ def drop_placeholder_blocks(text: str, kind: str) -> str:
     return "\n".join(out) + "\n"
 
 
-# 결과 절 끝에 (조사 번호, 블록) 목록을 덧붙인다. 같은 번호의 기존 조사 결과 블록은 새 블록으로 바꾼다. 절이 없으면 문서 끝에 절을 만든다.
+# 조사 결과는 같은 번호를 교체해 번호순으로 저장하고 반증 결과는 회차 순서로 추가한다.
 def insert_result(text: str, kind: str, blocks: list[tuple[str, str]]) -> str:
     text = drop_placeholder_blocks(text, kind)
     title = RESULT_SECTION[kind]
     lines = text.splitlines()
     found = section_bounds(lines, title)
     if not found:
-        return text.rstrip("\n") + f"\n\n## {title}\n" + "".join(f"\n{block.strip()}\n" for _, block in blocks)
+        lines = text.rstrip("\n").splitlines() + ["", f"## {title}"]
+        found = len(lines) - 1, len(lines)
 
-    # 절 본문을 이어 붙이며 같은 번호의 기존 블록은 지운다.
+    # 첫 조사 결과 앞의 안내 문구와 결과 절 뒤의 다른 절을 보존한다.
     body = "\n".join(lines[found[0] + 1:found[1]]).strip("\n")
-    for key, block in blocks:
-        if key:
-            body = re.sub(rf"(?ms)^### 조사 {key}\. .+ 결과[ \t]*\n.*?(?=^### |\Z)", "", body).strip("\n")
-        body = (body + "\n\n" if body else "") + block.strip("\n")
+    if kind == "research":
+        existing = dict(research_blocks(body))
+        existing.update(blocks)
+        first = RESEARCH_BLOCK.search(body)
+        if first:
+            body = body[:first.start()].rstrip("\n")
+        blocks = sorted(existing.items(), key=lambda item: int(item[0]))
+    body = "\n\n".join(filter(None, [body, *(block.strip("\n") for _, block in blocks)]))
     tail = "\n".join(lines[found[1]:])
     return "\n".join(lines[:found[0] + 1]) + "\n\n" + body + "\n" + ("\n" + tail + "\n" if tail else "")
 
@@ -233,11 +252,12 @@ def write_claims(refute_doc: Path, message: str) -> None:
     kept = {number(l): l.rstrip() for l in (found.group(2) if found else "").splitlines() if re.match(r"^- 주장 \d+\s*[:：]", l)}
     # 주장 저장을 재시도해도 같은 주장의 번호와 본문을 보존한다.
     existing = {re.sub(r"주장\s*\d+", "주장", line, count=1) for line in kept.values()}
-    claims = [line for line in claims if re.sub(r"주장\s*\d+", "주장", line, count=1) not in existing]
-    if not claims:
+    # 서로 다른 조사 항목에서 같은 주장 번호를 사용해도 본문별로 고유 번호를 부여한다.
+    incoming = dict.fromkeys(re.sub(r"주장\s*\d+", "주장", line, count=1) for line in claims)
+    new = [line for line in incoming if line not in existing]
+    if not new:
         return
-    shift = max(kept) - min(number(c) for c in claims) + 1 if kept else 0
-    added = {number(c) + shift: re.sub(r"주장\s*\d+", f"주장 {number(c) + shift}", c, count=1) for c in claims}
+    added = {n: line.replace("주장", f"주장 {n}", 1) for n, line in enumerate(new, max(kept, default=0) + 1)}
     merged = {**kept, **added}
     body = "\n".join(merged[k] for k in sorted(merged))
     replaced = re.sub(r"(^## 주장 목록[^\n]*\n)(.*?)(?=^## |\Z)", lambda m: f"{m.group(1)}\n{body}\n\n", text, count=1, flags=re.M | re.S)
@@ -293,6 +313,11 @@ def write_result(target: Path, prompt: str, message: str, refute: bool) -> str |
             asked = {n for line in REQUESTED.findall(prompt) for n in re.findall(r"research\s*(\d+)", line)}
             numbers = [i.split(". ", 1)[0].split()[-1] for i in items]
             require_filled(result_gaps("research", message, [n for n in numbers if not asked or n in asked]))
+            previous = dict(research_blocks(text))
+            for number, block in research_blocks(message):
+                lost = set(OPTION.findall(previous.get(number, ""))) - set(OPTION.findall(block))
+                if lost:
+                    raise ValueError(f"조사 {number}의 기존 대안도 비교하십시오: {', '.join(sorted(lost))}")
     except ValueError as error:
         return str(error)
 
@@ -323,7 +348,7 @@ def write_result(target: Path, prompt: str, message: str, refute: bool) -> str |
     target.write_text(text, encoding="utf-8")
     strip_task_comments(target)
     if not refute:
-        write_claims(sibling(target, "refute"), message)
+        write_claims(sibling(target, "refute"), "\n".join(blocks))
     return None
 
 
@@ -334,8 +359,7 @@ def unexecuted_pass(report: str) -> str | None:
     for item in items:
         if "실제 동작" in item and re.search(r"\bPASS\b", item) and not EXEC_EVIDENCE.search(item):
             head = next((l.strip() for l in item.splitlines() if l.strip()), "")[:80]
-            return (f"실제 동작 PASS 항목에 실행 커맨드 근거가 없어 저장하지 않습니다. 해당 항목: `{head}`\n"
-                    "hook 표준 입력 실행 커맨드와 실제 응답 문장을 항목에 적고, 실행하지 못했으면 `미측정`으로 판정해 다시 제출하십시오.")
+            return f"실제 동작 PASS에 실행 커맨드와 응답을 기록하거나 `미측정`으로 표시하십시오: `{head}`"
     return None
 
 
@@ -361,7 +385,7 @@ def save(data: dict, runner: str) -> str | None:
     if role == "reviewer" and not refute:
         return unexecuted_pass(message) if task_stage(prompt) in ("verify", "reverify") else None
     if not message:
-        return "결과 보고가 비어 있습니다. 조사 또는 반증 결과를 제출하십시오."
+        return "조사 또는 반증 결과를 제출하십시오."
     # Claude는 Handback 없이 끝난 응답을 하네스가 되돌려 다시 보고하게 한다. 그 응답을 저장하면 회차가 둘이 된다.
     if refute and runner == "claude" and not report and not main:
         return
@@ -369,10 +393,10 @@ def save(data: dict, runner: str) -> str | None:
         return
 
     # 조사 결과는 조사 문서에, 반증 결과는 반증 문서에 쓴다.
-    tid = find_task(data, runner, path, prompt)
+    tid = find_task(runner, path, prompt)
     target = doc(tid, "refute" if refute else "research", data.get("cwd")) if tid else None
     if not target:
-        return "작업 ID를 찾지 못해 결과를 저장하지 못했습니다. 배정 프롬프트의 input 줄에 작업 문서 경로가 있는지 확인하고 보고를 다시 제출하십시오."
+        return "배정 프롬프트의 input 줄에 작업 문서 경로를 지정하고 다시 제출하십시오."
     if not target.is_file():
         return f"결과를 저장할 문서가 없습니다: {target}"
     return write_result(target, prompt, message, refute)
@@ -395,7 +419,7 @@ def main() -> int:
             print(json.dumps({"decision": "block", "reason": reason}, ensure_ascii=False))
     except Exception as error:
         print(f"결과 원문 저장 오류: {error!r}", file=sys.stderr)
-        print(json.dumps({"decision": "block", "reason": f"결과 원문 저장 중 {type(error).__name__} 오류가 발생했습니다. 보고를 다시 제출하십시오."}, ensure_ascii=False))
+        print(json.dumps({"decision": "block", "reason": f"결과 저장 오류({type(error).__name__}). 보고를 다시 제출하십시오."}, ensure_ascii=False))
     return 0
 
 

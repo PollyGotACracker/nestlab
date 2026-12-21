@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""PreToolUse hook: 서브에이전트 호출과 쓰기 도구 사용을 검사한다."""
+"""PreToolUse: 도구 사용 규칙을 위반한 호출을 사전에 차단한다."""
 from __future__ import annotations
 
 import argparse
@@ -13,16 +13,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "common"))
 sys.path.insert(0, str(Path(__file__).resolve().parent / "check_tool_use"))
 
 from allow_approved_request import in_allow_list, task_docs_command
-from sub_approval import WRITE_STAGES, approved, check_agent_call, check_codex_child, sync_stage, user_message
+from sub_approval import WRITE_STAGES, approved, check_agent_call, sync_stage, user_message
 from sub_call import is_followup, is_spawn
 from sub_docs import project_root
-from sub_input import check_input, research_retry_reason
+from sub_input import check_input, research_retry_reason, send_message_reason
 from sub_role import director_main, main_session, resolve_role, project_session
-from sub_path import check_paths, norm
-from sub_scope import check_write, log_bash_reason, write_bash_free
+from sub_path import check_paths
+from sub_scope import check_write
 from sub_question import WAITING_HEAD, check_question, waiting_messages
-from sub_session import QUESTION_TOOLS, denied_calls, read_session, session_path
-from sub_write import (APPROVAL_RETRY, REASON_CD, REASON_INLINE, RETRY, SHELLS, bash_command, bash_write_reason, command_parts, description_reason,
+from sub_session import QUESTION_TOOLS, session_path
+from sub_write import (APPROVAL_RETRY, RETRY, SHELLS, bash_command, bash_write_reason, command_parts, description_reason,
                        git_write_reason, interpreter_kind, is_write_bash, prompt_reason, targets)
 from sub_gate import call_reason
 
@@ -72,7 +72,7 @@ def script_reason(command: str, cwd: str | Path | None = None) -> str | None:
     if in_allow_list(command, cwd):
         return None
     for part in command_parts(command, preserve_quotes=True):
-        if re.match(r"^nestlab-task-docs(?:\.cmd)?(?=\s|$)", part):
+        if re.match(r"^nestlab-task-(?:docs|responses|select)(?:\.cmd)?(?=\s|$)", part):
             if task_docs_command(part, cwd):
                 continue
             return REASON_SCRIPT
@@ -84,26 +84,7 @@ def script_reason(command: str, cwd: str | Path | None = None) -> str | None:
     return None
 
 
-# Codex 셸 호출의 workdir가 세션 작업 위치와 다르면 REASON_CD를 반환한다. 아니면 None이다.
-def workdir_reason(data: dict) -> str | None:
-    workdir, cwd = (data.get("tool_input") or {}).get("workdir"), data.get("cwd")
-    if not workdir or not cwd:
-        return None
-    return REASON_CD if norm(str(workdir), Path(cwd)) != norm(str(cwd), Path(cwd)) else None
-
-
-REASON_SUB_SPAWN ="서브에이전트는 다른 에이전트를 호출할 수 없습니다. " + RETRY
 REASON_ASYNC = "경과 문서를 쓴 세션에서는 request_user_input_async의 답을 기록할 수 없습니다. request_user_input을 사용하십시오."
-REASON_REPEAT = "이번 턴에 hook이 거부한 호출과 도구 이름과 입력이 같습니다. 직전 거부 사유에 맞게 입력을 고쳐 다시 실행하십시오."
-
-
-# Claude 메인 세션에서 같은 턴 거부 호출의 재실행이면 사유를 반환한다. Codex와 서브에이전트는 None이다.
-def turn_reason(data: dict, runner: str) -> str | None:
-    path = data.get("transcript_path") or ""
-    if runner != "claude" or not path or not main_session(data):
-        return None
-    call = (data.get("tool_name"), data.get("tool_input") or {})
-    return REASON_REPEAT if call in denied_calls(read_session(path)) else None
 
 
 # Claude 메인 세션의 대기 사용자 메시지를 도구 결과와 함께 전달할 문장이다. 없으면 None이다.
@@ -123,10 +104,9 @@ def check(data: dict, runner: str) -> str | None:
     if runner == "codex" and not data.get("transcript_path") and data.get("session_id"):
         data = {**data, "transcript_path": session_path(data, runner)}
 
-    # 같은 턴 거부 호출의 재실행은 모든 도구에서 가장 먼저 차단한다.
-    reason = turn_reason(data, runner)
-    if reason:
-        return reason
+    # director의 SendMessage는 서브에이전트 수신자에게 배정 형식 외의 입력을 보낼 수 없다.
+    if data.get("tool_name") == "SendMessage":
+        return send_message_reason(data) if director_main(data) else None
 
     # 서브에이전트 호출은 승인, fork, 입력 형식, 단계 선행 조건 순으로 검사한다.
     if is_spawn(data.get("tool_name")) or is_followup(data.get("tool_name")):
@@ -140,17 +120,17 @@ def check(data: dict, runner: str) -> str | None:
 
     # 경과 문서를 쓴 세션의 비동기 질문 도구는 답을 기록할 수 없으므로 차단된다.
     if re.match(r"^\w*request_user_input_async$", str(data.get("tool_name"))):
-        return REASON_ASYNC if project_session(data, runner) else None
+        return REASON_ASYNC if project_session(data) else None
 
     # 질문 도구는 재질문과 안 비교 유무를 검사한다.
     if data.get("tool_name") in QUESTION_TOOLS:
-        return check_question(data, runner) if project_session(data, runner) else None
+        return check_question(data) if project_session(data) else None
 
-    # 셸 도구의 cd, git -c, workdir는 모든 세션과 승인 상태에서 가장 먼저 차단된다.
+    # 셸 도구의 git -c는 모든 세션과 승인 상태에서 가장 먼저 차단된다.
     shell = data.get("tool_name") in SHELLS
     command = bash_command(data) if shell else ""
     if shell:
-        reason = prompt_reason(command) or workdir_reason(data)
+        reason = prompt_reason(command)
         if reason:
             return reason
 
@@ -174,7 +154,7 @@ def check(data: dict, runner: str) -> str | None:
     paths = targets(data)
     if paths is None:
         return None
-    return check_write(data, role, paths, main_session(data), runner)
+    return check_write(data, role, paths, runner)
 
 
 REASON_ERROR = "쓰기 도구 검사 중 오류가 발생하여 쓰기를 차단하였습니다. " + RETRY
@@ -212,6 +192,19 @@ def main() -> int:
     if reason:
         json.dump(deny(reason), sys.stdout, ensure_ascii=False)
         return 0
+
+    # 기존 검사를 통과한 Codex 구현 담당의 worktree 생성 커맨드만 변경한다.
+    if runner == "codex" and data.get("tool_name") == "Bash" and resolve_role(data) in ("worker", "documenter"):
+        from sub_prepare import prepared_command
+        try:
+            command = prepared_command(data)
+        except Exception as error:
+            json.dump(deny(f"worktree 준비 실패: {error}"), sys.stdout, ensure_ascii=False)
+            return 0
+        if command:
+            json.dump({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "allow",
+                       "updatedInput": {**data["tool_input"], "command": command}}}, sys.stdout, ensure_ascii=False)
+            return 0
 
     # 대기 메시지는 호출을 막지 않고 도구 결과 옆에 전달한다.
     try:

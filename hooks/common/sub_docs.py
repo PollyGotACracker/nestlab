@@ -3,7 +3,6 @@
 
 호출자:
 - hooks/check_tool_use.py와 그 하위 모듈
-- hooks/check_invalid_response.py
 - hooks/check_workflow_response.py
 - hooks/save_subagent_result.py
 - hooks/common/sub_document.py, hooks/common/sub_gate.py
@@ -13,13 +12,13 @@
 - project_root, doc, task_doc, sibling은 Path
 - doc_kind는 문서 종류(state, input, research, refute) 또는 None
 - task_id는 작업 ID 또는 None
-- legacy는 기존 절 이름 문자열
 - loop_count는 반증 회차 수
 - titles와 missing_titles는 제목 목록
 - section은 절 본문 문자열
-- review_pending은 경과 문서 요구사항 확인 절에서 확정 답이 없는 항목 이름 목록
-- review_done_numbers는 확정 답이 있는 요구사항 번호 집합
-- measure_pending은 모델 호출 실측 필요 절의 미완료 항목 이름 목록
+- requirement_items는 경과 문서 요구사항 목록의 번호별 (이름, 목표, 결과)
+- review_pending은 경과 문서 요구사항 목록에서 결과가 없는 항목 이름 목록
+- review_done_numbers는 결과가 있는 요구사항 번호 집합
+- measure_pending은 동적 테스트 절의 미완료 항목 이름 목록
 - saved_report는 bool
 - 차단 사유 문자열은 없음
 """
@@ -69,11 +68,6 @@ def project_root(cwd: str | Path | None = None) -> Path:
     return base
 
 
-# 기존 문서의 이전 절 이름이다. `구현 승인`의 이전 명칭 `실행 승인`과 임시 기존 이름 `검수`를 읽는다.
-def legacy(title: str) -> str:
-    return title.replace("검증", "검수").replace("구현 승인", "실행 승인").replace("조사 승인", "착수 승인")
-
-
 # 저장소 루트, 작업 ID, 문서 종류(state, input, research, refute)로 작업 문서 경로를 반환한다.
 def task_doc(root: Path, task: str, kind: str) -> Path:
     return root / TASK_REL / task / f"{FILE[kind]}.md"
@@ -95,7 +89,7 @@ def doc_kind(rel: str) -> str | None:
     return next(k for k, v in FILE.items() if v == m.group(1)) if m else None
 
 
-# 반증 문서(또는 기존 조사 문서) 본문에서 `조사 및 반증 루프` 절 안의 회차 행 수이다.
+# 반증 문서 본문에서 `조사 및 반증 루프` 절 안의 회차 행 수이다.
 def loop_count(text: str) -> int:
     return len(LOOP_ROW.findall(section(text, "조사 및 반증 루프")))
 
@@ -123,37 +117,51 @@ def saved_report(report: str, cwd: str | Path | None = None, refute: bool = Fals
     except OSError:
         return False
 
-    # 결과 절이면 절 본문에 자리표시자가 아닌 결과 블록이 있는지, 기존 칸이면 원문 코드 블록이 비어 있지 않은지 확인한다.
-    # 절은 제목 문자열로 찾고 `#` 개수는 보지 않는다.
+    # 결과 절 본문에 자리표시자가 아닌 결과 블록이 있는지 확인한다. 절은 제목 문자열로 찾고 `#` 개수는 보지 않는다.
     slot = m.group(2).strip()
-    if slot == "조사 결과" or slot.endswith("회차 반증 결과"):
-        found = re.search(rf"^(#{{1,6}}) {re.escape(slot)}[ \t]*$", text, re.M)
-        rest = text[found.end():] if found else ""
-        nxt = re.search(rf"^#{{1,{len(found[1])}}} ", rest, re.M) if found else None
-        inner = rest[:nxt.start()] if nxt else rest
-        if not (re.search(r"(?m)^### (?![^\n]*<)\S", inner) if slot == "조사 결과" else inner.strip()):
-            return False
-    else:
-        block = re.search(rf"^#{{1,6}} {re.escape(slot)}[^\n]*\n+(`{{3,}})[^\n]*\n(.*?)\n\1[ \t]*$", text, re.M | re.S)
-        body = block.group(2).strip() if block else ""
-        if not body or body == "기록 없음" or body.startswith("<"):
-            return False
+    if slot != "조사 결과" and not slot.endswith("회차 반증 결과"):
+        return False
+    found = re.search(rf"^(#{{1,6}}) {re.escape(slot)}[ \t]*$", text, re.M)
+    rest = text[found.end():] if found else ""
+    nxt = re.search(rf"^#{{1,{len(found[1])}}} ", rest, re.M) if found else None
+    inner = rest[:nxt.start()] if nxt else rest
+    if not (re.search(r"(?m)^### (?![^\n]*<)\S", inner) if slot == "조사 결과" else inner.strip()):
+        return False
 
     # 반증 보고는 마지막 회차 칸이어야 한다.
     if refute:
-        rounds = [int(n) for n in re.findall(r"^#{1,6} (\d+)회차 반증 (?:원문|결과)", text, re.M)]
-        return bool(rounds) and slot in (f"{max(rounds)}회차 반증 원문", f"{max(rounds)}회차 반증 결과")
+        rounds = [int(n) for n in re.findall(r"^#{1,6} (\d+)회차 반증 결과", text, re.M)]
+        return bool(rounds) and slot == f"{max(rounds)}회차 반증 결과"
     return True
-
 
 SKILLS = SKILL_DIR
 TEMPLATES = TEMPLATE_DIR
 TEMPLATE_NAMES = {"state": "log-status", "input": "log-spec", "research": "log-research", "refute": "log-refute",
                   "nestlab-log-incident": "log-incident"}
-# 응답 템플릿 이름이다. 생성기의 `--print-template` 인자와 같다.
-RESPONSE_TEMPLATES = ("question-confirmed", "question-task", "request-stop", "approval-complete", "info-plan", "info-review",
-                      "info-confirmed", "approval-research", "approval-implement", "approval-measure")
+# 조사 결과의 대안과 반증 대상 주장
+OPTION = re.compile(r"^#### (안 \d+\. .+?)[ \t]*$", re.M)
+OPTION_CLAIM = re.compile(r"^[-*] 주장 \d+[:：][ \t]*\[조사 (\d+)\. (안 \d+\. .+?)\][ \t]+\S.*\(출처: \S.+?\)[ \t]*$", re.M)
+
+# 응답 템플릿 이름이다. 응답 생성기의 `--print-template` 인자와 같다.
+RESPONSE_TEMPLATES = ("question-task", "common-stop", "implement-complete", "plan-request",
+                      "plan-design", "plan-report", "plan-confirmed",
+                      "plan-implement", "common-measure", "implement-progress")
+# 응답 생성기로 생성할 수 있는 템플릿 이름이다. 질문 템플릿은 질문 도구 입력이다.
+RESPONSE_FORMS = tuple(name for name in RESPONSE_TEMPLATES if not name.startswith("question-"))
 FENCE_LINE = re.compile(r"^\s*(`{3,}|~{3,})")
+
+
+# plan-report 템플릿 원문을 (비교표 앞, 안 블록, 에이전트 의견 절)로 나눈다.
+def review_parts(template: str) -> tuple[str, str, str]:
+    head, middle = template.split("### 비교표")
+    comparison, opinion = middle.split("### 에이전트 의견")
+    return head, "#### 안 " + comparison.split("#### 안 ", 1)[1], "### 에이전트 의견" + opinion
+
+
+# plan-report 생성기 표준 입력의 자리표시자 순서를 (직접 제안, 조사 항목)으로 반환한다. 조사 항목의 안 블록은 후보마다 반복한다.
+def review_input(template: str) -> tuple[list, list]:
+    head, option, opinion = (re.findall(r"<[^<>\n]+>", part) for part in review_parts(template))
+    return head + opinion, [*head, "<비교표>", [option], *opinion]
 
 
 # 코드 블록 밖 제목 문자열 목록이다. `#` 개수는 보지 않는다.
@@ -175,7 +183,37 @@ def titles(text: str) -> list[str]:
     return out
 
 
-TEMPLATE_TITLE = "Template"
+# 사용자 안내 절 제목의 표시이다.
+GUIDE_MARK = "안내:"
+
+
+# 코드 블록 밖 제목에 `안내:`가 있는 절의 (시작, 끝) 문자 위치 목록을 반환한다. 절은 다음 같은 수준 이상의 제목 전까지이다.
+def guide_spans(text: str) -> list[tuple[int, int]]:
+    spans, fence, level, start, pos = [], "", 0, None, 0
+    for line in text.splitlines(keepends=True):
+        bare = line.rstrip("\r\n")
+        f = FENCE_LINE.match(bare)
+        if f and not fence:
+            fence = f.group(1)
+        elif f and f.group(1)[0] == fence[0] and len(f.group(1)) >= len(fence):
+            fence = ""
+        m = None if fence or f else HEADING.match(bare)
+        if m and start is not None and len(m.group(1)) <= level:
+            spans.append((start, pos))
+            start = None
+        if m and start is None and GUIDE_MARK in m.group(2):
+            level, start = len(m.group(1)), pos
+        pos += len(line)
+    return spans + ([(start, pos)] if start is not None else [])
+
+
+# 사용자 안내 절을 제거한 text를 반환한다.
+def without_guide(text: str) -> str:
+    out, cursor = [], 0
+    for start, end in guide_spans(text):
+        out.append(text[cursor:start])
+        cursor = end
+    return "".join(out + [text[cursor:]])
 
 
 # 템플릿의 제목 깊이, 부모, 순서와 반복 허용 범위를 검사해 첫 오류를 반환한다.
@@ -255,7 +293,7 @@ def constraint_reason(text: str, template: str | None = None, label: str = "작�
         starts = [i for i in range(index + 1, end) if lines[i].startswith("- ")]
         for number, start in enumerate(starts):
             item = lines[start:(starts[number + 1] if number + 1 < len(starts) else end)]
-            if lines[start].strip() == "- 없음" or re.search(r"<[^<>\n]+>", lines[start]):
+            if lines[start].strip() in ("- 없음", "- 원인: 없음") or re.search(r"<[^<>\n]+>", lines[start]):
                 continue
             source = next((m[1].strip() for l in item[1:] if (m := re.match(r"^\s+- 출처:[ \t]*(.*)$", l))), "")
             if not source or re.fullmatch(r"<[^<>]*>", source):
@@ -324,20 +362,6 @@ def placeholders_of(template: str | None) -> set[str]:
     return {line.strip() for line in template_text(template).splitlines() if "<" in line} if template else set()
 
 
-# 본문 첫 코드 블록의 안쪽 줄이다. 코드 블록이 없으면 빈 문자열이다.
-def first_block(text: str) -> str:
-    out, fence = [], ""
-    for line in text.splitlines():
-        f = FENCE_LINE.match(line)
-        if f and not fence:
-            fence = f.group(1)
-        elif f and f.group(1)[0] == fence[0] and len(f.group(1)) >= len(fence):
-            break
-        elif fence:
-            out.append(line)
-    return "\n".join(out)
-
-
 # 독립 템플릿의 제목 중 자리표시가 없는 제목을 반환한다.
 def template_titles(skill: str) -> list[str]:
     return [t for t in titles(template_text(skill)) if "<" not in t]
@@ -363,24 +387,14 @@ def template_section(skill: str, title: str) -> str:
     return section(template_text(skill), title)
 
 
-# 템플릿 필수 제목 중 new에 없는 것이다. old가 있으면 old에 있던 제목만 따진다(이전 템플릿 문서 보존).
-def missing_titles(new: str, skill: str, old: str = "") -> list[str]:
-    # 템플릿 필수 제목과 새 문서의 제목을 구한다.
-    required = template_titles(skill)
+# 템플릿 필수 제목 중 new에 없는 것이다.
+def missing_titles(new: str, skill: str) -> list[str]:
     have = set(titles(new))
-
-    # 이전 문서가 있으면 이전에 있던 제목만 필수로 본다.
-    if old:
-        before = set(titles(old))
-        required = [t for t in required if t in before]
-    return [t for t in required if t not in have]
+    return [t for t in template_titles(skill) if t not in have]
 
 
 # title로 시작하는 제목 절의 본문을 같은 수준 이상의 다음 제목 전까지 반환한다. 코드 블록 안의 줄은 제목이 아니다. 없으면 빈 문자열이다.
 def section(text: str, title: str) -> str:
-    # 새 승인 제목이 있으면 파일 순서와 무관하게 새 절을 기준으로 읽는다.
-    if title == "조사 승인 범위" and title in titles(text):
-        text = re.sub(r"(?m)^(#{1,6}) 착수 승인 범위\s*$", r"\1 이전 승인 범위", text)
     # 제목 줄부터 같은 수준 이상의 다음 제목 전까지 줄을 추출한다.
     out: list[str] = []
     level = None
@@ -395,7 +409,7 @@ def section(text: str, title: str) -> str:
         m = None if fence or f else HEADING.match(line)
         if m and level is not None and len(m.group(1)) <= level:
             break
-        if m and level is None and m.group(2).startswith((title, legacy(title))):
+        if m and level is None and m.group(2).startswith(title):
             level = len(m.group(1))
             continue
         if level is not None:
@@ -460,7 +474,32 @@ def strip_comments(text: str) -> str:
     return text if comment else "".join(out)
 
 
-# 작업 폴더 아래 작업 문서나 사건 폴더 아래 사건 문서면 코드 블록 밖 HTML 주석을 지워 파일에 다시 쓴다. 문서가 아니거나 읽지 못하면 건너뛴다.
+# 템플릿 자리표시자와 Markdown 제목 줄이다.
+TEMPLATE_PLACEHOLDER = re.compile(r"<[^<>\n]+>")
+HEADING_LINE = re.compile(r"#{1,6}\s")
+
+
+# 제목 줄로 나눈 절 중 주석 밖에 자리표시자가 남지 않은 절에서만 HTML 주석을 지운 본문이다.
+# 아직 채우지 않은 절의 작성 안내 주석은 남긴다. 코드 블록 안의 제목 줄은 절을 나누지 않는다.
+def strip_filled_comments(text: str) -> str:
+    parts, start, offset, fence = [], 0, 0, ""
+    for line in text.splitlines(keepends=True):
+        opening = re.match(r" {0,3}(`{3,}|~{3,})", line)
+        if fence:
+            if re.fullmatch(r" {0,3}" + re.escape(fence[0]) + "{" + str(len(fence)) + r",}\s*", line.rstrip("\r\n")):
+                fence = ""
+        elif opening:
+            fence = opening[1]
+        elif HEADING_LINE.match(line) and offset:
+            parts.append(text[start:offset])
+            start = offset
+        offset += len(line)
+    parts.append(text[start:])
+    return "".join(part if TEMPLATE_PLACEHOLDER.search(strip_comments(part)) else strip_comments(part) for part in parts)
+
+
+# 작업 폴더 아래 작업 문서나 사건 폴더 아래 사건 문서면 자리표시자를 모두 채운 절의 HTML 주석을 지워 파일에 다시 쓴다.
+# 문서가 아니거나 읽지 못하면 건너뛴다.
 def strip_task_comments(path: Path) -> None:
     task_doc_path = path.parent.parent.name == "task" and path.parent.parent.parent.name == Path(TASK_REL).parts[0]
     incident_doc_path = path.parent.name == "incident" and path.parent.parent.name == Path(TASK_REL).parts[0]
@@ -468,64 +507,79 @@ def strip_task_comments(path: Path) -> None:
         return
     try:
         old = path.read_bytes().decode("utf-8")
-        new = strip_comments(old)
+        new = strip_filled_comments(old)
         if new != old:
             path.write_bytes(new.encode("utf-8"))
     except (OSError, UnicodeDecodeError):
         pass
 
 
-# 경과 문서 요구사항 확인 절의 확정 줄 형식이다. 답 자리에는 `확정` 또는 `폐기`가 온다.
-REVIEW_LINE = re.compile(r"^- 요구사항 (\d+)\. ([^:\n]+): (.+?) \(사용자 확인 시각: \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\)\s*$")
-LEGACY_REVIEW_DONE = re.compile(r"(?m)^\s*- 상태:\s*(?:검토 완료|폐기)\s*$")
+# 경과 문서 요구사항 목록 항목의 첫 줄, 목표 줄과 hook이 쓰는 결과 줄이다.
+REQUIREMENT_HEAD = re.compile(r"^- 요구사항 (\d+)\. (.+?)\s*$")
+GOAL_LINE = re.compile(r"(?m)^\s+목표:\s*(.+?)\s*$")
+RESULT_LINE = re.compile(r"(?m)^\s+결과:\s*(확정|폐기) \(사용자 확인 시각: \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\)\s*$")
 
 
-# 경과 문서 요구사항 확인 절의 (항목 첫 줄, 확정 여부) 목록이다. 템플릿 자리표시 항목은 뺀다.
-# 기존 문서의 `- 상태: 검토 완료` 하위 줄도 확정으로 읽는다.
-def review_entries(text: str) -> list[tuple[str, bool]]:
-    body = strip_comments(section(text, "요구사항 확인"))
+# 경과 문서 요구사항 목록 절의 (항목 첫 줄, 항목 본문) 목록이다. 템플릿 자리표시 항목은 뺀다.
+def requirement_blocks(text: str) -> list[tuple[str, str]]:
+    body = strip_comments(section(text, "요구사항 목록"))
     out = []
     for item in re.split(r"(?m)^(?=- )", body):
         first = item.splitlines()[0] if item.strip() else ""
         if first.startswith("- ") and not re.search(r"<[^<>\n]+>", first):
-            out.append((first, bool(REVIEW_LINE.match(first) or LEGACY_REVIEW_DONE.search(item))))
+            out.append((first, item))
     return out
 
 
-# 경과 문서 요구사항 확인 절에서 확정 답이 없는 항목 이름 목록이다.
+# 경과 문서 요구사항 목록의 번호별 (이름, 목표, 결과)이다. 결과가 없으면 빈 문자열이다.
+def requirement_items(text: str) -> dict[int, tuple[str, str, str]]:
+    out = {}
+    for first, item in requirement_blocks(text):
+        if m := REQUIREMENT_HEAD.match(first):
+            goal, result = GOAL_LINE.search(item), RESULT_LINE.search(item)
+            out[int(m[1])] = (m[2], goal[1] if goal else "", result[1] if result else "")
+    return out
+
+
+# 경과 문서 요구사항 목록의 (항목 첫 줄, 결과 줄 유무) 목록이다.
+def review_entries(text: str) -> list[tuple[str, bool]]:
+    return [(first, bool(RESULT_LINE.search(item))) for first, item in requirement_blocks(text)]
+
+
+# 경과 문서 요구사항 목록에서 결과가 없는 항목 이름 목록이다.
 def review_pending(text: str) -> list[str]:
     return [m[1] if (m := re.match(r"- (요구사항 \d+\.[^:\n]*)", line)) else line[2:42] for line, done in review_entries(text) if not done]
 
 
-# 경과 문서 요구사항 확인 절에서 확정 답이 있는 요구사항 번호 집합이다.
+# 경과 문서 요구사항 목록에서 결과가 있는 요구사항 번호 집합이다.
 def review_done_numbers(text: str) -> set[str]:
     return {m[1] for line, done in review_entries(text) if done and (m := re.match(r"- 요구사항 (\d+)\.", line))}
 
 
-# 경과 문서 구현 승인 범위의 연결 대상에 적힌 요구사항 번호 집합이다. 번호가 없으면 None이다.
+# 경과 문서 구현 승인 범위의 연결 대상에 적힌 구현안 번호 집합이다. 번호가 없으면 None이다.
 def approval_targets(text: str) -> set[str] | None:
     link = re.search(r"(?m)^\s*-\s*연결 대상:\s*(.+)$", section(text, "구현 승인 범위"))
-    numbers = {n for group in re.findall(r"요구사항\s*((?:\d+\s*[,~와과및-]?\s*)+)", link[1]) for n in re.findall(r"\d+", group)} if link else set()
+    numbers = {n for group in re.findall(r"구현안\s*((?:\d+\s*[,~와과및-]?\s*)+)", link[1]) for n in re.findall(r"\d+", group)} if link else set()
     return numbers or None
 
 
-# 경과 문서 모델 호출 실측 필요 절(기존 이름 `실측 필요`도 읽는다)에서 상태가 `모델 호출 실측 완료`(기존 `실측 완료`)가 아닌 항목 이름 목록을 반환한다. times는 포함할 시점(사전, 사후)이며 `사후`가 아닌 시점은 사전으로 본다.
-# targets가 있으면 `- 요구사항:` 칸의 번호가 targets와 겹치지 않는 항목은 승인 대상과 무관하므로 뺀다.
+# 경과 문서 동적 테스트 절에서 상태가 `완료`가 아닌 항목 이름 목록을 반환한다. times는 포함할 시점(사전, 사후)이며 `사후`가 아닌 시점은 사전으로 본다.
+# targets가 있으면 `- 구현안:` 칸의 번호가 targets와 겹치지 않는 항목은 승인 대상과 무관하므로 뺀다.
 def measure_pending(text: str, times: tuple[str, ...] = ("사전",), targets: set[str] | None = None) -> list[str]:
     # 항목은 0칸 들여쓴 `- ` 줄이고, 본문은 다음 항목 줄 전까지이다.
-    body = section(text, "모델 호출 실측 필요") or section(text, "실측 필요")
+    body = section(text, "동적 테스트")
     starts = list(re.finditer(r"(?m)^- (.+)$", body))
     out = []
     for i, m in enumerate(starts):
-        if m[1].strip() == "없음" or re.fullmatch(r"<[^<>]*>", m[1].strip()):  # 없음과 템플릿 자리표시 항목은 실측 항목이 아니다.
+        if m[1].strip() == "없음" or re.fullmatch(r"<[^<>]*>", m[1].strip()):  # 없음과 템플릿 자리표시 항목은 테스트 항목이 아니다.
             continue
         item = body[m.end():(starts[i + 1].start() if i + 1 < len(starts) else len(body))]
         when = re.search(r"^\s*- 시점:\s*(.+?)\s*$", item, re.M)
         state = re.search(r"^\s*- 상태:\s*(.+?)\s*$", item, re.M)
-        linked = re.search(r"^\s*- 요구사항:\s*(.+?)\s*$", item, re.M)
+        linked = re.search(r"^\s*- 구현안:\s*(.+?)\s*$", item, re.M)
         if targets and linked and re.findall(r"\d+", linked[1]) and not targets & set(re.findall(r"\d+", linked[1])):
             continue
         kind = "사후" if when and when[1] == "사후" else "사전"
-        if kind in times and not (state and state[1] in ("모델 호출 실측 완료", "실측 완료")):
+        if kind in times and not (state and state[1] == "완료"):
             out.append(m[1].strip())
     return out

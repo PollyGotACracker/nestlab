@@ -1,4 +1,4 @@
-"""PostToolUse hook: researcher 및 reviewer 호출 결과를 조사 문서와 반증 문서 경로 한 줄로 바꾼다."""
+"""PostToolUse: 문서에 저장한 researcher와 reviewer의 보고를 해당 문서 경로로 대체한다."""
 from __future__ import annotations
 
 import json

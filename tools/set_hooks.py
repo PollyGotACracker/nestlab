@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""bashrc 블록 설치, 설정 원본 자리표시 채우기, 전역 설정 병합을 한다."""
+"""bashrc 블록 설치, 설정 원본 자리표시 채우기, 전역 설정 병합을 수행한다."""
 from __future__ import annotations
 
 import json
@@ -27,7 +27,7 @@ BEGIN, END = "# >>> nestlab >>>", "# <<< nestlab <<<"
 PREFIX_RE = re.compile(r"^prefix_rule[(]", re.M)
 BLOCK_RE = re.compile(re.escape(BEGIN) + ".*?" + re.escape(END), re.S)
 sys.path.insert(0, str(ROOT / "hooks" / "common"))
-from sub_task_docs import MARKER, launcher_files, trusted_launcher
+from sub_task_launchers import LAUNCHERS, MARKER, launcher_files, trusted_launcher
 
 
 # 관리 표시가 있는 실행 파일만 갱신하고 알 수 없는 기존 파일은 보존한다.
@@ -42,8 +42,9 @@ def install_task_docs(home: Path) -> list[str]:
         if sys.platform != "win32":
             path.chmod(path.stat().st_mode | 0o111)
         lines.append(f"- {path.name}: 설치")
-    usable = trusted_launcher("nestlab-task-docs", home)
-    lines.append("- nestlab-task-docs 커맨드 해석: " + ("설치 위치 확인" if usable else "PATH에서 설치 위치 확인 필요"))
+    for name in LAUNCHERS:
+        usable = trusted_launcher(name, home)
+        lines.append(f"- {name} 커맨드 해석: " + ("설치 위치 확인" if usable else "PATH에서 설치 위치 확인 필요"))
     return lines
 
 
@@ -110,6 +111,28 @@ def prune_json(dst: dict, old: dict) -> None:
             del dst[key]
 
 
+# Claude hook 설정에서 이 저장소의 파일을 실행하는 hook을 지운다. 그 hook만 있던 그룹과 이벤트도 지운다.
+# 지난 설치 스냅숏에 없는 이전 nestlab 그룹도 지우므로 재설치 후 같은 hook이 중복 등록되지 않는다.
+def drop_nestlab_hooks(hooks: dict) -> None:
+    root = ROOT.as_posix()
+    for event in list(hooks):
+        if not isinstance(hooks[event], list):
+            continue
+        kept = []
+        for group in hooks[event]:
+            entries = group.get("hooks") if isinstance(group, dict) else None
+            if isinstance(entries, list):
+                rest = [h for h in entries if not (isinstance(h, dict) and root in str(h.get("command", "")))]
+                if not rest and entries:
+                    continue
+                group = {**group, "hooks": rest}
+            kept.append(group)
+        if kept:
+            hooks[event] = kept
+        else:
+            del hooks[event]
+
+
 # config.toml 최상위 키를 예제 값으로 맞추고 전역 approvals_reviewer 줄을 지운다.
 # 예제 [features]의 키가 없으면 추가하고, [windows] 키를 덮어쓰며, hook 표는 마커 블록으로 교체한다.
 def merge_config(old: str, example: str) -> str:
@@ -118,9 +141,6 @@ def merge_config(old: str, example: str) -> str:
     cut = m.start() if m else len(old)
     head, rest = old[:cut], old[cut:]
     head = re.sub(r"^approvals_reviewer\s*=.*\n?", "", head, flags=re.M)
-
-    # 이전 설치가 넣은 권한 프로필 선택 줄을 지운다. 프로필 표는 마커 블록 교체로 사라진다.
-    head = re.sub(r"^default_permissions\s*=.*\n?", "", head, flags=re.M)
 
     # 예제의 최상위 키를 같은 이름 줄에 덮어쓰고 없으면 앞에 추가한다.
     for key, value in tomllib.loads(example).items():
@@ -216,6 +236,8 @@ def install(settings: Path = SETTINGS, bashrc: Path = BASHRC, home: Path | None 
     if claude.parent.is_dir():
         data = json.loads(read(claude) or "{}")
         prune_json(data, old)
+        if isinstance(data.get("hooks"), dict):
+            drop_nestlab_hooks(data["hooks"])
         new = json.loads(read(settings / "claude/settings.json"))
         # 네이티브 Windows는 샌드박스가 없으므로 sandbox 블록을 넣지 않고 이전 설치의 블록도 지운다.
         if sys.platform == "win32":

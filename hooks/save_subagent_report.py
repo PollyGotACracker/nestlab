@@ -1,4 +1,4 @@
-"""PreToolUse hook(SubagentHandback): researcher 보고는 조사 문서에, reviewer 반증 보고는 반증 문서에 저장하고 보고를 경로 한 줄로 바꾼다."""
+"""PreToolUse(SubagentHandback): 조사 및 반증 보고를 해당 문서에 저장하고 보고를 문서 경로로 대체한다."""
 from __future__ import annotations
 
 import json
