@@ -34,8 +34,8 @@ INLINE_CODE = re.compile(r"`[^`\n]*`")
 LINK = re.compile(r"\[[^\]\n]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
 HEADING = re.compile(r"^#{1,6}\s+(.+?)\s*#*\s*$", re.M)
 
-REASON_HEAD = "수정한 문서 전체를 읽고 예상 독자의 관점에서 내용의 흐름과 일관성을 확인하십시오: "
-REASON_DIFF = "\n원본과 대조하십시오(`git diff -- <경로>`): {paths}"
+REASON_HEAD = "문서 전체의 품질을 검증하십시오: "
+REASON_DIFF = "\n원본과 대조하십시오: {paths}"
 REASON_LINKS = "\n끊긴 링크를 수정하십시오: {items}"
 REASON_SENTENCE = "문장 검사:"
 

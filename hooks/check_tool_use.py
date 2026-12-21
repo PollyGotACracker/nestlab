@@ -27,7 +27,7 @@ from sub_write import (APPROVAL_RETRY, RETRY, SHELLS, bash_command, bash_write_r
 from sub_gate import call_reason
 
 
-NO_DETOUR = "막힌 결과물을 다른 도구, 문서나 응답 본문으로 대신 만들지 말고 사유에 맞게 호출을 고쳐 다시 실행하십시오."
+NO_DETOUR = "막힌 작업은 사유에 맞게 호출을 고쳐 다시 실행하십시오."
 
 
 # 사유 뒤에 대체 경로 금지 문장을 덧붙여 PreToolUse deny 출력 dict로 만든다.

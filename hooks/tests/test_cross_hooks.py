@@ -136,9 +136,21 @@ class CrossHooks(unittest.TestCase):
             ("exec", {"input": 'await tools.exec_command({cmd:"' + cmd + '"})'}, True),
             ("exec", {"input": 'await tools.exec_command({cmd:"Write-Output ' + doc + '"})'}, False),
             ("exec_command", {"cmd": cmd + ".bak"}, False), ("apply_patch", {"input": cmd}, False),
+            ("Grep", {"pattern": ".", "path": doc}, True), ("Bash", {"command": f"rg -n . {doc}"}, True),
+            ("PowerShell", {"command": f"Select-String . {doc}"}, True),
         ]:
             with self.subTest(name=name, args=args), patch.object(sub_scope, "read_session", return_value=[{"calls": [(name, args)]}]):
                 self.assertEqual(sub_scope.rules_read({}, doc), expected)
+
+    # 결과가 오류인 읽기 호출은 읽은 것으로 보지 않는다.
+    def test_rule_read_failed_call(self):
+        doc = "rules/harness-rules.md"
+        entries = [{"calls": [("Read", {"file_path": doc})], "ids": ["t1"]}, {"calls": [], "outcomes": {"t1": False}}]
+        with patch.object(sub_scope, "read_session", return_value=entries):
+            self.assertFalse(sub_scope.rules_read({}, doc))
+        entries[1]["outcomes"] = {"t1": True}
+        with patch.object(sub_scope, "read_session", return_value=entries):
+            self.assertTrue(sub_scope.rules_read({}, doc))
 
 
     # 조사와 반증 보고는 각 담당의 의견이 있어야 저장 검사를 통과한다.
