@@ -1,4 +1,4 @@
-"""사용자 판단 대기의 후속 차단, 재개, 저장과 응답 API 호환을 확인한다."""
+"""사용자 판단 대기의 후속 차단, 재개, 저장과 응답 반환 형식을 확인한다."""
 
 from __future__ import annotations
 
@@ -76,22 +76,11 @@ class WaitStorageTests(unittest.TestCase):
             self.assertEqual(list(restored.chat_history_for(123)), list(runtime.chat_history_for(123)))
             self.assertEqual(restored.chat_message_groups[456], {456, 457})
 
-    # 이전 형식 저장 파일을 대기 없이 읽는지 확인한다.
-    def test_old_format_loads_without_wait(self) -> None:
-        with tempfile.TemporaryDirectory() as directory, patch.object(memory_module, "CHAT_STATE_DIR", Path(directory)):
-            bot.chat_state_path(123).write_text(json.dumps({
-                "seq": 1, "history": [[1, 0, "user", "옛 기록"]], "sessions": {"jelly": "unused"},
-            }), encoding="utf-8")
-            runtime = make_runtime()
-            bot.load_chat_state(123, runtime)
-            self.assertEqual(runtime.chat_user_wait, {})
-            self.assertEqual(list(runtime.chat_history_for(123)), [(1, 0, "user", "옛 기록", None)])
-
 
 class WaitConversationTests(unittest.IsolatedAsyncioTestCase):
     # 채팅 대화를 한 번 실행한다.
     async def run_conversation(self, runtime, **kwargs) -> None:
-        await bot.run_chat_conversation(runtime, 123, starter_name="jelly", seed="test", **kwargs)
+        await bot.run_chat_conversation(runtime, 123, starter_name="jelly", **kwargs)
 
     # 사용자가 아닌 항목은 턴을 실행하지 않고 대기를 풀지 않는지 확인한다.
     async def test_nonuser_entries_do_not_run_turn_or_clear_wait(self) -> None:
@@ -217,7 +206,7 @@ class WaitDeliveryTests(unittest.IsolatedAsyncioTestCase):
                 await self.deliver("선택해 주세요.\n[[wait:user]]\n[[next:rio]]", runtime, fail=True)
             restored = make_runtime()
             bot.load_chat_state(123, restored)
-            await bot.run_chat_conversation(restored, 123, starter_name="rio", seed="poll", autonomous=False)
+            await bot.run_chat_conversation(restored, 123, starter_name="rio", autonomous=False)
         self.assertIn(123, restored.chat_user_wait)
         restored.clients["rio"]._handle_chat_turn.assert_not_awaited()
 

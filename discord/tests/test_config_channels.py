@@ -76,12 +76,8 @@ class ConfigChannelTests(unittest.TestCase):
             self.load(raw)
         self.assertEqual(
             str(caught.exception),
-            "알 수 없는 설정 키: alpha, zeta. 채팅 채널은 chat_channels에 적는다.",
+            "알 수 없는 설정 키: alpha, zeta",
         )
-        legacy = example_raw()
-        legacy["auto" + "_chat_channels"] = []
-        with self.assertRaisesRegex(ValueError, "알 수 없는 설정 키: .*chat_channels에 적는다"):
-            self.load(legacy)
 
     # 요청 채널과 채팅 채널의 겹침을 거부하는지 확인한다.
     def test_overlap_is_rejected(self) -> None:
@@ -111,13 +107,6 @@ class ConfigChannelTests(unittest.TestCase):
         ):
             with self.subTest(item=item), self.assertRaisesRegex(ValueError, pattern):
                 self.load(example_raw(chat_channels=[item]))
-
-    # 이전 설정 키 auto_conversations_per_day를 거부하는지 확인한다.
-    def test_auto_conversations_per_day_is_rejected(self) -> None:
-        raw = example_raw()
-        raw["chat"]["auto_conversations_per_day"] = 2
-        with self.assertRaisesRegex(ValueError, "chat_channels의 각 항목에 per_day로 적으세요"):
-            self.load(raw)
 
 
 if __name__ == "__main__":

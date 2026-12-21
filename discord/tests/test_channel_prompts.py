@@ -281,7 +281,7 @@ class TurnPromptTests(unittest.IsolatedAsyncioTestCase):
 
     # 채팅 턴이 작업용 문장을 뺀 프롬프트를 쓰는지 확인한다.
     async def test_chat_turn_drops_work_sentences(self) -> None:
-        client, prompt, system_prompt = await self.run_turn(chat=True)
+        client, _, system_prompt = await self.run_turn(chat=True)
         client._refresh_chat_prompt.assert_called_once()
         client._refresh_request_prompt.assert_not_called()
         self.assertIsInstance(system_prompt, str)

@@ -23,7 +23,6 @@ async def run_chat_conversation(
     channel_id: int,
     *,
     starter_name: str,
-    seed: str | int,
     trigger_speaker: str | None = None,
     trigger_text: str | None = None,
     autonomous: bool,
@@ -233,7 +232,6 @@ async def run_chat_scheduler(runtime: Runtime) -> None:
                         runtime,
                         channel_id,
                         starter_name=starter_name,
-                        seed=f"auto:{channel_id}:{day_key}:{slot_index}",
                         autonomous=True,
                     )
                 except Exception:

@@ -354,6 +354,38 @@ class ConfigAndRestartTests(MemoryTestBase):
         bot.load_chat_state(CHANNEL, runtime)
         self.assertEqual(runtime.chat_seq[CHANNEL], 5)
 
+    # 이전 형식과 현재 형식을 함께 복원하고 다시 저장해도 기록과 응답 대기를 유지한다.
+    def test_mixed_history_restores_wait(self) -> None:
+        memory_module.CHAT_STATE_DIR.mkdir(parents=True, exist_ok=True)
+        path = bot.chat_state_path(CHANNEL)
+        wait = {"reason": "user_decision"}
+        rows = [[5, time.time(), "user7", "본문", 50], [6, time.time(), "user7", "이전 기록"]]
+        path.write_text(json.dumps({"history": rows, "user_wait": wait}), encoding="utf-8")
+        runtime = self.make_runtime()
+        bot.load_chat_state(CHANNEL, runtime)
+        memory_module.save_chat_state(CHANNEL, runtime)
+        saved = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(saved["history"], [rows[0], rows[1] + [None]])
+        self.assertEqual(saved["user_wait"], wait)
+        self.assertEqual(saved["seq"], 6)
+
+    # 기록 줄이 손상된 경우 응답 대기를 복원하고 자동 저장에서 원본을 보존한다.
+    def test_malformed_history_file_is_skipped(self) -> None:
+        memory_module.CHAT_STATE_DIR.mkdir(parents=True, exist_ok=True)
+        bot.chat_state_path(CHANNEL).write_text(json.dumps({
+            "seq": 9, "history": [[5, time.time(), "user7", "본문", 50], [6, time.time(), "user7"]],
+            "user_wait": {"reason": "user_decision"},
+        }), encoding="utf-8")
+        runtime = self.make_runtime()
+        with self.assertLogs(level="WARNING"):
+            bot.load_chat_state(CHANNEL, runtime)
+        self.assertEqual(list(runtime.chat_history_for(CHANNEL)), [])
+        self.assertNotEqual(runtime.chat_seq.get(CHANNEL), 9)
+        self.assertEqual(runtime.chat_user_wait[CHANNEL]["reason"], "user_decision")
+        original = bot.chat_state_path(CHANNEL).read_bytes()
+        memory_module.save_chat_state(CHANNEL, runtime)
+        self.assertEqual(bot.chat_state_path(CHANNEL).read_bytes(), original)
+
 
 class GuildIsolationTests(MemoryTestBase):
     # C1: 서버 단위 조회 분리. C4: scope, 다른 캐릭터, 다른 서버 비노출.
@@ -819,7 +851,7 @@ class UploadTests(MemoryTestBase):
         )
         self.assertEqual(self.approvals.approvals[CHANNEL].status, "done")
 
-    # 기억 명령이 정확히 일치하는 메시지 내용만 인정하는지 확인한다.
+    # 기억 커맨드가 정확히 일치하는 메시지 내용만 인정하는지 확인한다.
     async def test_memory_commands_require_exact_message_content(self) -> None:
         await self.list_memories()
         approval = self.approvals.active(CHANNEL)
@@ -933,7 +965,7 @@ class UploadTests(MemoryTestBase):
         self.assertIsNone(self.approvals.active(THREAD))
         self.assertEqual(self.pr_count(), 0)
 
-    # 아카이브 명령이 기억 전용 승인을 통과시키는지 확인한다.
+    # 아카이브 커맨드가 기억 전용 승인을 통과시키는지 확인한다.
     async def test_archive_command_passes_memory_only_approval(self) -> None:
         await self.list_memories(channel_id=THREAD)
         self.runtime.archive_workflow = importlib.import_module("archive_workflow").ArchiveWorkflowStore(
@@ -947,7 +979,7 @@ class UploadTests(MemoryTestBase):
         self.assertTrue(await bot.AgentBot._handle_memory_approval(self.jelly, message))
         self.assertEqual(self.pr_count(), 1)
 
-    # 기억 전용 아카이브 스레드가 정확하지 않은 명령을 거부하는지 확인한다.
+    # 기억 전용 아카이브 스레드가 정확하지 않은 커맨드를 거부하는지 확인한다.
     async def test_memory_only_archive_thread_rejects_non_exact_commands(self) -> None:
         await self.list_memories(channel_id=THREAD)
         self.runtime.archive_workflow = importlib.import_module("archive_workflow").ArchiveWorkflowStore(
@@ -963,7 +995,7 @@ class UploadTests(MemoryTestBase):
         self.channels[THREAD].send.assert_not_awaited()
         self.assertEqual(self.pr_count(), 0)
 
-    # 충돌 상태의 명령이 정확히 일치하는 내용만 인정하는지 확인한다.
+    # 충돌 상태의 커맨드가 정확히 일치하는 내용만 인정하는지 확인한다.
     async def test_conflicting_commands_require_exact_message_content(self) -> None:
         await self.list_memories(channel_id=THREAD)
         archive_pending = self.stage_archive_pending()
@@ -983,7 +1015,7 @@ class UploadTests(MemoryTestBase):
         self.channels[THREAD].send.assert_not_awaited()
         self.assertEqual(self.pr_count(), 0)
 
-    # 아카이브 단독 취소가 명령 정규화를 유지하는지 확인한다.
+    # 아카이브 단독 취소가 커맨드 정규화를 유지하는지 확인한다.
     async def test_archive_only_cancel_keeps_command_normalization(self) -> None:
         for text in ("<@999> 취소", " 취소", "취소 ", "취소\n"):
             with self.subTest(text=text):
@@ -995,7 +1027,7 @@ class UploadTests(MemoryTestBase):
                 self.assertIsNone(self.approvals.active(THREAD))
         self.assertEqual(self.pr_count(), 0)
 
-    # 아카이브 단독 승인이 명령 정규화를 유지하는지 확인한다.
+    # 아카이브 단독 승인이 커맨드 정규화를 유지하는지 확인한다.
     async def test_archive_only_approval_keeps_command_normalization(self) -> None:
         with patch.object(bot, "github_apply_change_set", AsyncMock(return_value="commit-sha")) as apply:
             for text in ("<@999> 승인", " 승인", "승인 ", "승인\n"):
@@ -1129,7 +1161,7 @@ class WipeTests(MemoryTestBase):
         self.other_bot = SimpleNamespace(agent=SimpleNamespace(name="rio"), runtime=self.runtime)
         self.channel = self.channels[CHANNEL]
 
-    # 채팅 지우기 명령 메시지를 보내 처리 결과를 반환한다.
+    # 채팅 지우기 커맨드 메시지를 보내 처리 결과를 반환한다.
     async def command(self, message_id, text, *, client=None, author=USER, delay=0):
         message = make_message(
             message_id, self.channel, author_id=author, content=text,
@@ -1170,7 +1202,7 @@ class WipeTests(MemoryTestBase):
         self.assertNotIn(CHANNEL, self.runtime.chat_wipe_requests)
         self.assert_kept()
 
-    # 봇 메시지를 명령으로 처리하지 않는지 확인한다.
+    # 봇 메시지를 커맨드로 처리하지 않는지 확인한다.
     async def test_bot_messages_are_not_commands(self) -> None:
         message = make_message(1, self.channel, author_id=1002, bot_author=True, content=bot.CHAT_WIPE_COMMAND)
         self.assertFalse(await bot.AgentBot._handle_chat_wipe_command(self.handler, message))

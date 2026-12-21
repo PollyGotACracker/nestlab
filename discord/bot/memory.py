@@ -585,6 +585,9 @@ def chat_state_path(channel_id: int) -> Path:
 # 채널의 채팅 기록을 파일에 원자적으로 저장한다.
 # 쓰는 도중 프로세스가 죽어도 임시 파일만 깨지고 기존 파일은 그대로 남는다.
 def save_chat_state(channel_id: int, runtime: "Runtime") -> None:
+    # 복원하지 못한 원본을 빈 기록으로 덮어쓰지 않는다.
+    if channel_id in runtime.chat_state_load_failed:
+        return
     # 저장 폴더를 만들고 저장할 데이터를 구성한다.
     CHAT_STATE_DIR.mkdir(parents=True, exist_ok=True)
     data = {
@@ -612,8 +615,7 @@ def save_chat_state(channel_id: int, runtime: "Runtime") -> None:
     os.replace(tmp_path, target)
 
 
-# 저장된 채팅 기록을 불러온다. 파일이 없거나 손상됐으면 그 채널만 건너뛴다.
-# 이전 형식 파일의 sessions 항목은 더 쓰지 않으므로 읽지 않는다.
+# 저장된 채팅 기록을 불러온다. 이전 형식의 메시지 ID는 None으로 복원한다.
 def load_chat_state(channel_id: int, runtime: "Runtime") -> None:
     # 채팅 상태 파일을 읽고 손상되면 건너뛴다.
     path = chat_state_path(channel_id)
@@ -621,23 +623,35 @@ def load_chat_state(channel_id: int, runtime: "Runtime") -> None:
         return
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError):
-        log.warning("채팅 상태 파일이 손상되어 건너뜁니다: %s", path)
+        if not isinstance(data, dict):
+            raise ValueError
+        wait = data.get("user_wait")
+        if isinstance(wait, dict) and wait.get("reason") == "user_decision":
+            runtime.chat_user_wait[channel_id] = wait
+        max_chars = runtime.config.chat.line_max_chars
+        entries = []
+        for row in data.get("history", []):
+            if not isinstance(row, list) or len(row) not in (4, 5):
+                raise ValueError
+            seq, timestamp, speaker, content = row[:4]
+            if not isinstance(seq, int) or not isinstance(content, str):
+                raise ValueError
+            entries.append((seq, timestamp, speaker, content[:max_chars], row[4] if len(row) == 5 else None))
+        groups = data.get("message_groups", {})
+        if not isinstance(groups, dict) or not isinstance(data.get("seq", 0), int):
+            raise ValueError
+        groups = {int(key): {int(value) for value in group} for key, group in groups.items()}
+    except (ValueError, TypeError, OSError):
+        runtime.chat_state_load_failed.add(channel_id)
+        log.warning("채팅 상태 복원 실패로 해당 채널의 자동 저장을 중지합니다: %s", path)
         return
+    runtime.chat_state_load_failed.discard(channel_id)
     runtime.chat_seq[channel_id] = data.get("seq", 0)
     summary = data.get("summary")
     if isinstance(summary, str) and summary.strip() and hasattr(runtime, "chat_summaries"):
         runtime.chat_summaries[channel_id] = summary
-    wait = data.get("user_wait")
-    if isinstance(wait, dict) and wait.get("reason") == "user_decision":
-        runtime.chat_user_wait[channel_id] = wait
     history = runtime.chat_history_for(channel_id)
-    for entry in data.get("history", []):
-        # 메시지 ID가 없던 이전 형식(4개 항목)도 읽는다.
-        seq, timestamp, speaker, content, *rest = entry
-        message_id = rest[0] if rest else None
-        history.append((seq, timestamp, speaker, content[:runtime.config.chat.line_max_chars], message_id))
+    history.extend(entries)
     # 파일의 seq가 기록보다 작게 저장된 경우에도 새 줄의 순번이 겹치지 않게 한다.
     runtime.chat_seq[channel_id] = max([runtime.chat_seq[channel_id], *(entry[0] for entry in history)])
-    for message_id, group in data.get("message_groups", {}).items():
-        runtime.chat_message_groups[int(message_id)] = {int(value) for value in group}
+    runtime.chat_message_groups.update(groups)

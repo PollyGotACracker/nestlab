@@ -208,13 +208,10 @@ cp discord/config.example.json discord/config.json
 | `memory.prompt_max_items`          | 5      | 턴 프롬프트에 자동으로 붙이는 장기기억 개수  |
 | `memory.prompt_max_chars`          | 1500   | 자동으로 붙이는 장기기억 최대 글자 수        |
 | `memory.search_max_results`        | 10     | `memory_search` 최대 결과 수                 |
-| `memory.persona_prompt_max_items`  | 5      | 기존 설정 호환용으로만 남은 값               |
-| `memory.persona_prompt_max_chars`  | 1000   | 기존 설정 호환용으로만 남은 값               |
 | `memory.persona_setting_max_chars` | 1000   | 시스템 프롬프트에 붙이는 캐릭터 설정 글자 수 |
 
 `chat.turn_delay_seconds`는 0 이상, `reminders.timezone_offset_hours`는 -12에서 14 사이, 나머지 숫자는 1 이상이어야 한다.
 문자열 값은 비어 있으면 안 된다.
-기존 설정에 남은 `chat.user_min_turns`와 `chat.auto_min_turns`는 읽지 않으며 대화 진행에 영향을 주지 않는다.
 
 에이전트는 다음 6개를 사용한다.
 
@@ -346,8 +343,6 @@ Discord에서 사용하려면 설정된 원격 위키 저장소의 대상 브랜
 }
 ```
 
-이전 설정의 `chat.auto_conversations_per_day`는 쓰지 않는다. 남아 있으면 Bot이 시작하지 않는다.
-
 `discord/config.json`의 최상위 키는 다음 목록만 허용한다.
 목록 밖 키가 있으면 Bot이 시작하지 않는다.
 
@@ -456,7 +451,7 @@ Discord에서 사용하려면 설정된 원격 위키 저장소의 대상 브랜
 - 허용 사용자가 에이전트 채널에 `기억 전체 삭제`를 입력하면 Bot 하나가 확인 메시지를 보낸다.
 - 같은 사용자가 5분 안에 `확인`을 입력하면 그 채널의 대화 기록, 요약문, `chat_state` 파일, 이미지 설명을 지운다.
 - `취소`를 입력하거나 5분이 지나면 취소된다. 다른 사용자의 `확인`은 무시한다.
-- 모델을 호출하지 않으며 명령과 확인 메시지는 대화 기록에 남기지 않는다.
+- 모델을 호출하지 않으며 커맨드와 확인 메시지는 대화 기록에 남기지 않는다.
 - 서버 장기기억과 캐릭터 기억은 지우지 않는다.
 
 ### 장기기억
@@ -518,7 +513,7 @@ python -c "import sqlite3;c=sqlite3.connect('file:<프로젝트 경로>/discord/
 
 - 원본 메시지를 지우면 해당 기억도 지워진다.
   - 기억 요청은 요청 메시지와 대상 메시지 중 하나만 지워도 지워진다.
-  - 잊기 명령은 없다.
+  - 잊기 커맨드는 없다.
   - 잊게 하려면 해당 메시지를 지운다.
   - 스레드를 지우면 그 스레드의 기억도 지운다.
   - Bot이 꺼져 있던 동안 지운 메시지는 시작할 때 원본 확인으로 반영한다.

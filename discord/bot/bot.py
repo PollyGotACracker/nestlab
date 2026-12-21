@@ -144,6 +144,7 @@ class Runtime:
     chat_pending: dict[int, int] = field(default_factory=dict)
     # 사용자 판단 대기는 새 메시지 대기 수와 별개이며 재시작 뒤에도 유지한다.
     chat_user_wait: dict[int, dict[str, Any]] = field(default_factory=dict)
+    chat_state_load_failed: set[int] = field(default_factory=set)
     # pending을 counter가 아니라 실제 Discord 메시지 단위로 식별한다.
     chat_pending_items: dict[int, dict[int, dict[str, Any]]] = field(default_factory=dict)
     chat_seen_messages: set[int] = field(default_factory=set)
@@ -162,7 +163,7 @@ class Runtime:
     summary_due_since: dict[int, float] = field(default_factory=dict)
     # 채널별로 요약 시도(최대 summary.max_attempts회)를 마친 줄의 seq. 이 줄만 history_hours로 지울 수 있다.
     summary_attempted: dict[int, set[int]] = field(default_factory=dict)
-    # 채널 전체 삭제의 확인 대기와 이미 처리한 명령 메시지 ID.
+    # 채널 전체 삭제의 확인 대기와 이미 처리한 커맨드 메시지 ID.
     chat_wipe_requests: dict[int, dict[str, Any]] = field(default_factory=dict)
     chat_wipe_handled: set[int] = field(default_factory=set)
     # 장기기억 저장소. main이 파일을 열어 연결하며, 없으면 기억 기능을 쓰지 않는다.
@@ -367,6 +368,7 @@ class Runtime:
         # 저장된 채팅 상태 파일을 지운다.
         try:
             chat_state_path(channel_id).unlink(missing_ok=True)
+            self.chat_state_load_failed.discard(channel_id)
         except OSError:
             log.warning("failed to delete chat state channel=%s", channel_id)
         return removed
@@ -562,7 +564,6 @@ class Runtime:
     # 라우터 모델로 사용자 메시지가 말을 건 캐릭터의 내부 ID를 고른다. 실패하거나 명단 밖 값이면 None이다.
     async def _request_chat_router(self, channel_id: int, text: str) -> str | None:
         # 에이전트 목록으로 라우터 옵션을 만들고 모델 응답에서 대상 이름을 고른다.
-        names = {agent.name for agent in self.config.agents}
         roster = "\n".join(f"{agent.name}: {agent.korean_name}" for agent in self.config.agents)
         options = ClaudeAgentOptions(
             system_prompt=(
@@ -628,7 +629,7 @@ APPROVAL_CONFLICT_APPROVE = (
     "`취소`로 모두 취소한 뒤 하나씩 다시 요청해 주세요."
 )
 APPROVAL_CONFLICT_CANCELLED = "저장소 작업 대기와 기억 업로드 대기를 모두 취소했습니다."
-# 채널 전체 삭제 명령. 같은 사용자가 시간 안에 확인하면 모델 호출 없이 봇이 처리한다.
+# 채널 전체 삭제 커맨드. 같은 사용자가 시간 안에 확인하면 모델 호출 없이 봇이 처리한다.
 CHAT_WIPE_COMMAND = "기억 전체 삭제"
 CHAT_WIPE_CONFIRM = "확인"
 CHAT_WIPE_CANCEL = "취소"
@@ -746,7 +747,6 @@ class AgentBot(discord.Client):
                 self.runtime,
                 message.channel.id,
                 starter_name=self.agent.name,
-                seed=message.id,
                 trigger_speaker="투표 결과",
                 trigger_text=text,
                 autonomous=False,
@@ -949,7 +949,6 @@ class AgentBot(discord.Client):
                 self.runtime,
                 payload.channel_id,
                 starter_name=self.agent.name,
-                seed=f"react:{payload.message_id}:{payload.emoji}",
                 trigger_speaker=reactor_name,
                 trigger_text=trigger_text,
                 autonomous=False,
@@ -963,7 +962,7 @@ class AgentBot(discord.Client):
     # 명시적인 승인과 취소는 모델을 거치지 않고 요청자와 pending을 대조한 뒤 처리한다.
     # 외부 API 호출 전에 executing으로 저장해 같은 메시지가 중복 실행되는 것을 차단한다.
     async def _handle_archive_command(self, message: discord.Message) -> bool:
-        # archive 스레드의 승인이나 취소 명령을 확인하고 대기 중인 요청을 처리한다.
+        # archive 스레드의 승인이나 취소 커맨드를 확인하고 대기 중인 요청을 처리한다.
         if self.agent.role != "documenter" or not is_archive_thread(message.channel, self.runtime.config):
             return False
         command = MENTION.sub("", message.content).strip()
@@ -1064,7 +1063,7 @@ class AgentBot(discord.Client):
     # archive thread에서 같은 요청자의 저장소 작업 대기와 기억 업로드 대기가 함께 있으면
     # `승인`은 둘 다 실행하지 않고 안내하며, `취소`는 둘 다 취소한다. 안내와 처리는 documenter가 한다.
     async def _handle_approval_conflict(self, message: discord.Message) -> bool:
-        # 아카이브 스레드의 사람 메시지가 승인 또는 취소 명령인지 확인한다.
+        # 아카이브 스레드의 사람 메시지가 승인 또는 취소 커맨드인지 확인한다.
         runtime = self.runtime
         if message.author.bot or not is_archive_thread(message.channel, runtime.config):
             return False
@@ -1100,7 +1099,7 @@ class AgentBot(discord.Client):
     # 대기 건의 캐릭터 봇만 실행 및 안내하고, 다른 봇은 같은 메시지를 소비만 한다.
     # 외부 API 호출 전에 executing으로 저장해 같은 대기가 중복 실행되는 것을 차단한다.
     async def _handle_memory_approval(self, message: discord.Message) -> bool:
-        # 기억 승인 명령인지 확인하고 대기 중인 승인을 처리한다.
+        # 기억 승인 커맨드인지 확인하고 대기 중인 승인을 처리한다.
         runtime = self.runtime
         if message.author.bot:
             return False
@@ -1152,7 +1151,7 @@ class AgentBot(discord.Client):
         await message.channel.send(result)
         return True
 
-    # 채널 전체 삭제 명령과 그 확인 및 취소를 모델 호출 없이 처리한다. 처리한 메시지는 채팅 기록에 넣지 않는다.
+    # 채널 전체 삭제 커맨드와 그 확인 및 취소를 모델 호출 없이 처리한다. 처리한 메시지는 채팅 기록에 넣지 않는다.
     # 모든 봇이 같은 판정으로 메시지를 소비하고, 실제 처리와 안내는 처리 봇(min(runtime.clients)) 하나만 한다.
     async def _handle_chat_wipe_command(self, message: discord.Message) -> bool:
         # 봇 메시지와 미등록 채널을 건너뛴다.
@@ -1160,12 +1159,12 @@ class AgentBot(discord.Client):
         if message.author.bot or not is_registered_agent_channel(message.channel, runtime.config):
             return False
 
-        # 멘션을 뗀 명령과 처리 담당 여부를 구한다.
+        # 멘션을 뗀 커맨드와 처리 담당 여부를 구한다.
         command = MENTION.sub("", message.content).strip()
         channel_id = message.channel.id
         handler = self.agent.name == min(runtime.clients, default=self.agent.name)
 
-        # 지우기 명령이면 담당 봇이 확인 요청을 보낸다.
+        # 지우기 커맨드이면 담당 봇이 확인 요청을 보낸다.
         if command == CHAT_WIPE_COMMAND:
             if handler:
                 runtime.chat_wipe_requests[channel_id] = {
@@ -1175,7 +1174,7 @@ class AgentBot(discord.Client):
                 await message.channel.send(CHAT_WIPE_PROMPT)
             return True
 
-        # 이미 처리한 메시지와 요청자가 다른 확인 명령은 건너뛴다.
+        # 이미 처리한 메시지와 요청자가 다른 확인 커맨드는 건너뛴다.
         if message.id in runtime.chat_wipe_handled:
             return True
         request = runtime.chat_wipe_requests.get(channel_id)
@@ -1227,7 +1226,7 @@ class AgentBot(discord.Client):
         if not self._allowed(message):
             return
 
-        # 명령 메시지를 해당 처리기로 넘기고 처리되면 끝낸다.
+        # 커맨드 메시지를 해당 처리기로 넘기고 처리되면 끝낸다.
         if await self._handle_approval_conflict(message):
             return
         if await self._handle_archive_command(message):
@@ -1280,7 +1279,6 @@ class AgentBot(discord.Client):
                     self.runtime,
                     message.channel.id,
                     starter_name=self.agent.name,
-                    seed=message.id,
                     trigger_speaker=message.author.display_name,
                     trigger_text=text or "(텍스트 없는 메시지)",
                     autonomous=False,

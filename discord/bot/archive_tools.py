@@ -69,23 +69,6 @@ async def github_put_file(
         resp.raise_for_status()
 
 
-# 지식 저장소의 작업 브랜치에서 파일을 삭제하는 커밋을 만든다. sha는 삭제할 파일의 blob SHA다.
-async def github_delete_file(
-    session: aiohttp.ClientSession,
-    cfg: ArchiveRepositoryConfig,
-    path: str,
-    message: str,
-    sha: str,
-    branch: str,
-) -> None:
-    # 삭제 요청 본문을 만든다.
-    payload = {"message": message, "sha": sha, "branch": branch}
-
-    # 파일을 삭제한다.
-    async with session.delete(f"{github_repo_url(cfg)}/contents/{path}", headers=github_headers(cfg), json=payload) as resp:
-        resp.raise_for_status()
-
-
 # 브랜치가 가리키는 커밋 SHA를 읽는다. 브랜치가 없으면 None이다.
 async def github_branch_sha(
     session: aiohttp.ClientSession, cfg: ArchiveRepositoryConfig, branch: str
@@ -227,31 +210,6 @@ async def github_apply_change_set(
         if operation["type"] != "delete" and content != str(operation["content"]):
             raise ValueError(f"{operation['path']} 내용 검증에 실패했습니다.")
     return commit["sha"]
-
-
-# 작업 브랜치와 출발 브랜치 인자를 검사한다. 문제가 있으면 사유 문자열을 반환한다.
-def check_archive_branches(branch: str, base: str) -> str | None:
-    # branch와 base의 누락과 동일 여부를 검사해 오류 문구를 돌려준다.
-    if not branch or not base:
-        return "branch(작업 브랜치)와 base(출발 브랜치)는 사용자에게 물어본 이름으로 모두 넣어야 합니다."
-    if branch == base:
-        return "작업 브랜치는 출발 브랜치와 달라야 합니다. 출발 브랜치에 직접 커밋하지 않습니다."
-    return None
-
-
-# 작업 브랜치가 없으면 출발 브랜치의 최신 커밋에서 만든다. 문제가 있으면 사유 문자열을 반환한다.
-async def ensure_archive_branch(
-    session: aiohttp.ClientSession, cfg: ArchiveRepositoryConfig, branch: str, base: str
-) -> str | None:
-    # 출발 브랜치가 있는지 확인한다.
-    base_sha = await github_branch_sha(session, cfg, base)
-    if base_sha is None:
-        return f"출발 브랜치 {base}가 저장소에 없습니다."
-
-    # 대상 브랜치가 없으면 출발 브랜치에서 만든다.
-    if await github_branch_sha(session, cfg, branch) is None:
-        await github_create_branch(session, cfg, branch, base_sha)
-    return None
 
 
 # GitHub 요청 오류를 도구 결과 문구로 바꾼다.

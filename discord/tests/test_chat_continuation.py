@@ -1,4 +1,4 @@
-"""최소 턴 없는 대화 진행과 기존 설정 호환성을 확인한다."""
+"""SDK 턴 제한과 채팅 설정 검증을 확인한다."""
 
 from __future__ import annotations
 
@@ -20,14 +20,6 @@ config_module = importlib.import_module("config")
 
 
 class ChatSettingsTests(unittest.TestCase):
-    # 최소 턴 설정이 필요하지 않고 쓰이지도 않는지 확인한다.
-    def test_minimum_turn_settings_are_not_required_or_consumed(self) -> None:
-        raw = json.loads((DISCORD_ROOT / "config.example.json").read_text(encoding="utf-8"))
-        original = config_module.load_settings_sections(raw)
-        for name in ("user_min_turns", "auto_min_turns"):
-            raw["chat"][name] = "unused legacy value"
-        self.assertEqual(config_module.load_settings_sections(raw), original)
-
     # SDK 턴 제한을 생략할 수 있는지 확인한다.
     def test_sdk_turn_limit_can_be_omitted(self) -> None:
         raw = json.loads((DISCORD_ROOT / "config.example.json").read_text(encoding="utf-8"))
@@ -90,7 +82,7 @@ class ChatContinuationTests(unittest.IsolatedAsyncioTestCase):
     # 채팅 대화를 한 번 실행한다.
     async def run_conversation(self, runtime, **kwargs):
         await bot.run_chat_conversation(
-            runtime, 123, starter_name="jelly", seed="test", **kwargs,
+            runtime, 123, starter_name="jelly", **kwargs,
         )
 
     # 정지와 잘못된 다음 화자 지정이 첫 턴에서 대화를 끝내는지 확인한다.

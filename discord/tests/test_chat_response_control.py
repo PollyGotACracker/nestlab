@@ -155,7 +155,7 @@ class ChatResponseDeliveryTests(unittest.IsolatedAsyncioTestCase):
 
     # 반응만 있는 응답과 프롬프트 규약을 확인한다.
     async def test_reaction_only_and_prompt_contract(self) -> None:
-        next_name, channel, runtime, prompt = await self.run_turn("[[react:👍]]\n[[next:stop]]")
+        next_name, channel, runtime, _ = await self.run_turn("[[react:👍]]\n[[next:stop]]")
         self.assertEqual(next_name, "stop")
         channel.send.assert_not_awaited()
         channel.get_partial_message.return_value.add_reaction.assert_awaited_once_with("👍")
