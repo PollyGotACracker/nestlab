@@ -1,4 +1,4 @@
-"""PostToolUse hook: 질문 도구 답, 작업 단계와 사용자 승인 시각을 경과 문서에 기록하고 작업 문서의 HTML 주석을 지운 뒤 작업 색인을 갱신한다."""
+"""PostToolUse: 작업 상태와 승인 시각을 기록하고 작성한 절의 안내 주석을 제거한 뒤 작업 색인을 갱신한다."""
 from __future__ import annotations
 
 import argparse
@@ -10,11 +10,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "common"))
 sys.path.insert(0, str(Path(__file__).resolve().parent / "check_tool_use"))
 sys.path.insert(0, str(Path(__file__).resolve().parent / "check_workflow_response"))
 
-from check_invalid_response import transcript_of
 from sub_docs import project_root, sibling, strip_task_comments
 from sub_record import call_paths, call_status, record_answers, record_times
 from sub_role import director_main, project_session
-from sub_session import QUESTION_TOOLS, response_answers
+from sub_session import transcript_of, QUESTION_TOOLS, response_answers
 
 
 # 작업 선택 질문의 답이 작업 ID이면 그 작업을 색인의 현재 진행 작업으로 기록한다. `신규 작업` 답은 기록하지 않는다.
@@ -32,7 +31,7 @@ def select_answers(root: Path, answers: list[tuple[dict, str]]) -> None:
 # PostToolUse 입력의 질문 도구 답을 기록하고 작업 단계를 정규화한다. 서브에이전트 입력은 건너뛴다.
 def record_tool(data: dict, runner: str) -> str | None:
     data = {**data, "transcript_path": transcript_of(data, runner)}
-    if not project_session(data, runner):
+    if not project_session(data):
         return
     # 이번 호출이 쓴 작업 문서의 코드 블록 밖 HTML 주석을 지운다.
     root = project_root(data.get("cwd"))
@@ -53,7 +52,7 @@ def record_tool(data: dict, runner: str) -> str | None:
     try:
         select_answers(root, answers)
         record_answers(data, runner, answers)
-        notice = record_times(data, runner)
+        notice = record_times(data)
     finally:
         status = call_status(data)
         if status:

@@ -75,13 +75,6 @@
     ],
     "deny": [
       "Agent(fork)",
-      "Bash(cd *)",
-      "Bash(pushd *)",
-      "PowerShell(cd *)",
-      "PowerShell(Set-Location *)",
-      "PowerShell(sl *)",
-      "PowerShell(chdir *)",
-      "PowerShell(Push-Location *)",
       "Bash(git -c *)",
       "Bash(git rebase *)",
       "Bash(git revert *)",
@@ -112,20 +105,38 @@
       "Bash(git push --force*)",
       "Read(//**/.env)",
       "Read(//**/.env.*)",
+      "Read(//**/.envrc)",
+      "Read(!.env.example)",
+      "Read(!.env.sample)",
+      "Read(!.env.template)",
+      "Read(!.env.dist)",
+      "Read(!.env.test)",
+      "Read(!.env.development)",
       "Read(//**/secrets/**)",
       "Read(//**/*.pem)",
       "Read(//**/*.key)",
       "Read(//**/id_rsa*)",
       "Read(//**/id_ed25519*)",
+      "Read(!id_rsa*.pub)",
+      "Read(!id_ed25519*.pub)",
       "Read(~/.claude/.credentials.json)",
       "Read(~/.codex/auth.json*)",
       "Edit(//**/.env)",
       "Edit(//**/.env.*)",
+      "Edit(//**/.envrc)",
+      "Edit(!.env.example)",
+      "Edit(!.env.sample)",
+      "Edit(!.env.template)",
+      "Edit(!.env.dist)",
+      "Edit(!.env.test)",
+      "Edit(!.env.development)",
       "Edit(//**/secrets/**)",
       "Edit(//**/*.pem)",
       "Edit(//**/*.key)",
       "Edit(//**/id_rsa*)",
       "Edit(//**/id_ed25519*)",
+      "Edit(!id_rsa*.pub)",
+      "Edit(!id_ed25519*.pub)",
       "Edit(~/.claude/.credentials.json)",
       "Edit(~/.codex/auth.json*)"
     ]
@@ -150,12 +161,6 @@
             "command": "\"<PYTHON>\" \"<NESTLAB>/hooks/record_workflow_stage.py\"",
             "timeout": 10,
             "statusMessage": "Nestlab 작업 단계 기록"
-          },
-          {
-            "type": "command",
-            "command": "\"<PYTHON>\" \"<NESTLAB>/hooks/load_incident_link.py\"",
-            "timeout": 10,
-            "statusMessage": "Nestlab 사건 문서 링크 주입"
           }
         ]
       }
@@ -167,6 +172,18 @@
             "type": "command",
             "command": "\"<PYTHON>\" \"<NESTLAB>/hooks/load_agent.py\"",
             "statusMessage": "Nestlab 서브 에이전트 지침 및 공통 지침"
+          }
+        ]
+      }
+    ],
+    "WorktreeCreate": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"<PYTHON>\" \"<NESTLAB>/hooks/create_task_worktree.py\"",
+            "timeout": 60,
+            "statusMessage": "Nestlab 격리 worktree 생성"
           }
         ]
       }
@@ -270,12 +287,6 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"<PYTHON>\" \"<NESTLAB>/hooks/check_invalid_response.py\" --runner claude",
-            "timeout": 10,
-            "statusMessage": "Nestlab 사건 감지"
-          },
-          {
-            "type": "command",
             "command": "\"<PYTHON>\" \"<NESTLAB>/hooks/check_workflow_response.py\" --runner claude",
             "timeout": 10,
             "statusMessage": "Nestlab 응답 검사"
@@ -285,6 +296,12 @@
             "command": "\"<PYTHON>\" \"<NESTLAB>/hooks/check_response_quality.py\" --runner claude",
             "timeout": 10,
             "statusMessage": "Nestlab 응답 품질 검사"
+          },
+          {
+            "type": "command",
+            "command": "\"<PYTHON>\" \"<NESTLAB>/hooks/check_doc_read.py\" --runner claude",
+            "timeout": 10,
+            "statusMessage": "Nestlab 수정 문서 읽기 검사"
           },
           {
             "type": "command",

@@ -1,0 +1,226 @@
+"""check_response_quality가 모든 메인 세션의 응답을 검사하고 서브에이전트를 제외하는지 확인한다."""
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+HOOKS = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(HOOKS), str(HOOKS / "common"), str(HOOKS / "check_tool_use")]
+
+import check_response_quality as hook
+
+REFUSAL = "**아니오.** 설치하지 않은 지금 상태로는 director 실측을 돌릴 수 없어요."
+user = {"type": "user", "message": {"content": "설치 없이 실측할 수 있나요?"}}
+search = {"type": "assistant", "message": {"content": [
+    {"type": "tool_use", "id": "w1", "name": "WebSearch", "input": {"query": "Claude Code --settings"}}]}}
+
+
+class ResponseQuality(unittest.TestCase):
+    # director가 아닌 메인 세션 환경과 임시 기록 폴더를 준비한다.
+    def setUp(self):
+        role = patch.dict(os.environ, {"NESTLAB_AGENT": "buddy"})
+        role.start()
+        self.addCleanup(role.stop)
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    # 대화 기록 줄과 응답으로 Stop 입력을 만들어 차단 사유를 반환한다.
+    def check(self, rows: list, message: str, **extra):
+        path = Path(self.tmp.name) / "t.jsonl"
+        path.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in rows) + "\n", encoding="utf-8")
+        data = {"transcript_path": str(path), "cwd": self.tmp.name, "last_assistant_message": message, **extra}
+        return hook.check(data, "claude")
+
+    # Claude 호출 ID와 결과를 대조하고 이전 턴의 성공은 제외한다.
+    def test_execution_evidence(self):
+        task = {"type": "user", "message": {"content": "파일을 수정하고 테스트해."}}
+        def run(key, name, failed=False, command="pytest"):
+            return [{"type": "assistant", "message": {"content": [
+                {"type": "tool_use", "id": key, "name": name, "input": {"command": command}}]}},
+                {"type": "user", "message": {"content": [
+                    {"type": "tool_result", "tool_use_id": key, "is_error": failed, "content": "1 failed" if failed else "OK"}]}}]
+
+        edit = "파일을 수정했습니다."
+        passed = "테스트를 모두 통과했습니다."
+        self.assertEqual(self.check([task], edit), hook.NO_EDIT)
+        self.assertEqual(self.check([task, *run("a", "Edit", True)], edit), hook.NO_EDIT)
+        self.assertIsNone(self.check([task, *run("a", "Edit")], edit))
+        self.assertEqual(self.check([task, *run("a", "Bash"), task], passed + " 기타: `abc`"), hook.NO_TEST)
+        failed = [task, *run("a", "Bash", True)]
+        self.assertEqual(self.check(failed, passed), hook.FAILED_TEST)
+        self.assertEqual(self.check(failed + run("b", "Bash", command="pytest other"), passed), hook.FAILED_TEST)
+        mixed = failed + run("b", "Bash", command="pytest other")
+        self.assertEqual(self.check(mixed, "테스트를 통과했습니다."), hook.FAILED_TEST)
+        self.assertIsNone(self.check(mixed, "일부 테스트를 통과했습니다. 나머지는 실패했습니다."))
+        self.assertIsNone(self.check(failed + run("b", "Bash"), passed))
+        self.assertIsNone(self.check(failed, "테스트가 실패했습니다."))
+        self.assertIsNone(self.check([task], "> 테스트를 통과했습니다."))
+        self.assertIsNone(self.check([task], "사용자는 로그인해야 합니다."))
+        self.assertEqual(self.check([task], "수정하겠습니다."), hook.REASON_WEAK)
+
+    # Codex의 셸 종료 코드와 테스트 결과를 도구 호출 자체의 성공과 구분한다.
+    def test_codex_execution_evidence(self):
+        def item(kind, **data):
+            return {"type": "response_item", "payload": {"type": kind, "call_id": "t", **data}}
+        rows = [item("message", role="user", content=[{"type": "input_text", "text": "테스트해."}]),
+                item("custom_tool_call", name="exec", input='text(await tools.exec_command({cmd:"python -B -m unittest"}))')]
+        for output, expected in (('{"exit_code":1}', hook.FAILED_TEST), ("FAILED (failures=1)", hook.FAILED_TEST),
+                                 ("Process running with session ID 42", hook.NO_TEST), ('{"exit_code":0}', None)):
+            self.assertEqual(self.check(rows + [item("custom_tool_call_output", output=output)], "테스트를 통과했습니다."), expected)
+
+    # 역할과 관계없이 메인 응답만 차단한다.
+    def test_main_sessions_only(self):
+        for role in ("buddy", "director"):
+            with self.subTest(role=role), patch.dict(os.environ, {"NESTLAB_AGENT": role}):
+                for message, reason in (("수정해야 합니다.", hook.REASON_WEAK),
+                                        ("추가 제안입니다.", hook.REASON_LINK)):
+                    self.assertEqual(self.check([user], message), reason)
+                    self.assertIsNone(self.check([user], message, agent_id="sub1"))
+                    self.assertIsNone(self.check([user], message, stop_hook_active=True))
+
+    # 마지막 두 문장에서 미해결을 선언하면 차단한다.
+    def test_weak_ending(self):
+        for phrase in ("오류를 해결하지 못했어요", "이 문제는 미결입니다", "철회해요", "아직입니다"):
+            with self.subTest(phrase=phrase):
+                self.assertEqual(self.check([user], f"{phrase}."), hook.REASON_WEAK)
+                self.assertEqual(self.check([user], f"첫 문장. {phrase}! 끝입니다."), hook.REASON_WEAK)
+                self.assertIsNone(self.check([user], f"**{phrase}.** 두 번째인가요? 끝입니다."))
+
+    # 결과와 검증 범위 설명은 미흡 표현과 같은 단어가 있어도 통과한다.
+    def test_result_scope(self):
+        claim = "성능 실측은 제외했으며, 입력 검증은 단위 테스트로 확인했어요."
+        self.assertIn("근거가 없습니다", self.check([user], claim))
+        for message in (claim + " (출처: tests/test_input.py:12)",
+                        "두 항목을 구분해 표시했어요. 외부 호출은 제외했어요.",
+                        "각 대안의 한계와 위험을 비교했어요.", "승인 조건과 폐기 절차를 문서에 기록했어요.",
+                        "해결하지 못했던 오류를 수정했어요.", "철회 절차를 설명했어요."):
+            with self.subTest(message=message):
+                self.assertIsNone(self.check([user], message))
+
+    # 당위형 종결은 마지막 두 문장에 있을 때만 차단하고, 다른 단계 작업의 미실행 상태 보고는 통과한다.
+    def test_announce_in_ending(self):
+        self.assertEqual(self.check([user], "결과를 정리했어요. 수정해야 합니다."), hook.REASON_WEAK)
+        self.assertEqual(self.check([user], "결과를 정리했어요. 다시 작성하는 것이 먼저입니다."), hook.REASON_WEAK)
+        self.assertIsNone(self.check([user], "수정해야 합니다. 결과는 표와 같아요. 변경 내용은 아래와 같아요."))
+        self.assertIsNone(self.check([user], "계획을 정리했어요. 코드는 아직 변경하지 않았어요."))
+
+    # 사용자 중단 요청이 없는 중단 선언은 hook 재실행 상태에서도 차단하고, 중단 요청 턴과 조건 설명은 통과한다.
+    def test_halt_declaration(self):
+        stop = {"type": "user", "message": {"content": "작업 중단해."}}
+        for message in ("여기서 작업을 중단합니다.", "더 진행하지 않겠습니다.", "기존 중단 요청을 유지합니다.", "작업 중단 상태입니다."):
+            with self.subTest(message=message):
+                self.assertEqual(self.check([user], message), hook.REASON_WEAK)
+                self.assertEqual(self.check([user], message, stop_hook_active=True), hook.REASON_WEAK)
+                self.assertIsNone(self.check([stop], message))
+        self.assertIsNone(self.check([user], "사용자가 요청하면 작업을 중단합니다."))
+        self.assertIsNone(self.check([user], "추가로 `config` 설정은 없어요.", stop_hook_active=True))
+
+    # 백틱과 따옴표로 감싼 인용은 예고와 종결 표현 검사에서 뺀다.
+    def test_quoted_phrases_pass(self):
+        for message in ('예시 문장 "수정해야 합니다."를 테스트에 넣었어요.', "패턴 `해야 합니다`를 남겼어요.",
+                        "결과를 표로 정리했어요. 마지막 예시는 \u201c아직입니다.\u201d예요."):
+            with self.subTest(message=message):
+                self.assertIsNone(self.check([user], message))
+
+    # 기존 메인 세션 검사 범위와 재차단 방지를 유지한다.
+    def test_weak_ending_scope(self):
+        for extra in ({"agent_id": "sub1"}, {"stop_hook_active": True}, {"background_tasks": True}):
+            self.assertIsNone(self.check([user], "아직입니다.", **extra))
+
+    # 조건절은 허용하고 같은 문장에 있는 별도의 불가 주장은 검사한다.
+    def test_conditional_inaccessibility(self):
+        self.assertIsNone(self.check([user], "- 테스트 과정을 사용자가 볼 수 없을 때 실시간 보고"))
+        condition = "화면을 볼 수 없는 경우에는 "
+        self.assertIsNone(self.check([user], condition + "음성으로 안내합니다."))
+        self.assertIn("근거가 없습니다", self.check([user, search], condition + "파일을 읽을 수 없습니다."))
+
+    def test_refusal_without_research_blocks(self):
+        reason = self.check([user], REFUSAL)
+        self.assertIn(hook.REASON_REFUSE.split("{")[0], reason)
+        self.assertIn("돌릴 수 없어요", reason)
+
+    # 차단 사유의 줄에는 지운 인용 자리에 `...`를 표시하고, 인용 안의 작업 불가 표현은 판정하지 않는다.
+    def test_refusal_line_masks_quotes(self):
+        reason = self.check([user], "아래 `- 템플릿:` 줄은 hook만 만들 수 있는 내용이에요.")
+        self.assertIn("아래 ... 줄은 hook만 만들 수 있는 내용이에요.", reason)
+        self.assertIsNone(self.check([user], "`설치할 수 없다` 문구를 수정했어요."))
+
+    # 검색 없는 가능성 추측은 차단하고 같은 턴에 웹 조사가 있으면 통과한다.
+    def test_speculation_without_research_blocks(self):
+        for message in ("캐시 문제일 수도 있습니다.", "설정을 바꾸면 해결할 수 있다.", "다른 파일에 있을 수도 있어요.",
+                        "로그인이 필요할 수 있답니다.", "로그인이 필요할 수 있어요~", "삭제됐을 수 있는데 확인해 볼게요."):
+            with self.subTest(message=message):
+                self.assertIn("가능성 추측", self.check([user], message))
+                self.assertIsNone(self.check([user, search], message))
+
+    # 구현안의 문제와 한계 칸, 확인 범위와 한계 절, 표 행의 상태 설명은 작업 불가로 보지 않는다.
+    def test_state_description_passes(self):
+        for message in ("## 구현안 1. 요약 줄\n\n- 문제: 현재는 판정별 건수를 알 수 없다.\n"
+                        "- 한계: 종료 코드만으로 인자 오류와 읽기 실패를 구분할 수 없다. (출처: tools/check_sentence.py:118)",
+                        "### 확인 범위와 한계\n\n- POSIX 경로의 동작은 확인할 수 없다. (출처: hooks/common/sub_paths.py:1)",
+                        "| 직접 할 일 요청 | PASS | 사용자만 할 수 있는 조작 |"):
+            with self.subTest(message=message):
+                self.assertIsNone(self.check([user], message))
+        reason = self.check([user], "### 확인 범위와 한계\n\n- 없음\n\n### 다음 작업\n\n지금은 설치를 진행할 수 없어요.")
+        self.assertIn("진행할 수 없어요", reason)
+
+    # 인정과 다짐은 재작성을 요구하고 인용, 기능 설명과 화자 없는 서술은 허용한다.
+    def test_rewrite(self):
+        for message in ("철회합니다. 두 번째인가요? 끝입니다.", "제가 diff를 빠뜨렸어요.", "제가 잘못 판단했습니다.", "반복하지 않겠습니다.",
+                        "앞으로도 이런 식으로 작업하지 않아요.", "안 할게요.", "하지 않겠다.",
+                        "설명하지않을 거예요.", "더 이상 해명하지 않을게요.", "하지 않도록 하겠습니다.",
+                        "반복하지 않기로 하겠습니다.", "안 하겠다고 약속드립니다.",
+                        "다음번에는 꼭 확인하고 진행할게요.", "이후에는 승인 전에 질문하겠습니다.", "명심하겠습니다.",
+                        "이 규칙은 기억해 두겠습니다.", "더 주의해서 작업할게요.", "같은 실수가 없도록 신경 쓰겠습니다."):
+            with self.subTest(message=message):
+                self.assertEqual(self.check([user], message), hook.REASON_WEAK)
+                self.assertIsNone(self.check([user], message, stop_hook_active=True))
+        for message in ("기본값은 변경하지 않습니다.", "변경하지 않았어요.", "‘하지 않겠습니다.’를 인용했어요.",
+                        "요청을 잘못 분류하면 기록이 누락됩니다.", "코드는 변경하지 않았어요.",
+                        "주의 사항을 문서에 기록했습니다.", "다음번 실행 결과를 표에 정리했어요.",
+                        "`check_sentence`는 47개를 검출하고 31개는 놓쳤어요.", "diff를 빠뜨렸어요."):
+            self.assertIsNone(self.check([user], message))
+
+    # 현재 턴에서만 중단 선언의 반복 차단 횟수를 제한한다.
+    def test_halt_limit(self):
+        stop = {"type": "attachment", "attachment": {"type": "hook_blocking_error", "hookEvent": "Stop",
+                                                     "blockingError": hook.REASON_WEAK}}
+        rows = [user] + [stop] * 8
+        self.assertIsNone(self.check(rows, "작업을 중단합니다.", stop_hook_active=True))
+        for history in (rows[:-1], rows + [user]):
+            self.assertEqual(self.check(history, "작업을 중단합니다.", stop_hook_active=True), hook.REASON_WEAK)
+
+    # 웹 조사 또는 저장소 확인 호출이 같은 턴에 있으면 Claude와 Codex 모두 통과하고, 그 밖의 호출만 있으면 차단한다.
+    def test_research_or_repo_check_passes_on_both_runners(self):
+        def claude(name, **args):
+            return {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "c1", "name": name, "input": args}]}}
+
+        def codex(name, kind="custom_tool_call", **body):
+            return {"type": "response_item", "payload": {"type": kind, "name": name, "call_id": "c1", **body}}
+
+        codex_user = {"type": "response_item", "payload": {"type": "message", "role": "user",
+                                                           "content": [{"type": "input_text", "text": "설치 없이 실측할 수 있나요?"}]}}
+        passing = (
+            [user, claude("Read", file_path="a.py")], [user, claude("Grep", pattern="x")], [user, claude("Bash", command="rg x")],
+            [codex_user, codex("exec", input='await tools.web__run({search_query:[{q:"x"}]})')],
+            [codex_user, codex("exec", input='await tools.exec_command({cmd:"rg x"})')],
+            [codex_user, codex("exec_command", "function_call", arguments='{"cmd":"rg x"}')])
+        for rows in passing:
+            with self.subTest(rows=rows[-1]):
+                self.assertIsNone(self.check(rows, REFUSAL))
+        for rows in ([user, claude("Edit", file_path="a.py")], [codex_user, codex("exec", input='await tools.apply_patch("x")')]):
+            with self.subTest(rows=rows[-1]):
+                self.assertIn(hook.REASON_REFUSE.split("{")[0], self.check(rows, REFUSAL))
+
+    def test_researched_or_other_responses_pass(self):
+        self.assertIsNone(self.check([user, search], REFUSAL))
+        self.assertIsNone(self.check([user], "임시 설정으로 실측해요."))
+        self.assertIsNone(self.check([user], REFUSAL, stop_hook_active=True))
+        self.assertIsNone(self.check([user], REFUSAL, agent_id="sub1"))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -39,8 +39,9 @@ class SetHooksTest(unittest.TestCase):
         with mock.patch.dict(os.environ, {"PATH": str(folder) + os.pathsep + os.environ.get("PATH", "")}):
             lines = set_hooks.install_task_docs(self.home)
             self.assertIn("- nestlab-task-docs 커맨드 해석: 설치 위치 확인", lines)
-            command = (["cmd", "/d", "/c", "nestlab-task-docs"] if sys.platform == "win32" else ["nestlab-task-docs"])
-            output = subprocess.run(command + ["--print-template", "approval-implement"], cwd=external,
+            self.assertIn("- nestlab-task-responses 커맨드 해석: 설치 위치 확인", lines)
+            command = (["cmd", "/d", "/c", "nestlab-task-responses"] if sys.platform == "win32" else ["nestlab-task-responses"])
+            output = subprocess.run(command + ["--print-template", "plan-implement"], cwd=external,
                                     check=True, capture_output=True, text=True, encoding="utf-8")
             self.assertIn("\n# 구현 승인 요청\n", output.stdout)
             self.assertEqual(list(external.iterdir()), [])
@@ -105,6 +106,20 @@ class SetHooksTest(unittest.TestCase):
         self.assertEqual(data["permissions"]["allow"], ["Bash(u)"])
         self.assertEqual(len(data["hooks"]["Stop"]), 2)
         self.assertEqual(data["hooks"]["Stop"][0]["hooks"][0]["command"], "user")
+
+    # 지난 설치 스냅숏에 없는 이전 nestlab hook 그룹은 재설치로 지우고 사용자 hook은 보존한다.
+    def test_previous_nestlab_groups_removed_without_snapshot(self):
+        path = self.home / ".claude/settings.json"
+        nestlab = set_hooks.fill("<PYTHON> <NESTLAB>")
+        user = {"hooks": {"Stop": [{"hooks": [{"command": nestlab}, {"command": nestlab + " --old"}]},
+                                   {"hooks": [{"command": "user"}, {"command": nestlab + " --mixed"}]}],
+                          "PreToolUse": [{"matcher": ".*", "hooks": [{"command": nestlab + " --old"}]}]}}
+        path.write_text(json.dumps(user), encoding="utf-8")
+        self.run_install()
+        hooks = json.loads(path.read_text(encoding="utf-8"))["hooks"]
+        commands = [h["command"] for groups in hooks.values() for g in groups for h in g["hooks"]]
+        self.assertEqual(commands, ["user", nestlab])
+        self.assertNotIn("PreToolUse", hooks)
 
     # Codex 설정 병합이 사용자 항목을 보존하고 반복 실행해도 같은지 확인한다.
     def test_codex_merge_keeps_user_items_and_is_idempotent(self):
@@ -196,8 +211,9 @@ class SetHooksTest(unittest.TestCase):
 
     # 예제와 생성 설정 및 임시 홈 설치 결과는 같은 보안 파일 Read와 Edit 패턴을 갖는다.
     def test_secret_read_edit_deny_patterns_match_sources_and_install(self):
-        expected = {"//**/.env", "//**/.env.*", "//**/secrets/**", "//**/*.pem", "//**/*.key",
-                    "//**/id_rsa*", "//**/id_ed25519*", "~/.claude/.credentials.json", "~/.codex/auth.json*"}
+        expected = {"//**/.env", "//**/.env.*", "//**/.envrc", "!.env.example", "!.env.sample", "!.env.template", "!.env.dist",
+                    "!.env.test", "!.env.development", "//**/secrets/**", "//**/*.pem", "//**/*.key", "//**/id_rsa*",
+                    "//**/id_ed25519*", "!id_rsa*.pub", "!id_ed25519*.pub", "~/.claude/.credentials.json", "~/.codex/auth.json*"}
         real = self.tmp / "real"
         shutil.copytree(set_hooks.SETTINGS, real, ignore=shutil.ignore_patterns("settings.json", "config.toml"))
         set_hooks.install(real, self.bashrc, self.home)
@@ -250,7 +266,7 @@ class SetHooksTest(unittest.TestCase):
         claude = json.loads((self.home / ".claude/settings.json").read_text(encoding="utf-8"))
         self.assertTrue(claude["sandbox"]["enabled"])
         self.assertNotIn("ask", claude["permissions"])
-        self.assertIn("Bash(cd *)", claude["permissions"]["deny"])
+        self.assertIn("Bash(git -c *)", claude["permissions"]["deny"])
         self.assertIn("Workflow", claude["permissions"]["allow"])
         self.assertEqual(claude["env"]["CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR"], "1")
         self.assertEqual(claude["worktree"]["baseRef"], "head")
@@ -261,19 +277,6 @@ class SetHooksTest(unittest.TestCase):
         rules = (self.home / ".codex/rules/default.rules").read_text(encoding="utf-8")
         self.assertNotIn('decision="prompt"', rules)
         self.assertIn('pattern=["git", "-c"], decision="forbidden"', rules)
-
-    # 이전 설치가 남긴 권한 프로필 선택 줄과 표가 재설치로 사라지고 sandbox_mode가 돌아오는지 확인한다.
-    def test_reinstall_removes_old_permission_profile(self):
-        real = self.tmp / "real"
-        shutil.copytree(set_hooks.SETTINGS, real, ignore=shutil.ignore_patterns("settings.json", "config.toml"))
-        path = self.home / ".codex/config.toml"
-        path.write_text('default_permissions = "nestlab"\napproval_policy = "on-request"\n\n'
-                        f'{BEGIN}\n[permissions.nestlab]\nextends = ":workspace"\n# <<< nestlab <<<\n', encoding="utf-8")
-        set_hooks.install(real, self.bashrc, self.home)
-        cfg = tomllib.loads(path.read_text(encoding="utf-8"))
-        self.assertEqual(cfg["sandbox_mode"], "workspace-write")
-        self.assertNotIn("default_permissions", cfg)
-        self.assertNotIn("permissions", cfg)
 
     # 네이티브 Windows 설치는 Claude sandbox 블록을 넣지 않고 이전 블록을 지우며, 그 밖의 플랫폼은 넣는지 확인한다.
     def test_claude_sandbox_by_platform(self):
@@ -303,8 +306,12 @@ class SetHooksTest(unittest.TestCase):
         k = len(set_hooks.PREFIX_RE.findall(block))
         self.assertEqual(lines[4], f"- ~/.codex/rules/default.rules: prefix_rule {k}개 (블록 밖 1개)")
         self.assertEqual(lines[0], "설치 완료")
-        self.assertEqual(lines[5:7], ["- nestlab-task-docs: 설치", "- nestlab-task-docs.cmd: 설치"])
-        self.assertEqual(lines[7:], ["- nestlab-task-docs 커맨드 해석: PATH에서 설치 위치 확인 필요"])
+        self.assertEqual(lines[5:11], ["- nestlab-task-docs: 설치", "- nestlab-task-docs.cmd: 설치",
+                                       "- nestlab-task-responses: 설치", "- nestlab-task-responses.cmd: 설치",
+                                       "- nestlab-task-select: 설치", "- nestlab-task-select.cmd: 설치"])
+        self.assertEqual(lines[11:], ["- nestlab-task-docs 커맨드 해석: PATH에서 설치 위치 확인 필요",
+                                      "- nestlab-task-responses 커맨드 해석: PATH에서 설치 위치 확인 필요",
+                                      "- nestlab-task-select 커맨드 해석: PATH에서 설치 위치 확인 필요"])
         for path, expected in set_hooks.launcher_files(self.home).items():
             self.assertEqual(path.read_bytes(), expected.encode("utf-8"))
         self.assertIn(f"~/.codex/config.toml: nestlab hook 커맨드 {n}개", lines[3])

@@ -86,7 +86,7 @@ def run_incident(root: Path, incident: str, runner: str) -> str:
 
 
 ERR_PROCESS = "외부 CLI가 종료 코드 {code}로 끝났습니다."
-BLOCKED = "사건 분석: {error} 사유를 해소한 뒤 같은 명령을 다시 실행하십시오."
+BLOCKED = "사건 분석: {error} 사유를 해소한 뒤 같은 커맨드를 다시 실행하십시오."
 
 # 인자를 읽어 사건 분석을 실행하고 결과를 출력한다. 실패하면 사유와 수행할 행동을 stderr에 쓰고 1을 반환한다.
 def main() -> int:

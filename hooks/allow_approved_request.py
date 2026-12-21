@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""PermissionRequest hook에서 세션별 자동 허용 범위를 판정한다."""
+"""PermissionRequest: 세션별로 도구 호출의 자동 허용 여부를 판정한다."""
 from __future__ import annotations
 
 import argparse
@@ -13,28 +13,30 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent / "common"))
 sys.path.insert(0, str(Path(__file__).resolve().parent / "check_tool_use"))
 
-from sub_docs import RESPONSE_TEMPLATES, project_root
-from sub_paths import CREATE_TASK_DOCS
-from sub_role import director_main, main_session
+from sub_docs import RESPONSE_FORMS, RESPONSE_TEMPLATES, project_root
+from sub_role import main_session
 from sub_session import QUESTION_TOOLS
-from sub_write import SHELLS, SUBCOMMAND, bash_command, command_parts, git_write_reason, plain, targets
-from sub_task_docs import STAGES as TASK_DOCS_STAGES, TASK_ID, trusted_launcher
+from sub_write import SHELLS, SUBCOMMAND, bash_command, command_parts, git_write_reason, plain
+from sub_task_docs import STAGES as TASK_DOCS_STAGES, TASK_ID
+from sub_task_launchers import LAUNCHERS, trusted_launcher
 
 # 승인 여부와 무관하게 허용하는 검증 커맨드 목록
 ALLOW_LIST = ("python -m unittest *", "python3 -m unittest *", "py -m unittest *", "python hooks/tests/test_*.py",
-              "python -B tools/tests/test_set_hooks.py", "python tools/check_doc_rule.py",
+              "python hooks/tests/test_*.py *", "python tools/tests/test_set_hooks.py", "python tools/check_doc_rule.py",
               "python tools/set_skills.py check", "python ../tools/check_doc_rule.py",
               "python ../tools/set_skills.py check")
+# 허용 목록 대조 전에 지우는 인터프리터 옵션(바이트코드 미기록 -B, 실행 모드 -X 값)
+INTERPRETER_OPTIONS = re.compile(r"^((?:python3?|py)(?:\.exe)?)(?:\s+(?:-B|-X\s+\S+))+(?=\s)")
 # 단일 커맨드가 아님을 나타내는 문자(하위 커맨드 구분자, 치환, 리다이렉트)
 COMPOUND = re.compile(r"[`<>\n]|\$\(")
 # 승인 창 없이 질문을 전달해야 하는 도구
 QUESTION = QUESTION_TOOLS + ("ExitPlanMode",)
-TASK_DOCS_SCRIPT = CREATE_TASK_DOCS
 TASK_DOCS_HOME = Path.home()
 TASK_DOCS_ID = re.compile(r"\d{8}-\d{6}-[a-z0-9]+(?:-[a-z0-9]+)*")
 
 
-# 원본 생성기의 단일 호출이며 출력 경로가 현재 프로젝트나 OS 임시 경로이면 True이다.
+# 원본 작업 문서 생성기나 응답 생성기의 허용 인자 단일 호출이면 True이다. 문서 출력 경로는 현재 프로젝트나 OS 임시 경로이다.
+# 응답 생성기는 템플릿 출력과 표준 입력을 사용하는 응답 생성만 허용한다.
 def task_docs_command(command: str, cwd: str | Path | None = None) -> bool:
     command = command.strip()
     if command.startswith("& "):
@@ -53,6 +55,7 @@ def task_docs_command(command: str, cwd: str | Path | None = None) -> bool:
             return False
         executable = args.pop(0)
         base = Path(cwd or Path.cwd()).resolve()
+        name = executable.removesuffix(".cmd")
         if not trusted_launcher(executable, TASK_DOCS_HOME):
             if executable not in ("python", "python3", "py", "python.exe", "python3.exe", "py.exe") \
                     and Path(executable).resolve() != Path(sys.executable).resolve():
@@ -61,20 +64,23 @@ def task_docs_command(command: str, cwd: str | Path | None = None) -> bool:
                 args.pop(0)
             if args[:2] == ["-X", "utf8"]:
                 del args[:2]
-            if not args or (base / args.pop(0)).resolve() != TASK_DOCS_SCRIPT.resolve():
-                return False
-            if not TASK_DOCS_SCRIPT.resolve().is_relative_to(project_root(base).resolve()):
+            script = (base / args.pop(0)).resolve() if args else None
+            name = next((key for key, path in LAUNCHERS.items() if path.resolve() == script), None)
+            if not name or not script.is_relative_to(project_root(base).resolve()):
                 return False
         if args in (["--help"], ["-h"]):
             return True
-        if len(args) == 2 and args[0] == "--print-template":
-            return args[1] in RESPONSE_TEMPLATES
-        # 구현 승인 템플릿은 작업 문서 원문으로 채워 출력할 수 있다. 읽기만 하는 출력이다.
-        if len(args) == 4 and args[:3] == ["--print-template", "approval-implement", "--task"]:
-            return bool(TASK_ID.fullmatch(args[3]))
+        if name == "nestlab-task-responses":
+            if len(args) == 1:
+                return args[0] in RESPONSE_FORMS
+            if len(args) == 2 and args[0] == "--print-template":
+                return args[1] in RESPONSE_TEMPLATES
+            # 구현 승인 템플릿은 작업 문서 원문으로 채워 출력할 수 있다. 읽기만 하는 출력이다.
+            return len(args) == 4 and args[:3] == ["--print-template", "plan-implement", "--task"] \
+                and bool(TASK_ID.fullmatch(args[3]))
         # 기존 작업을 색인의 현재 진행 작업으로 지정한다. 작업 단계는 바꾸지 않는다.
-        if len(args) == 3 and args[0] == "--task" and args[2] == "--select":
-            return bool(TASK_DOCS_ID.fullmatch(args[1]))
+        if name == "nestlab-task-select":
+            return len(args) == 2 and args[0] == "--task" and bool(TASK_DOCS_ID.fullmatch(args[1]))
         if len(args) not in (6, 8):
             return False
         options = {}
@@ -111,24 +117,8 @@ def in_allow_list(command: str, cwd: str | Path | None = None) -> bool:
         return True
     if SUBCOMMAND.search(command) or COMPOUND.search(command):
         return False
+    command = INTERPRETER_OPTIONS.sub(r"\1", command)
     return any(glob_re(a).fullmatch(command) for a in ALLOW_LIST)
-
-
-# 메인 세션의 읽기 도구와 읽기 셸 커맨드는 allow이다.
-def read_allow(data: dict, runner: str) -> str | None:
-    name = data.get("tool_name")
-    if name in ("Read", "Grep", "Glob", "WebFetch", "WebSearch"):
-        return "allow"
-    if name not in SHELLS:
-        return None
-    # check_tool_use가 이 모듈을 불러오므로 순환을 피해 호출 시점에 불러온다.
-    from check_tool_use import main_write_reason, script_reason
-    command = bash_command(data)
-    if any(task_docs_command(part, data.get("cwd")) and "--print-template" not in part
-           for part in command_parts(command, preserve_quotes=True)):
-        return None
-    return "allow" if not (main_write_reason(command) or git_write_reason(command)
-                           or script_reason(command, data.get("cwd"))) else None
 
 
 REASON_CHECK_ERROR = "훅 검사에서 오류가 발생하여 호출이 차단되었습니다. 같은 호출을 다시 시도하고 반복되면 hook 입력과 로그를 확인하십시오."

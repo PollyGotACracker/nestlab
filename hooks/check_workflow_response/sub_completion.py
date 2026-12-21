@@ -11,64 +11,48 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from check_invalid_response import is_child, plain, transcript_of
-from sub_approval import APPROVED, normalize_stage, stage_of, stage_prefix
-from sub_docs import doc, project_root, review_done_numbers, section, sibling
-from sub_judgment import open_tasks
-from sub_question import REQUIREMENT, split_tag, tasks_of
-from sub_scope import STATE_LINE
-from sub_session import QUESTION_TOOLS, question_answers, read_session, turn
-from sub_document import Document, dropped, number_of, numbered, requirements
+from sub_role import main_session
+from sub_approval import normalize_stage, stage_of, stage_prefix
+from sub_docs import doc, project_root, review_done_numbers, sibling
+from sub_question import REQUIREMENT, split_tag
+from sub_session import plain, transcript_of, QUESTION_TOOLS, read_session, reply_pairs, stop_pick, turn
+from sub_document import Document, number_of, requirements
 from sub_gate import check_complete, transition_reason
 from sub_write import read
 from sub_form import body_of, form_of
 from sub_gate import REQUEST_LINE
 from sub_paths import TASK_REL
-from sub_record import REQUEST_APPROVED, picked_labels
+from sub_record import REQUEST_APPROVED
 
 
 # 현재 요청이 가리킨 작업의 경과 문서 목록이다. 도구 입력에 적힌 다른 작업 경로는 연결하지 않는다.
-def linked_statuses(root: Path, user: str, entries: list[dict]) -> list[Path]:
+def linked_statuses(root: Path, user: str) -> list[Path]:
     refs = STATE_REF.findall(user)
     if not refs:
         refs = re.findall(r"\b\d{8}-\d{6}-[a-z0-9]+(?:-[a-z0-9]+)*\b", user)
     return [doc(task, "state", root) for task in dict.fromkeys(refs)]
 
 
-# 실제 선택지와 일치하는 현재 턴의 중단 답이 연결된 작업만 반환한다.
-def stopped_statuses(data: dict, runner: str, entries: list[dict], paths: list[Path]) -> set[Path]:
-    stopped = set()
-    for question, answer in question_answers(entries):
-        labels = picked_labels(question, answer)
-        if len(labels) != 1 or not STOP_REQUEST.search(labels[0]):
-            continue
-        if re.search(r"(?:중단|종료|취소)하지", labels[0]):
-            continue
-        text, tag = split_tag(question.get("question") or "")
-        if tag:
-            stopped.update(path for path in paths if path.parent.name[4:15] == tag)
-        elif STATE_REF.search(text):
-            root = project_root(data.get("cwd"))
-            stopped.update(set(paths) & {doc(task, "state", root) for task in STATE_REF.findall(text)})
-        else:
-            targets = tasks_of(data, runner)
-            if len(targets) == 1:
-                stopped.update(set(paths) & set(targets))
-    return stopped
+# 턴을 시작한 사용자 메시지가 직전 중단 판정 요청에 답해 중단, 종료, 취소 후속 작업을 골랐으면 True이다.
+# 후속 작업 문장 `<계획안>: <영향>` 중 계획안만 판정한다.
+def stop_chosen(entries: list[dict], user: str) -> bool:
+    choice = next((stop_pick(response, message) for response, message in reversed(reply_pairs(entries))
+                   if message == user.strip()), None) or ""
+    choice = choice.partition(": ")[0]
+    return bool(STOP_REQUEST.search(choice)) and not re.search(r"(?:중단|종료|취소)하지", choice)
 
 
 # 현재 요청과 도구 입력이 연결한 승인 작업의 완료 조건을 검사한다. 일반 질문과 실제 사용자 대기는 허용한다.
 def unfinished_reason(data: dict, message: str, runner: str) -> str | None:
     user, _, entries = turn(read_session(transcript_of(data, runner)))
-    if not WORK_REQUEST.search(plain(body_of(user))) or STOP_REQUEST.search(user) or is_child(data):
+    if not WORK_REQUEST.search(plain(body_of(user))) or STOP_REQUEST.search(user) or not main_session(data):
         return None
     root = project_root(data.get("cwd"))
-    paths = linked_statuses(root, user, entries)
+    paths = linked_statuses(root, user)
     if not paths:
         from sub_task_index import selected_status
         selected = selected_status(root)
         paths = [selected] if selected else []
-    stopped = stopped_statuses(data, runner, entries, paths)
     if REQUEST_LINE.search(body_of(message)):
         return None
     # 권한 거부 결과와 그 영향 및 사용자 조작을 함께 보고한 경우만 실행 차단 대기로 본다.
@@ -77,12 +61,10 @@ def unfinished_reason(data: dict, message: str, runner: str) -> str | None:
             and re.search(r"사용자(?:가|의|\s*(?:조작|작업|승인|설정|입력))", message)):
         return None
     for path in paths:
-        if path in stopped:
-            continue
         state, plan = read(path), read(sibling(path, "input"))
         if not REQUEST_APPROVED(state) or not plan.strip():
             continue
-        # 작업 단계가 구현이 아니면(계획으로 돌아간 작업, 단계 줄 없는 이전 템플릿) 완료 조건을 검사하지 않는다.
+        # 작업 단계가 구현이 아니면 완료 조건을 검사하지 않는다.
         if stage_of(state) != "구현":
             continue
         # 실제 질문 도구가 아직 확정되지 않은 검토 항목을 요청했으면 사용자 답을 기다린다.
@@ -93,8 +75,7 @@ def unfinished_reason(data: dict, message: str, runner: str) -> str | None:
             continue
         try:
             state_doc, plan_doc = Document(state), Document(plan)
-            names = [number_of(name) if numbered(plan_doc) else name.split(". ", 1)[-1]
-                     for name, body in requirements(plan_doc) if not dropped(name, body)]
+            names = [number_of(name) for name, _ in requirements(plan_doc)]
             check_complete(state_doc, plan_doc, names)
         except ValueError as error:
             return REASON_UNFINISHED.format(status=path.relative_to(root).as_posix(),
@@ -104,32 +85,29 @@ def unfinished_reason(data: dict, message: str, runner: str) -> str | None:
 
 # 모든 요구사항 검증이 PASS이고 남은 문제가 없는데 완료 전이 검사가 거부하면 그 사유를 반환한다. 아니면 None이다.
 def complete_refusal(path: Path) -> str | None:
-    # 구현 승인이 있고 아직 완료가 아닌 새 템플릿 명세 문서만 본다.
+    # 구현 문서가 있고 아직 완료가 아닌 작업만 본다.
     text, plan = read(path), read(sibling(path, "input"))
-    if not plan.strip() or not (stage_of(text) or REQUEST_APPROVED(text)) or stage_of(text) == "완료" or (not stage_of(text) and re.search(r"^- 작업 상태: 완료\s*$", text, re.M)):
+    if not plan.strip() or stage_of(text) in (None, "완료"):
         return None
 
     # 요구사항 검증이 모두 PASS이고 남은 문제가 없는지 확인한다.
     try:
         state_doc, plan_doc = Document(text), Document(plan)
-        if not numbered(plan_doc):
-            return None
-        check_complete(state_doc, plan_doc, [number_of(n) for n, b in requirements(plan_doc) if not dropped(n, b)])
+        check_complete(state_doc, plan_doc, [number_of(n) for n, _ in requirements(plan_doc)])
     except ValueError:
         return None
 
     # 그런데도 완료 전이가 거부되면 사유를 반환한다.
-    as_state = lambda state: normalize_stage(text, state) if stage_of(text) else STATE_LINE.sub(f"- 작업 상태: {state}", text, count=1)
-    return transition_reason(path, as_state("완료"), as_state("구현"), plan)
+    return transition_reason(normalize_stage(text, "완료"), normalize_stage(text, "구현"), plan)
 
 
 # 정식 완료 승인 요청과 실제 완료 접두어는 기존 완료 검사에 통과한 문서만 요청할 수 있다.
-def completion_reason(data: dict, runner: str, message: str, user: str, entries: list[dict]) -> str | None:
+def completion_reason(data: dict, message: str, user: str) -> str | None:
     form = form_of(body_of(message))
-    if form == "request-stop" or (form != "approval-complete" and stage_prefix(user) != "완료"):
+    if form == "common-stop" or (form != "implement-complete" and stage_prefix(user) != "완료"):
         return None
     root = project_root(data.get("cwd"))
-    paths = linked_statuses(root, message, entries) or linked_statuses(root, user, entries)
+    paths = linked_statuses(root, message) or linked_statuses(root, user)
     if not paths:
         from sub_task_index import selected_status
         selected = selected_status(root)
@@ -139,8 +117,7 @@ def completion_reason(data: dict, runner: str, message: str, user: str, entries:
     for path in paths:
         try:
             state, plan = Document(read(path)), Document(read(sibling(path, "input")))
-            names = [number_of(name) if numbered(plan) else name.split(". ", 1)[-1]
-                     for name, body in requirements(plan) if not dropped(name, body)]
+            names = [number_of(name) for name, _ in requirements(plan)]
             check_complete(state, plan, names)
         except ValueError as error:
             return REASON_COMPLETION.format(path=path.relative_to(root).as_posix(), reason=error)

@@ -5,9 +5,9 @@
 - hooks/check_tool_use/sub_approval.py(LEAK, session_leak)
 입력: hook 입력 dict, 하위 요청 본문, runner 이름
 반환: 
-- check_input, research_retry_reason, session_leak은 deny 사유 문자열(session_leak은 해당 줄) 또는 통과 시 None
+- check_input, research_retry_reason, send_message_reason, session_leak은 deny 사유 문자열(session_leak은 해당 줄) 또는 통과 시 None
 - format_reason은 배정 형식 위반 사유 문자열 또는 통과 시 None
-- is_format, is_main은 bool
+- is_main은 bool
 """
 from __future__ import annotations
 
@@ -16,8 +16,9 @@ from pathlib import Path
 
 import sub_docs
 from sub_paths import TASK_REL
-from sub_call import AGENT_ROLES, CIPHER, DOCUMENTER, RESEARCHER, REVIEWER, ROLES, STAGE_FILE, STAGE_NAMES, WORKER_REVIEWER, call_info, is_followup
+from sub_call import AGENT_ROLES, CIPHER, REVIEWER, ROLES, STAGE_FILE, STAGE_NAMES, WORKTREE_LINE, WORKTREE_STAGES, call_info, is_followup, is_spawn
 from sub_role import resolve_role
+from sub_session import iter_session
 from sub_write import read
 
 DOC_LINE = re.compile(rf"^input: ({re.escape(TASK_REL)}/[\w.\-]+/(?:status|spec|research|refute)\.md)\s*$", re.M)
@@ -32,14 +33,14 @@ ROLE_STAGES = ({"researcher": ("research",), "reviewer": ("refute", "verify", "r
 
 
 # 호출한 쪽이 메인 세션이면 True이다. Codex는 항상 True, Claude는 agent_id가 없을 때 True이다.
-def is_main(data: dict, target: str, runner: str) -> bool:
+def is_main(data: dict, runner: str) -> bool:
     if runner == "codex":
         return True
     return not data.get("agent_id")
 
 
-# prompt의 `task:`, `input:` 두 줄과 선택 item 줄(재조사 `item: research <번호>`, 구현과 재구현 `item: requirement <번호>`)의 위반 사유를 반환한다.
-# 형식에 맞으면 None이다.
+# prompt의 `task:`, `input:` 두 줄과 선택 줄의 위반 사유를 반환한다. 형식에 맞으면 None이다.
+# 선택 줄은 재조사 `item: research <번호>`, 구현과 재구현 `item: requirement <번호>`, 검증과 재검증 `worktree: <경로>` 한 줄이다.
 def format_reason(prompt: str, target: str = "") -> str | None:
     lines = [ln.strip() for ln in prompt.splitlines() if ln.strip()]
     if len(lines) < 2 or not (m := TASK_KEY.match(lines[0])):
@@ -54,28 +55,27 @@ def format_reason(prompt: str, target: str = "") -> str | None:
     if not doc or doc[1] != STAGE_FILE.get(stage, "spec"):
         return REASON_DOCUMENT.format(task=stage, file=STAGE_FILE.get(stage, "spec"))
     rest = lines[2:]
+    if stage in WORKTREE_STAGES:
+        if len(rest) > 1 or (rest and not WORKTREE_LINE.fullmatch(rest[0])):
+            return REASON_UNSUPPORTED
+        return None
     line = ITEM_LINE if stage == "research" else REQ_LINE if stage in ("implement", "reimplement") else None
     if rest and not (line and all(line.match(ln) for ln in rest)):
         return REASON_UNSUPPORTED
     return None
 
 
-# prompt가 새 배정 형식이면 True이다.
-def is_format(prompt: str, target: str = "") -> bool:
-    return format_reason(prompt, target) is None
-
-
 LEAK = "서브에이전트 입력과 전달되는 문서에서 사건 문서 경로와 세션 기록 정보(경로 및 세션 id)를 제거하십시오. 수정 대상: `{leak}`"
 
-# text와 text가 가리키는 작업 문서(조사 단계 원문 절 제외)에서 기록 정보 형식이나 주어진 세션 id(전체 및 앞 8자)가 든 첫 줄이다.
+# text와 text가 가리키는 작업 문서(조사 결과와 회차 결과 절 제외)에서 기록 정보 형식이나 주어진 세션 id(전체 및 앞 8자)가 든 첫 줄이다.
 def session_leak(text: str, cwd: str | None, *session_ids: str | None) -> str | None:
     # 검사할 세션 id와 본문(요청과 가리킨 문서)을 구한다.
     root = sub_docs.project_root(cwd)
     ids = {i for s in session_ids if s for i in (s, s[:8]) if len(i) >= 8}
 
-    # 가리킨 문서는 조사 단계 원문 절과 반증 회차 기록 절을 빼고, 본문 줄마다 기록 정보와 세션 id를 찾는다.
+    # 가리킨 문서는 조사 결과 절과 회차 결과 절을 빼고, 본문 줄마다 기록 정보와 세션 id를 찾는다.
     docs = [read(root / rel) for rel in DOC_LINE.findall(text)]
-    for body in [text] + [d.replace(sub_docs.section(d, "조사 단계 원문"), "").replace(sub_docs.section(d, "회차 기록"), "")
+    for body in [text] + [d.replace(sub_docs.section(d, "조사 결과"), "").replace(sub_docs.section(d, "회차 결과"), "")
                           for d in docs]:
         leak = sub_docs.record_leak(body)
         if leak:
@@ -89,7 +89,7 @@ def session_leak(text: str, cwd: str | None, *session_ids: str | None) -> str | 
 REASON_RESEARCHER_CALL = "researcher는 다른 에이전트를 호출할 수 없습니다."
 REASON_UNSUPPORTED = ("지원하지 않는 형식입니다. 배정 요청은 소문자 두 줄 `task: <research | refute | implement | verify | reimplement | reverify>`와 "
                       f"`input: {TASK_REL}/<작업-id>/<문서>.md`만 허용합니다. 재조사는 `item: research <번호>`, "
-                      "구현과 재구현은 `item: requirement <번호>[, <번호>]` 줄 하나를 더할 수 있습니다.")
+                      "구현과 재구현은 `item: requirement <번호>[, <번호>]` 줄, 검증과 재검증은 `worktree: <경로>` 줄 하나를 더할 수 있습니다.")
 REASON_UNSUPPORTED_TASK = "지원하지 않는 task 값 `{task}`입니다. research, refute, implement, verify, reimplement, reverify만 허용합니다."
 REASON_STAGE_ROLE = "{role}에는 `task: {task}`를 배정할 수 없습니다."
 REASON_DOCUMENT = f"`task: {{task}}`의 input은 `{TASK_REL}/<작업-id>/{{file}}.md`여야 합니다."
@@ -110,7 +110,7 @@ def research_retry_reason(data: dict, runner: str) -> str | None:
     from sub_session import handback_report, read_session
 
     # 메인 세션의 research 배정만 판정한다.
-    target, prompt = call_info(data)
+    _, prompt = call_info(data)
     lines = [ln.strip() for ln in prompt.splitlines() if ln.strip()]
     doc = DOC_LINE.search(prompt)
     if runner != "claude" or data.get("agent_id") or not lines or lines[0] != "task: research" or not doc:
@@ -166,6 +166,34 @@ def check_input(data: dict, runner: str) -> str | None:
         return REASON_RESEARCHER_CALL
 
     # 메인 세션이 아닌 호출은 reviewer 외에는 검사하지 않고, 나머지는 배정 형식을 확인한다.
-    if target not in REVIEWER and not is_main(data, target, runner):
+    if target not in REVIEWER and not is_main(data, runner):
         return None
     return format_reason(prompt, target)
+
+
+# Claude 서브에이전트 agentId 형식이다.
+AGENT_ID = re.compile(r"^a[0-9a-f]{8,}$")
+# SendMessage 수신자 이름 뒤의 ListAgents 식별 표기(e.g. ` [3fa9c1]`)이다.
+AGENT_REF = re.compile(r"\s*\[[0-9a-f]+\]$")
+
+
+# 세션 기록에서 name을 지정해 생성한 서브에이전트 이름 집합을 반환한다. 기록을 읽을 수 없으면 빈 집합이다.
+def spawned_names(transcript: str | None) -> set[str]:
+    if not transcript:
+        return set()
+    return {str(tin["name"]) for entry in iter_session(transcript) for tool, tin in entry["calls"]
+            if is_spawn(tool) and tin.get("name")}
+
+
+# director가 서브에이전트(agentId 또는 세션이 생성한 이름)에 보내는 SendMessage의 위반 사유를 반환한다.
+# 그 밖의 수신자와 통과는 None이다. 입력은 세션 기록 정보를 제외하고 `task:`, `input:` 배정 형식만 허용한다.
+def send_message_reason(data: dict) -> str | None:
+    tin = data.get("tool_input") or {}
+    to = AGENT_REF.sub("", str(tin.get("to") or "").strip())
+    if not (AGENT_ID.match(to) or to in spawned_names(data.get("transcript_path"))):
+        return None
+    text = "\n".join(v for v in tin.values() if isinstance(v, str))
+    leak = session_leak(text, data.get("cwd"), data.get("session_id"))
+    if leak:
+        return LEAK.format(leak=leak)
+    return format_reason(str(tin.get("message") or ""))

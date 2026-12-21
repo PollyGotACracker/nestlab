@@ -3,10 +3,10 @@
 호출자: hooks/check_tool_use.py
 입력: hook 입력 dict, 사용자 마지막 메시지, 하위 요청 본문
 반환:
-- check_agent_call, check_codex_child, approval_reason은 deny 사유 문자열 또는 통과 시 None
+- check_agent_call, approval_reason은 deny 사유 문자열 또는 통과 시 None
 - approved, executed_approved는 bool
 - user_message는 사용자 마지막 메시지 문자열
-한계: Codex spawn_agent는 PreToolUse가 실행되지 않아 하위 thread의 도구 호출 시점에 승인을 확인한다.
+한계: Codex 하위 thread의 승인은 spawn_agent와 followup_task 호출 시점에만 확인한다.
 """
 from __future__ import annotations
 
@@ -14,9 +14,8 @@ import re
 from pathlib import Path
 
 from sub_call import call_info
-from sub_input import LEAK, session_leak
 from sub_docs import doc, section, task_id, project_root
-from sub_role import codex_rollout, first_line, first_prompt, parent_thread, resolve_role
+from sub_role import codex_rollout, parent_thread, resolve_role
 from sub_session import read_session, session_path, turn, user_messages
 from sub_task_docs import TASK_ID, create
 from sub_write import APPROVAL_RETRY, read
@@ -24,12 +23,10 @@ from sub_write import APPROVAL_RETRY, read
 # 사용자 메시지의 마지막이 승인 키워드로 끝날 때만 승인이다.
 # 승인 키워드 뒤에 오는 문자는 `.`, `!`, `~`만 허용된다.
 # 승인 키워드는 계획 수정을 의도한 프롬프트와 구별되어야 한다.
-APPROVAL = re.compile(r"(?:^|\s)\S*승인\s*[.!~]*\s*\Z")
-APPROVED = re.compile(r"^\s*-\s*(?:사용자 )?승인 상태:\s*승인\s*$")
+APPROVAL = re.compile(r"(?:^|\s)승인\s*[.!~]*\s*\Z")
+APPROVED = re.compile(r"^\s*-\s*사용자 승인 상태:\s*승인\s*$")
 IN_SCOPE = ("task: reimplement", "task: reverify")
 RESTORED_WORK = ("task: implement",)
-# 조사 승인 뒤 조사와 반증은 사용자 대기 없이 이어진다(경과 문서 조사 승인 범위가 승인일 때).
-RESEARCH_SCOPE = ("task: research", "task: refute")
 NEGATION = ("안", "못")
 
 
@@ -56,10 +53,11 @@ def approved(user: str) -> bool:
     lines = [line for line in user.splitlines() if line.strip()]
     if not lines:
         return False
-    words = lines[-1].split()
-    if len(words) >= 2 and words[-2] in NEGATION:
+    match = APPROVAL.search(lines[-1])
+    if not match:
         return False
-    return bool(APPROVAL.search(lines[-1]))
+    prefix = lines[-1][:match.start()].split()
+    return not prefix or prefix[-1] not in NEGATION
 
 
 # 상태 문서의 승인 절(기본은 구현 승인 범위)에 승인 상태가 승인으로 기록돼 있으면 True이다.
@@ -68,15 +66,15 @@ def executed_approved(task: str | None, cwd: str | None = None, title: str = "�
     return any(APPROVED.match(line) for line in body.splitlines())
 
 
-# 머리줄 단계가 경과 문서 단계와 같으면 현재 사용자 메시지의 기록 시각을 해당 단계의 승인 절에 채운다.
-def approval_record_times(data: dict, path, text: str) -> str:
+# 구현 단계 머리줄이면 현재 사용자 메시지의 기록 시각을 구현 승인 범위 절에 채운다.
+def approval_record_times(data: dict, text: str) -> str:
     entries = read_session(data.get("transcript_path") or "")
     messages = [entry for entry in entries if user_messages([entry])]
     if not messages:
         return text
     entry = messages[-1]
     stage = stage_of(text)
-    title = {"계획": "조사 승인 범위", "구현": "구현 승인 범위"}.get(stage) if stage_prefix(entry["text"]) == stage else None
+    title = "구현 승인 범위" if stage == "구현" and stage_prefix(entry["text"]) == stage else None
     if title is None:
         return text
     from check_workflow_response import splice
@@ -85,7 +83,7 @@ def approval_record_times(data: dict, path, text: str) -> str:
                                                   lambda m: m[1] + " " + stamp, body))
 
 
-# 같은 작업의 명세 문서에 실제 대상이 적힌 대기 재구현이 있는지 확인한다.
+# 같은 작업의 구현 문서에 실제 대상이 적힌 대기 재구현이 있는지 확인한다.
 def reimplement_pending(task: str | None, cwd: str | None = None) -> bool:
     from sub_document import filled, values
     body = section(read(doc(task, "input", cwd)), "재구현 요청") if task else ""
@@ -133,12 +131,10 @@ def stage_prefix(message: str) -> str | None:
     return None if task == NEW_TASK else stage
 
 
-# 경과 문서의 `작업 단계` 값이다. 이전 단계 이름은 현재 이름으로 읽고, 줄이 없거나 단계 이름이 아니면 None이다.
+# 경과 문서의 `작업 단계` 값이다. 줄이 없거나 단계 이름이 아니면 None이다.
 def stage_of(text: str) -> str | None:
-    from sub_task_index import LEGACY_STAGES
     m = STAGE_LINE.search(text or "")
     value = m[1].strip() if m else ""
-    value = LEGACY_STAGES.get(value, value)
     return value if value in STAGES else None
 
 
@@ -147,13 +143,7 @@ def normalize_stage(text: str, stage: str | None = None) -> str:
     stage = stage or stage_of(text)
     if stage not in STAGES:
         return text
-    line = f"- 작업 단계: {stage}"
-    if STAGE_LINE.search(text):
-        return STAGE_LINE.sub(line, text, count=1)
-    header = re.search(r"(?m)^- 작업 ID:.*$", text) or re.search(r"(?m)^# .*$", text)
-    if header:
-        return text[:header.end()] + "\n" + line + text[header.end():]
-    return line + "\n" + text
+    return STAGE_LINE.sub(f"- 작업 단계: {stage}", text, count=1)
 
 
 # 완료 요청의 선행 검사 실패 사유를 반환한다. 통과하면 None이다.
@@ -161,7 +151,16 @@ def stage_completion_reason(status: Path, text: str | None = None) -> str | None
     from sub_docs import sibling
     from sub_gate import transition_reason
     text = read(status) if text is None else text
-    return transition_reason(status, normalize_stage(text, "완료"), normalize_stage(text, "구현"), read(sibling(status, "input")))
+    return transition_reason(normalize_stage(text, "완료"), normalize_stage(text, "구현"), read(sibling(status, "input")))
+
+
+# 경과 문서 구현 승인 범위가 승인이고 연결 대상이 구현 문서의 폐기되지 않은 구현안을 모두 포함하면 True이다.
+def implement_approved(status: Path, text: str) -> bool:
+    from sub_docs import approval_targets, sibling
+    from sub_gate import live_numbers
+    if not any(APPROVED.match(line) for line in section(text, "구현 승인 범위").splitlines()):
+        return False
+    return set(live_numbers(read(sibling(status, "input")))) <= (approval_targets(text) or set())
 
 
 # status 경과 문서에 단계 접두어(prefix)를 기록하고 현재 단계를 반환한다. 접두어가 없거나 잘못되면 기록된 단계를 유지한다.
@@ -176,10 +175,10 @@ def apply_stage(status: Path, prefix: str | None) -> str | None:
             check_causes(Document(text))
         except ValueError:
             return stage_of(text)
-        if structure_reason(text, "state") or constraint_reason(text, "state"):
+        if structure_reason(text, "state") or constraint_reason(text, "state") or not implement_approved(status, text):
             return stage_of(text)
     if prefix == "완료" and stage_completion_reason(status, text):
-        current = stage_of(normalize_stage(text))
+        current = stage_of(text)
         prefix = current if current and current != "완료" else "구현"
     updated = normalize_stage(text, prefix if prefix in STAGES else None)
     from sub_task_index import stamp_status, refresh_index
@@ -225,14 +224,12 @@ def approval_reason(user: str, prompt: str, cwd: str | None = None) -> str | Non
     if approved(user):
         return None
 
-    # 재구현과 재검증은 구현 승인, 조사와 반증은 조사 승인이 기록돼 있으면 허용한다.
+    # 재구현과 재검증은 구현 승인이 기록돼 있으면 허용한다.
     first = next((line.strip() for line in prompt.splitlines() if line.strip()), "")
     if first in IN_SCOPE and executed_approved(task_id(prompt), cwd):
         return None
     if (first in RESTORED_WORK and executed_approved(task_id(prompt), cwd)
             and reimplement_pending(task_id(prompt), cwd)):
-        return None
-    if first in RESEARCH_SCOPE and executed_approved(task_id(prompt), cwd, "조사 승인 범위"):
         return None
     return REASON_APPROVAL
 
@@ -249,28 +246,6 @@ def check_agent_call(data: dict) -> str | None:
 
     # 경과 문서에 작업 단계가 있으면 단계별 task 값만 배정한다.
     stage = sync_stage(data, "claude", user)
-    if stage:
-        return stage_call_reason(stage, prompt)
-    return approval_reason(user, prompt, data.get("cwd"))
-
-
-# Codex 하위 thread의 도구 호출에서 부모 director의 승인을 검사한다.
-def check_codex_child(data: dict) -> str | None:
-    # 하위 thread 요청에 세션 기록 정보가 섞였는지 확인한다.
-    path = data.get("transcript_path")
-    leak = session_leak(first_prompt(path), data.get("cwd"), parent_thread(path), data.get("session_id"))
-    if leak:
-        return LEAK.format(leak=leak)
-
-    # 부모 thread의 사용자 마지막 메시지로 승인을 판정한다.
-    parent = codex_rollout(parent_thread(path))
-    if not parent or first_line(parent).get("agent_role"):
-        return None  # 부모가 메인 thread가 아님
-    user, _ = last_user(parent)
-
-    # 부모 세션의 경과 문서에 작업 단계가 있으면 단계별 task 값만 허용한다.
-    prompt = first_prompt(path)
-    stage = sync_stage({"transcript_path": parent, "cwd": data.get("cwd")}, "codex", user)
     if stage:
         return stage_call_reason(stage, prompt)
     return approval_reason(user, prompt, data.get("cwd"))

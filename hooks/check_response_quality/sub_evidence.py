@@ -1,0 +1,55 @@
+"""현재 턴의 도구 호출과 결과를 대조해 파일 변경 및 테스트 성공 보고를 검사한다."""
+import re
+
+from sub_write import SHELLS, is_write_bash
+
+# 완료 보고와 실행 요청
+EDIT = re.compile(r"(?:파일|코드|스크립트|문서|설정|구현부)(?:을|를|도|은|는)?\s*(?:수정|변경|생성|저장|삭제)(?:했|하였| 완료)")
+PASS = re.compile(r"(?:테스트|검증|pytest|unittest)[^.!?\n|]{0,32}(?:통과했|통과하였|통과$|성공했|성공$|PASS\b)", re.I)
+REQUEST = re.compile(r"수정|변경|구현|고쳐|삭제|실행|테스트|검증")
+PLAN = re.compile(r"(?:수정|변경|구현|삭제|실행|테스트|검증|확인)(?:하겠습니다|할게요|해 보겠습니다)[.!~]*$")
+# 테스트 실행 커맨드와 결과
+TEST = re.compile(r"(?:^|[;&|\n]\s*)(?:python[\d.]*\s+(?:-\S+\s+)*-m\s+)?(?:pytest|unittest|npm (?:run )?test|cargo test|go test|dotnet test|jest|vitest)\b", re.I)
+EXIT = re.compile(r'(?:Exit code:?\s*|Process exited with code |"exit_code"\s*:\s*)(-?\d+)', re.I)
+FAILED = re.compile(r"^FAILED\b|\b[1-9]\d* (?:failed|errors?)\b|FAILED \((?:failures|errors)=|Script (?:error|failed)|Failed to apply patch", re.I | re.M)
+PENDING = re.compile(r"running with (?:session|cell) ID|\"session_id\"\s*:\s*\d+", re.I)
+PASSED = re.compile(r"^OK(?:\s+\(.*\))?$|\b[1-9]\d* passed\b|^PASS\b", re.I | re.M)
+NO_EDIT = "이번 턴에 성공한 파일 변경 기록이 없습니다. 변경 결과를 확인하고 실제 처리 내용을 보고하십시오."
+NO_TEST = "이번 턴에 테스트 성공을 뒷받침하는 실행 결과가 없습니다. 테스트를 실행하거나 실제 검증 상태를 보고하십시오."
+FAILED_TEST = "테스트 실패 기록과 통과 보고가 일치하지 않습니다. 실패 원인을 수정하고 재검증하거나 실패 범위를 보고하십시오."
+
+
+# 호출 ID로 결과를 대조하고 같은 커맨드의 재실행은 마지막 결과를 사용한다.
+def evidence(current: list[dict]) -> tuple[bool, dict[tuple, bool | None]]:
+    calls, tests = {}, {}
+    edited = False
+    for entry in current:
+        for key, call in zip(entry.get("ids", []), entry["calls"]):
+            if key:
+                calls[key] = call
+        outcomes = entry.get("outcomes", {})
+        for key, ok in outcomes.items():
+            if key not in calls:
+                continue
+            name, args = calls[key]
+            output = "\n".join(entry["results"]) if len(outcomes) == 1 else ""
+            codes = EXIT.findall(output)
+            pending = bool(PENDING.search(output)) and not codes
+            success = ok and not pending and not FAILED.search(output) and all(code == "0" for code in codes)
+            source = str(args.get("input", "")) if name == "exec" else ""
+            if name in ("Edit", "Write", "NotebookEdit", "apply_patch") or "tools.apply_patch(" in source:
+                edited |= success
+            if name in (*SHELLS, "exec_command"):
+                cmd = args.get("cmd") or args.get("command") or ""
+                cmd = " ".join(cmd) if isinstance(cmd, list) else cmd
+            elif "tools.exec_command(" in source:
+                field = re.search(r"""["']?cmd["']?\s*:\s*(["'\x60])(.*?)\1""", source, re.S)
+                cmd = field[2] if field else ""
+            else:
+                continue
+            edited |= success and is_write_bash(cmd)
+            if TEST.search(cmd.strip()):
+                # 셸을 실행한 도구의 성공과 테스트 프로세스의 종료를 구분한다.
+                finished = PASSED.search(output) or (codes or name in SHELLS) and not re.search(r"[;|&]", cmd)
+                tests[(args.get("workdir"), cmd.strip())] = None if pending or (success and not finished) else success
+    return edited, tests

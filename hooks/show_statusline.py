@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""에이전트 이름을 표시하고 Orca의 상태 정보 전송을 유지한다."""
+"""statusLine: 에이전트 이름을 표시하고 Orca에 상태 정보를 전달한다."""
 from __future__ import annotations
 
 import json

@@ -2,17 +2,17 @@
 
 호출자: 
 - hooks/check_tool_use.py
-- hooks/check_invalid_response.py
+- hooks/check_response_quality.py
 - hooks/save_subagent_report.py
 - hooks/check_tool_use/ 모듈
 입력: hook 입력 dict, 대화 기록 경로
 반환:
 - read_session은 항목 dict 목록, 
 - session_path와 agent_transcript는 경로 문자열
-- answered_questions는 (질문 문장, 답 문자열) 목록, question_answers는 (질문 dict, 답 문자열) 목록
+- question_answers는 (질문 dict, 답 문자열) 목록, reply_pairs는 (직전 에이전트 응답, 사용자 메시지) 목록
+- stop_pick은 중단 판정 요청 답장으로 고른 후속 작업 문장 또는 None
 - turn은 (마지막 사용자 메시지, 직전 에이전트 텍스트, 현재 턴 항목) 튜플
 - user_messages는 세션 전체 사용자 메시지 문자열 목록
-- denied_calls는 현재 턴에서 hook이 거부한 (도구 이름, 입력) 목록
 - 차단 사유 문자열은 없음
 한계: 읽을 수 없는 기록 줄은 건너뛰고 빈 목록을 반환할 수 있다. Codex 질문 답은 출력 JSON의 answers를 질문 id로 나누고, JSON이 아니면 출력 문자열 전체이다.
 """
@@ -28,7 +28,6 @@ CODEX_SESSIONS = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex") / 
 INJECTED = ("# AGENTS.md instructions", "<environment_context", "<user_instructions")
 QUESTION_TOOLS = ("AskUserQuestion", "request_user_input")
 # hook이 거부한 도구 호출의 오류 결과 문구이다.
-HOOK_DENIED = re.compile(r"PreToolUse:[\w.\-]+ hook (?:blocking )?error")
 HOOK_PROMPT = re.compile(r"<hook_prompt\b(?=[^>]*\bhook_run_id\s*=)[^>]*>.*?</hook_prompt\s*>", re.S)
 # Claude Code가 사용자 메시지 자리에 넣는 하네스 알림이다. 사용자 발화로 보지 않는다.
 HARNESS = ("<task-notification>", "<agent-message","<local-command-", "<command-name>", "<command-message>",
@@ -102,15 +101,9 @@ def _claude_entry(d: dict) -> dict | None:
     results = []
     replies = {}
     outcomes = {}
-    denied = set()
     for b in blocks:
         if b.get("type") == "tool_result":
             outcomes[b.get("tool_use_id")] = not b.get("is_error", False)
-            # hook이 거부한 호출의 오류 결과는 호출 id를 기록한다.
-            shown = b.get("content")
-            shown = shown if isinstance(shown, str) else "\n".join(x.get("text", "") for x in shown or [] if isinstance(x, dict))
-            if b.get("is_error") and HOOK_DENIED.search(shown):
-                denied.add(b.get("tool_use_id"))
             # 질문 도구 결과의 answers 값을 호출 id로 보관한다.
             meta = d.get("toolUseResult")
             answers = meta.get("answers") if isinstance(meta, dict) else None
@@ -124,7 +117,7 @@ def _claude_entry(d: dict) -> dict | None:
             "calls": [(b.get("name"), b.get("input") or {}) for b in blocks if b.get("type") == "tool_use"],
             "results": [r for r in results if r.strip()],
             "ids": [b.get("id") for b in blocks if b.get("type") == "tool_use"], "replies": replies, "outcomes": outcomes,
-            "denied": denied, "phase": {"tool_use": "commentary", "end_turn": "final_answer"}.get(msg.get("stop_reason"))}
+            "phase": {"tool_use": "commentary", "end_turn": "final_answer"}.get(msg.get("stop_reason"))}
 
 
 # Codex rollout 한 줄을 {role, text, calls, results, ids, replies} 항목으로 바꾼다. 대화와 관계없는 줄은 None이다.
@@ -331,9 +324,35 @@ def response_answers(questions, response) -> list[tuple[dict, str]]:
     return out
 
 
-# 질문 도구 호출과 같은 id의 결과에 답이 있는 (header와 질문 문장, 답 문자열) 목록이다.
-def answered_questions(path: str) -> list[tuple[str, str]]:
-    return [(f"{q.get('header') or ''}\n{q.get('question') or ''}", a) for q, a in question_answers(read_session(path))]
+# 중단 판정 요청 응답의 머리줄, 후속 작업 선택 절 제목과 선택 항목 줄
+STOP_HEAD = "[common: stop]"
+STOP_OPTIONS = "### 후속 작업 선택"
+STOP_OPTION = re.compile(r"(?m)^(\d+)\. (.+)$")
+# 중단 판정 요청에 대한 사용자 답장. 후속 작업 번호만 쓰거나 `0. <사용자정의 계획>`을 쓴다.
+STOP_PICK = re.compile(r"^\s*(?:(\d+)|0\.\s+(\S[\s\S]*?))\s*$")
+
+
+# 사용자 메시지마다 (직전 에이전트 응답, 사용자 메시지) 목록이다. 하네스 알림은 사용자 메시지로 보지 않는다.
+def reply_pairs(entries: list[dict]) -> list[tuple[str, str]]:
+    pairs, response = [], ""
+    for e in entries:
+        if e["role"] == "assistant" and e["text"].strip():
+            response = e["text"].strip()
+        elif e["role"] == "user" and e["text"].strip() and not e["text"].lstrip().startswith(HARNESS):
+            pairs.append((response, e["text"].strip()))
+            response = ""
+    return pairs
+
+
+# 직전 응답이 중단 판정 요청이고 사용자 답장이 후속 작업 번호나 사용자정의 계획이면 고른 후속 작업 문장을 반환한다.
+# 그 밖의 답장과 응답에 없는 번호는 None이다.
+def stop_pick(response: str, message: str) -> str | None:
+    pick = STOP_PICK.match(message)
+    if not response.lstrip().startswith(STOP_HEAD) or not pick:
+        return None
+    if pick[2]:
+        return pick[2]
+    return dict(STOP_OPTION.findall(response.partition(STOP_OPTIONS)[2])).get(pick[1])
 
 
 # 서브에이전트가 마지막으로 SubagentHandback에 넘긴 보고이다.
@@ -361,13 +380,29 @@ def turn(entries: list[dict]) -> tuple[str, str, list[dict]]:
     return (entries[last]["text"] if last >= 0 else ""), previous, entries[last + 1:]
 
 
-# 현재 턴(마지막 사용자 메시지 뒤)에서 hook이 거부한 (도구 이름, 입력) 목록이다. 일반 도구 오류는 포함하지 않는다.
-def denied_calls(entries: list[dict]) -> list[tuple[str, dict]]:
-    current = turn(entries)[2]
-    ids = {i for e in current for i in e.get("denied") or ()}
-    return [call for e in current for call, i in zip(e["calls"], e.get("ids") or []) if i in ids]
-
 
 # 세션 기록 전체의 사용자 메시지 목록이다. 하네스 알림과 주입된 지침은 뺀다.
 def user_messages(entries: list[dict]) -> list[str]:
     return [e["text"] for e in entries if e["role"] == "user" and e["text"].strip() and not e["text"].lstrip().startswith(HARNESS)]
+
+
+# 대화 기록 경로를 반환한다. 입력에 없으면 session_id로 찾는다.
+def transcript_of(data: dict, runner: str) -> str:
+    return data.get("transcript_path") or (session_path(data, runner) if data.get("session_id") else "")
+
+
+INLINE_CODE = re.compile(r"`+[^`\n]*`+|\"[^\"\n]*\"|“[^”\n]*”|'[^'\n]*'|‘[^’\n]*’")
+FENCE = re.compile(r"^\s*(```|~~~)")
+# hook 메시지에 표시하는 문구에서 지운 인용 자리의 표시
+QUOTE_MASK = "..."
+
+
+# 코드 블록을 빼고 인라인 코드와 따옴표 인용을 mask로 바꾼 본문을 반환한다. mask를 주지 않으면 인용을 지운다.
+def plain(text: str, mask: str = "") -> str:
+    out, fence = [], False
+    for line in text.splitlines():
+        if FENCE.match(line):
+            fence = not fence
+        elif not fence:
+            out.append(INLINE_CODE.sub(mask, line))
+    return "\n".join(out)

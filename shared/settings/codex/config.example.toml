@@ -32,7 +32,7 @@ writable_roots = ["<TEMP>"]
 
 # hook 구성: 에이전트 지침 주입(SessionStart 및 SubagentStart), 승인, 입력, 쓰기 범위, 경로 검사(PreToolUse),
 # 승인 창 자동 허용(PermissionRequest), 반증 판정 검사 및 결과 저장(SubagentStop),
-# 사건 감지, 응답 검사, 컨텍스트 기록 안내(Stop)
+# 응답 검사, 컨텍스트 기록 안내(Stop)
 
 [[hooks.SessionStart]]
 
@@ -50,12 +50,6 @@ type = "command"
 command = '"<PYTHON>" "<NESTLAB>/hooks/record_workflow_stage.py"'
 commandWindows = '& "<PYTHON>" "<NESTLAB>/hooks/record_workflow_stage.py"'
 statusMessage = "Nestlab 작업 단계 기록"
-
-[[hooks.UserPromptSubmit.hooks]]
-type = "command"
-command = '"<PYTHON>" "<NESTLAB>/hooks/load_incident_link.py"'
-commandWindows = '& "<PYTHON>" "<NESTLAB>/hooks/load_incident_link.py"'
-statusMessage = "Nestlab 사건 문서 링크 주입"
 
 [[hooks.SubagentStart]]
 
@@ -138,13 +132,6 @@ statusMessage = "Nestlab 조사 문서 경로 반환"
 
 [[hooks.Stop.hooks]]
 type = "command"
-command = '"<PYTHON>" "<NESTLAB>/hooks/check_invalid_response.py" --runner codex'
-commandWindows = '& "<PYTHON>" "<NESTLAB>/hooks/check_invalid_response.py" --runner codex'
-timeout = 10
-statusMessage = "Nestlab 사건 감지"
-
-[[hooks.Stop.hooks]]
-type = "command"
 command = '"<PYTHON>" "<NESTLAB>/hooks/check_workflow_response.py" --runner codex'
 commandWindows = '& "<PYTHON>" "<NESTLAB>/hooks/check_workflow_response.py" --runner codex'
 timeout = 10
@@ -156,6 +143,13 @@ command = '"<PYTHON>" "<NESTLAB>/hooks/check_response_quality.py" --runner codex
 commandWindows = '& "<PYTHON>" "<NESTLAB>/hooks/check_response_quality.py" --runner codex'
 timeout = 10
 statusMessage = "Nestlab 응답 품질 검사"
+
+[[hooks.Stop.hooks]]
+type = "command"
+command = '"<PYTHON>" "<NESTLAB>/hooks/check_doc_read.py" --runner codex'
+commandWindows = '& "<PYTHON>" "<NESTLAB>/hooks/check_doc_read.py" --runner codex'
+timeout = 10
+statusMessage = "Nestlab 수정 문서 읽기 검사"
 
 [[hooks.Stop.hooks]]
 type = "command"

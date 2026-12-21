@@ -41,7 +41,7 @@ source ~/.bashrc
 | `~/.claude/settings.json`      | 기본 에이전트, 권한, hook, 상태줄                                                        |
 | `~/.codex/config.toml`         | 샌드박스와 승인 정책, hook, hooks 기능 활성화, Windows 샌드박스(MXC 우선, elevated 대체) |
 | `~/.codex/rules/default.rules` | 커맨드 허용 규칙(읽기 커맨드 포함)                                                       |
-| `~/.local/bin/`                | 작업 문서 생성 커맨드 `nestlab-task-docs`와 Windows용 `.cmd` 파일                        |
+| `~/.local/bin/`                | 작업 문서 생성 `nestlab-task-docs`, 응답 생성 `nestlab-task-responses`, 현재 작업 지정 `nestlab-task-select` 커맨드와 Windows용 `.cmd` 파일 |
 
 - `~/.local/bin/`을 PATH에 포함하고 설치 출력의 커맨드 해석 결과를 확인한다.
 - 같은 저장소 폴더에서 다시 실행하면 결과가 같다.

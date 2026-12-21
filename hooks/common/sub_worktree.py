@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import base64
 import hashlib
-import os
 from pathlib import Path
 import shlex
 import subprocess
@@ -57,7 +56,7 @@ def origin(worktree: Path) -> Path:
     return (worktree / git(worktree, "rev-parse", "--git-common-dir")).resolve().parent
 
 
-# Git 조회 명령의 결과를 반환하고 실패하면 원문 오류를 포함해 중단한다.
+# Git 조회 커맨드의 결과를 반환하고 실패하면 원문 오류를 포함해 중단한다.
 def git(root: Path, *args: str) -> str:
     result = subprocess.run(["git", "-C", str(root), *args], capture_output=True,
                             text=True, encoding="utf-8", timeout=15)
@@ -78,14 +77,16 @@ def metadata(source: Path, worktree: Path) -> None:
 
 # checkout 안의 일반 파일 경로를 반환하며 보안 파일과 Git 메타데이터 및 링크 탈출을 거부한다.
 def file_path(root: Path, name: str) -> Path:
-    from sub_path import is_secret, norm, secret_patterns
+    from sub_path import REASON_POLICY, is_secret, norm, secret_patterns
     path = Path(name)
     if path.is_absolute() or not path.parts or any(part in ("..", ".git") for part in path.parts):
         raise ValueError(f"상대 파일 경로가 필요합니다: {name}")
-    if any(part.lower().startswith(".env") or part.lower() in ("credentials", "id_rsa", "id_ed25519") for part in path.parts):
+    if any(part.lower() in ("credentials", "id_rsa", "id_ed25519") for part in path.parts):
         raise ValueError(f"보안 파일은 전달할 수 없습니다: {name}")
     target = root / path
     patterns = secret_patterns()
+    if patterns is None:
+        raise ValueError(REASON_POLICY)
     if is_secret(norm(str(target), root), patterns) or is_secret(norm(str(target.resolve()), root), patterns):
         raise ValueError(f"보안 파일은 전달할 수 없습니다: {name}")
     if not target.resolve().is_relative_to(root) or any(p.is_symlink() for p in [target, *target.parents] if p != root and p.is_relative_to(root)):
@@ -143,12 +144,20 @@ def same_as_base(root: Path, base: str, name: str) -> bool:
     return not file_path(root, name).exists()
 
 
-# worktree의 기준 커밋(원본 HEAD와의 merge-base) 이후 바뀐 파일 중 원본 내용이 기준 커밋과 같은 파일만 원본에 쓴다.
+# 준비 커밋 또는 일반 worktree의 공통 조상 이후 바뀐 파일 중 원본이 기준과 같은 파일만 반영한다.
 # 반환은 (반영한 파일, 보류한 파일)이며 보류는 원본이 기준과 다르거나 전달할 수 없는 경로이다.
 def apply(source: Path, worktree: Path) -> tuple[list[str], list[str]]:
     source, worktree = source.resolve(), worktree.resolve()
     metadata(source, worktree)
-    base = git(worktree, "merge-base", "HEAD", git(source, "rev-parse", "HEAD"))
+    from sub_prepare import snapshot_id
+    key = snapshot_id(worktree)
+    head = git(source, "rev-parse", "HEAD")
+    base = git(worktree, "log", "-1", "--first-parent", "--format=%H",
+               "--grep=^worktree snapshot " + key + "$", head + "..HEAD")
+    if not base:
+        # 이전 버전에서 생성한 worktree는 기존 참조를 사용한다.
+        old = git(worktree, "for-each-ref", "--format=%(objectname)", "refs/nestlab/worktrees/" + key)
+        base = old if old and git(worktree, "merge-base", "HEAD", old) == old else git(worktree, "merge-base", "HEAD", head)
     changed = git(worktree, "diff", "--name-only", "-z", base).split("\0")
     changed += git(worktree, "ls-files", "--others", "--exclude-standard", "-z").split("\0")
     states, held = {}, []

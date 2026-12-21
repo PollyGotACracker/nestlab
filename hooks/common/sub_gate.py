@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""작업 문서(경과, 명세, 조사, 반증 문서)의 단계 선행 조건을 판정하는 공용 모듈이다.
+"""작업 문서(경과, 구현, 조사, 반증 문서)의 단계 선행 조건을 판정하는 공용 모듈이다.
 
 호출자:
 - hooks/check_tool_use.py
@@ -18,73 +18,40 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from sub_docs import FENCE_LINE, approval_targets, legacy, measure_pending, review_pending, section, sibling, task_doc, titles
-from sub_document import Document, R_REQ_REF, approval, bare, check_numbers, check_refs, dropped, field, filled, has_ref, integrated, number_of, numbered, require, requirements, timestamp, values
+from sub_docs import approval_targets, measure_pending, review_pending, section, sibling, task_doc
+from sub_document import Document, R_REQ_REF, approval_scope, bare, check_numbers, check_refs, field, filled, has_ref, number_of, require, requirements, timestamp, values
 
 
-# 명세 문서가 구현 승인 전 필수 칸을 갖췄는지 확인하고 요구사항 이름 목록을 반환한다.
-# state와 every는 기존 호출 호환용이며 판정에 사용하지 않는다.
-def check_plan(plan: Document, state: Document | None = None, every: bool = True) -> list[str]:
+# 구현 문서가 구현 승인 전 필수 칸을 갖췄는지 확인하고 구현안 번호 목록을 반환한다.
+def check_plan(plan: Document) -> list[str]:
     from sub_docs import constraint_reason
     reason = constraint_reason("\n".join(plan.raw), "input")
     require(reason is None, reason or "")
-    # 요구사항마다 필수 칸, 검증 유형, 한계와 Test Case 표를 확인한다.
+    # 구현안마다 hook이 기록한 사용자 확인 시각과 구현안 칸, director가 쓴 검증 칸과 Test Case 표를 확인한다.
     items = requirements(plan)
-    unified = integrated("\n".join(plan.raw))
     for name, body in items:
-        # 폐기한 요구사항 절은 필수 칸을 검사하지 않는다.
-        if dropped(name, body):
-            continue
-        # 통합 구조 항목은 hook이 기록한 사용자 확인 시각, 문제와 기대 결과 칸, director가 쓴 잠재 위험 칸을 함께 요구한다.
-        if unified:
-            for key in ("사용자 확인 시각", "문제", "목표", "기대 결과", "잠재 위험", "검증"):
-                entries = values(body, key)
-                require(len(entries) == 1 and filled(entries[0]), R_ITEM_FIELD.format(name=bare(name), key=key))
-            timestamp("사용자 확인 시각", values(body, "사용자 확인 시각")[0])
-            require(bool(re.search(r"\((?:정적|실제 동작)\)", values(body, "검증")[0])), R_REVIEW_TYPE.format(name=bare(name)))
-            require(not case_gaps(name, body), "; ".join(case_gaps(name, body)))
-            continue
-        for key in ("목표", "결과", "검증", "기대 결과"):
+        for key in ("사용자 확인 시각", "요구사항", "구현 내용", "문제", "목표", "기대 결과", "잠재 위험", "검증"):
             entries = values(body, key)
-            require(bool(entries) and all(filled(v) for v in entries), R_ITEM_FIELD.format(name=bare(name), key=key))
-        require(all(re.search(r"\((?:정적|실제 동작)\)", v) for v in values(body, "검증")), R_REVIEW_TYPE.format(name=bare(name)))
+            require(len(entries) == 1 and filled(entries[0]), R_ITEM_FIELD.format(name=bare(name), key=key))
+        timestamp("사용자 확인 시각", values(body, "사용자 확인 시각")[0])
+        require(bool(re.search(r"\((?:정적|실제 동작)\)", values(body, "검증")[0])), R_REVIEW_TYPE.format(name=bare(name)))
         require(not case_gaps(name, body), "; ".join(case_gaps(name, body)))
 
     # 필수 절에 자리표시자나 빈 내용이 없는지 확인한다.
-    for title in ("요구사항 목록", "작업 계획"):
+    for title in ("구현안 목록", "작업 계획"):
         require(filled(plan.section(title)), R_PLACEHOLDER.format(title=title))
-    for title in ("검증 계획", "잠재적 위험", "진행 순서", "작업 기준 자료"):
+    for title in ("검증 계획", "잠재적 위험", "진행 순서", "작업 기준 자료", "배정 범위", "조회 대상", "변경 대상", "생성 대상"):
         require(bool(plan.section(title).strip()), R_SECTION_EMPTY.format(title=title))
 
-    # 변경 범위 템플릿이면 범위 항목을, 아니면 대상별 절을 확인하고 문서 갱신 대상을 구한다.
-    names = titles("\n".join(plan.raw))
-    if "변경 범위" in names:
-        require(bool(plan.section("작업 금지 목록").strip()), R_SECTION_EMPTY.format(title="작업 금지 목록"))
-        scope = plan.section("변경 범위")
-        for key in ("읽기 범위", "변경 대상", "유지 대상", "배정 범위"):
-            require(bool(re.search(r"^- " + key + r"\s*\n  - \S", scope, re.M)), R_SCOPE_KEY.format(key=key))
-        for key in ("문구 diff", "변경 전 원본", "문서 갱신 대상"):
-            field(scope, key)
-        target = field(scope, "문서 갱신 대상")
-    else:
-        for key in ("배정 범위", "조회 대상", "변경 대상", "생성 대상"):
-            require(bool(plan.section(key).strip()), R_SECTION_EMPTY.format(title=key))
-        target = plan.section("문서 갱신 대상")
+    # 항목마다 구현안 목록에 있는 `(구현안 <번호>)` 표기가 있는지 확인한다.
+    numbers = [number_of(name) for name, _ in items]
+    for key in ("배정 범위", "변경 대상", "생성 대상", "문서 갱신 대상", "재구현 요청", "재검증 요청"):
+        check_refs(plan.section(key), set(numbers), key)
 
-        # 항목마다 요구사항 목록에 있는 `(요구사항 <번호>)` 표기가 있는지 확인한다.
-        numbers = {number_of(name) for name, _ in items}
-        for key in ("배정 범위", "변경 대상", "생성 대상", "문서 갱신 대상", "삭제 목록", "통합 목록", "재구현 요청", "재검증 요청"):
-            if key in names:
-                check_refs(plan.section(key), numbers, key)
-
-        # 배정 범위는 담당 역할로 시작하고, 삭제와 통합 항목은 근거(`파일:행`)를 가진다.
-        roles = [m[1] for m in re.finditer(r"(?m)^- ([^:\n]+):", plan.section("배정 범위"))]
-        require(bool(roles) and all(r in ASSIGN_ROLES for r in roles), R_ASSIGN_ROLE.format(roles=", ".join(roles) or "없음"))
-        for key in ("삭제 목록", "통합 목록"):
-            for line in plan.section(key).splitlines() if key in names else []:
-                item = line[2:].strip() if line.startswith("- ") else ""
-                require(not item or item.rstrip(".") in ("없음", "기록 없음") or bool(re.search(r"\S:\d+", item)),
-                        R_LIST_SOURCE.format(title=key, item=bare(item[:40])))
+    # 배정 범위는 담당 역할로 시작하고, 문서 갱신 대상은 `파일:행` 또는 검색어와 일치 없음 기록을 가진다.
+    roles = [m[1] for m in re.finditer(r"(?m)^- ([^:\n]+):", plan.section("배정 범위"))]
+    require(bool(roles) and all(r in ASSIGN_ROLES for r in roles), R_ASSIGN_ROLE.format(roles=", ".join(roles) or "없음"))
+    target = plan.section("문서 갱신 대상")
     require(bool(re.search(r"\S:\d+", target)) or ("검색어와 일치 없음" in target and "검색어:" in target),
             R_DOC_TARGET)
 
@@ -95,8 +62,7 @@ def check_plan(plan: Document, state: Document | None = None, every: bool = True
     require(filled(actual) and "출처:" in actual, R_CHECK_ACTUAL)
     require(bool(re.search(r"^- 검증 커맨드\s*\n(?:  - `[^`<>\n]+`[^\n]*\n?)+", checks, re.M)),
             R_CHECK_CMDS)
-    return [number_of(name) if "변경 범위" not in names else name.split(". ", 1)[1] for name, body in items
-            if not dropped(name, body)]
+    return numbers
 
 # 요구사항 하나의 한계 칸과 Test Case 표 누락 사유 목록을 반환한다.
 def case_gaps(name: str, body: str) -> list[str]:
@@ -133,14 +99,8 @@ def research_items(research: Document) -> list[str]:
     # 조사 항목 제목의 형식을 확인한다.
     body = research.section("조사 계획")
     start, end = research.bounds("조사 계획")
-    items = [name for i, level, name in research.headings if start <= i < end and name.startswith("조사 ")]
+    items = [name for i, _, name in research.headings if start <= i < end and name.startswith("조사 ")]
     require(all(re.fullmatch(r"조사 \d+\. .+", name) for name in items), R_ITEM_FORMAT)
-
-    # 항목마다 `(문제 <번호>)` 표기를 요구한다. 조사 문서에 `문제 <번호> 조사 필요 판정` 제목이 있으면 그 번호여야 한다.
-    judged = {m[1] for _, _, t in research.headings if (m := re.fullmatch(r"문제 (\d+) 조사 필요 판정", t))}
-    for name in items:
-        refs = [n for group in PROBLEM_REF.findall(name) for n in re.split(r", ?", group)]
-        require(bool(refs) and all(n in judged for n in refs if judged), R_PROBLEM_REF.format(item=bare(name[:40])))
 
     # 제외 범위마다 출처가 있는지 확인한다.
     excluded = values(body, "제외 범위")
@@ -150,56 +110,12 @@ def research_items(research: Document) -> list[str]:
                                                     and bad_source(exclusion) is None), R_EXCLUDE_SOURCE)
     return items
 
-# 조사 원문이 조사 항목마다 제안, 후보, 출처, 충족 여부를 담았는지 확인한다.
-def check_research_result(message: str, items: list[str]) -> None:
-    # 결과가 비었는지 확인하고 확인할 항목이 없으면 끝낸다.
-    require(filled(message), R_RESULT_EMPTY)
-    if not items:
-        return
-
-    # 실제 제목으로 구간을 나누며 코드·인용·주장 안의 조사 번호는 항목 경계로 쓰지 않는다.
-    rounds = []
-    for segment in message.split("\n\n---\n\n"):
-        blocks, number, lines, fence = {}, None, [], ""
-        for line in segment.splitlines():
-            marker = FENCE_LINE.match(line)
-            if marker and not fence:
-                fence = marker[1]
-            elif marker and marker[1][0] == fence[0] and len(marker[1]) >= len(fence):
-                fence = ""
-            heading = re.fullmatch(r"(?:#{1,6} )?조사\s*(\d+)\. .+", line) if not fence and not marker else None
-            if heading:
-                if number is not None:
-                    blocks.setdefault(number, []).append("\n".join(lines))
-                number, lines = heading[1], []
-            # 예시 안의 후보·출처도 실제 조사 근거로 대신할 수 없다.
-            elif number is not None and not fence and not marker and not line.lstrip().startswith(">"):
-                lines.append(line)
-        if number is not None:
-            blocks.setdefault(number, []).append("\n".join(lines))
-        rounds.append(blocks)
-
-    # 같은 회차 보완은 결합하고 새 회차가 있으면 그 항목의 마지막 회차만 검사한다.
-    for item in items:
-        number = re.match(r"조사\s*(\d+)\.", item)[1]
-        segments = [blocks[number] for blocks in rounds if number in blocks]
-        require(bool(segments), R_RESULT_ITEM.format(item=bare(item)))
-        latest = "\n".join(segments[-1])
-        for label in ("제안", "후보", "출처"):
-            require(label in latest, R_RESULT_LABEL.format(item=bare(item), label=label))
-        require("충족" in latest or "결론 불가" in latest, R_RESULT_FIT.format(item=bare(item)))
-
-# 조사 문서에 항목마다 결과를 확인한다. 항목별 결과 절(`조사 <번호>. <이름> 결과`)이 있는 문서는 결과 저장 hook이 칸을 검사해 넣었으므로 절 존재만 보고,
-# 기존 템플릿의 최종 조사 원문 코드 블록은 원문 형식을 검사한다.
+# 조사 문서에 항목마다 결과 절(`조사 <번호>. <이름> 결과`)이 있는지 확인한다. 결과 저장 hook이 칸을 검사해 넣으므로 절 존재만 본다.
 def check_result_sections(research: Document, items: list[str]) -> None:
     titles_ = [name for _, _, name in research.headings]
-    if "조사 결과" not in titles_:
-        check_research_result(research.raw_block("최종 조사 원문: 조사 단계"), items)
-        return
     for item in items:
         number = item.split(". ", 1)[0].split()[1]
         require(any(re.fullmatch(rf"조사 {number}\. .+ 결과", name) for name in titles_), R_RESULT_ITEM.format(item=bare(item)))
-
 
 # 반증 원문에 판정 줄이 있고 출처가 URL 또는 `파일:행`인지 확인한다.
 def check_refutation(message: str) -> None:
@@ -219,32 +135,28 @@ def check_refutation(message: str) -> None:
             R_VERDICT_SOURCE)
 
 
-# 요구사항마다 최종 검증 PASS 기록이 있고 남은 문제와 재구현 요청이 없는지 확인한다.
+# 구현안마다 최종 검증 PASS 기록이 있고 남은 문제와 재구현 요청이 없는지 확인한다.
 def check_complete(state: Document, plan: Document, names: list[str]) -> None:
     require(not unresolved(state), R_UNRESOLVED_STOP)
     # 검증을 시작했는지 확인하고 검증 결과 항목을 나눈다.
     review = state.section("검증 결과")
-    require("검증 미개시" not in review and legacy("검증 미개시") not in review, R_REVIEW_NOT_STARTED)
+    require("검증 미개시" not in review, R_REVIEW_NOT_STARTED)
     entries = re.split(r"(?m)^- (?=\d{4}-\d{2}-\d{2} )", review)[1:]
 
-    # 새 템플릿 명세 문서면 검증 항목마다 요구사항 목록에 있는 번호 표기를 요구하고, 요구사항을 번호로 대조한다.
-    by_number = numbered(plan)
-    if by_number:
-        for entry in entries:
-            require(has_ref(entry.splitlines()[0], set(names)), R_REQ_REF.format(title="검증 결과", item=bare(entry.splitlines()[0][:40])))
+    # 검증 항목마다 구현안 목록에 있는 번호 표기를 요구한다.
+    for entry in entries:
+        require(has_ref(entry.splitlines()[0], set(names)), R_REQ_REF.format(title="검증 결과", item=bare(entry.splitlines()[0][:40])))
 
-    # 요구사항마다 마지막 검증 항목이 PASS인지 확인한다.
+    # 구현안마다 마지막 검증 항목이 PASS인지 확인한다.
     for name in names:
-        label = r".+ \(요구사항 (?:\d+, ?)*" + name + r"(?:, ?\d+)*\)" if by_number else re.escape(name)
+        label = r".+ \(구현안 (?:\d+, ?)*" + name + r"(?:, ?\d+)*\)"
         matches = [entry for entry in entries if re.match(
-            r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}: " + label
-            + r" \((정적|실제 동작), (?:검증|" + legacy("검증") + r"|재검증 [12]/2|" + legacy("재검증") + r" [12]/2)\)\s*$",
+            r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}: " + label + r" \((정적|실제 동작), (?:검증|재검증)\)\s*$",
             entry.splitlines()[0])]
-        shown = f"요구사항 {name}" if by_number else name
-        require(bool(matches), R_REVIEW_MISSING.format(name=bare(shown)))
+        require(bool(matches), R_REVIEW_MISSING.format(name=f"구현안 {name}"))
         result = matches[-1]
         require(bool(re.search(r"^  - PASS: \S", result, re.M)) and
-                not re.search(r"^  - (?:FAIL|미측정):", result, re.M), R_REVIEW_NOT_PASS.format(name=bare(shown)))
+                not re.search(r"^  - (?:FAIL|미측정):", result, re.M), R_REVIEW_NOT_PASS.format(name=f"구현안 {name}"))
 
     # 남은 문제가 없고 처리하지 않은 재구현과 재검증 요청이 없는지 확인한다.
     require(bool(entries) and field(entries[-1], "남은 문제") in ("없음", "없음."), R_REMAINING)
@@ -256,22 +168,21 @@ def check_complete(state: Document, plan: Document, names: list[str]) -> None:
                 R_PENDING.format(title=title))
 
 
-# 경과 문서의 요구사항 확인 항목과 실측 필요 항목이 끝났는지 확인한다. 완료 단계(final)는 사후 실측도 요구한다.
-# 관리 단계는 현재 명세 요구사항을, 기존 작업은 기록된 승인 연결 대상을 실측 범위로 삼는다.
+# 경과 문서의 요구사항 목록 항목과 동적 테스트 항목이 끝났는지 확인한다. 완료 단계(final)는 사후 테스트도 요구한다.
+# 구현 문서가 있으면 구현안 번호를, 없으면 구현 승인 범위의 연결 대상을 테스트 범위로 삼는다.
 def measurement_targets(state_text: str, plan: Document | None = None) -> set[str] | None:
     if plan is not None:
-        return {number_of(name) for name, body in requirements(plan) if not dropped(name, body)}
+        return {number_of(name) for name, _ in requirements(plan)}
     return approval_targets(state_text)
 
 
-# 요구사항 확인과 연결된 실측 필요 항목의 완료 상태를 확인한다.
-def check_review_left(state: Document, final: bool, research: Document | None = None,
-                      plan: Document | None = None) -> None:
-    # 경과 문서 요구사항 확인 절에 확정 답이 없는 항목이 없는지 확인한다. 템플릿 주석 안의 형식 예시는 읽지 않는다.
+# 요구사항 목록 결과와 연결된 동적 테스트 항목의 완료 상태를 확인한다.
+def check_review_left(state: Document, final: bool, plan: Document | None = None) -> None:
+    # 경과 문서 요구사항 목록에 결과가 없는 항목이 없는지 확인한다. 템플릿 주석 안의 형식 예시는 읽지 않는다.
     require(not review_pending("\n".join(state.raw)), R_REVIEW_LEFT)
 
-    # 실측 필요 항목이 시점에 맞게 실측 완료인지 확인한다.
-    # 구현 승인 단계에서는 승인 대상 요구사항과 연결되지 않은 사전 실측 항목을 뺀다.
+    # 동적 테스트 항목이 시점에 맞게 완료 상태인지 확인한다.
+    # 구현 승인 단계에서는 승인 대상 구현안과 연결되지 않은 사전 테스트 항목을 뺀다.
     state_text = "\n".join(state.raw)
     targets = measurement_targets(state_text, plan)
     left = measure_pending(state_text, ("사전", "사후") if final else ("사전",), targets)
@@ -290,7 +201,7 @@ def validate(root: Path, task: str, stage: str) -> None:
     require(bool(TASK_ID.fullmatch(task)), R_TASK_ID)
     require(stage in STAGE_OF, R_STAGE.format(stage=stage))
 
-    # 경과, 명세, 조사, 반증 문서를 읽고 작업 ID가 일치하는지 확인한다. 경과 문서 외에는 있을 때만 읽는다.
+    # 경과, 구현, 조사, 반증 문서를 읽고 작업 ID가 일치하는지 확인한다. 경과 문서 외에는 있을 때만 읽는다.
     documents = []
     for kind in ("state", "input", "research", "refute"):
         path = task_doc(root, task, kind)
@@ -323,7 +234,7 @@ def validate(root: Path, task: str, stage: str) -> None:
             check_result_sections(research, items)
         return
 
-    # 원인 분석, 문서 구조와 한계, 명세 계획, 요구사항 확인과 실측 필요 항목을 확인한다.
+    # 원인 분석, 문서 구조와 한계, 구현 문서 계획, 요구사항 확인과 동적 테스트 항목을 확인한다.
     check_causes(state)
     from sub_docs import structure_reason, constraint_reason, mask_results
     # 결과 저장 hook만 쓰는 결과 블록은 배정 단계에서 고칠 수 없으므로 출처와 값 검사에서 제외한다.
@@ -332,8 +243,7 @@ def validate(root: Path, task: str, stage: str) -> None:
             reason = structure_reason("\n".join(document.raw), kind) or constraint_reason(mask_results("\n".join(document.raw)), kind)
             require(reason is None, reason or "")
     check_numbers(state, plan)
-    # 재구현과 재검증은 기존 요구사항의 결함 처리이므로 아직 요구사항이 없는 새 확정 문제로 막지 않는다.
-    names = check_plan(plan, state, every=stage not in ("reimplement", "reverify"))
+    names = check_plan(plan)
     check_review_left(state, stage == "complete", plan=plan)
 
     # 재구현과 재검증 단계는 요청 절의 대상과 위치를 확인한다.
@@ -363,7 +273,7 @@ def validate(root: Path, task: str, stage: str) -> None:
         check_complete(state, plan, names)
 
 
-# 계획 종료 조건으로 경과 문서의 프로젝트 환경, 기존 흐름 코드 블록, 조사 계획을 확인한다.
+# 계획 종료 조건으로 경과 문서의 프로젝트 환경과 기존 흐름 코드 블록을 확인한다.
 def check_plan_exit(state: Document) -> None:
     environment = state.section("프로젝트 환경")
     require(filled(environment) and "출처:" in environment, R_PLAN_EXIT_ENV)
@@ -371,11 +281,11 @@ def check_plan_exit(state: Document) -> None:
     # 기존 흐름 절 안에 비어 있지 않은 코드 블록이 있는지 확인한다.
     start, end = state.bounds("기존 흐름")
     require(any(start <= first < last < end and filled(body) for first, last, body in state.blocks), R_PLAN_EXIT_FLOW)
-    research_items(state)
 
-# 경과 문서 원인 분석 항목마다 원인, 근거 내용, 출처, 한계가 채워졌는지 확인한다. 미달이면 ValueError를 던진다.
+# 경과 문서 원인 분석 항목이 `원인:` 칸이고, 원인이 `없음`이 아니면 근거 내용, 출처, 한계가 채워졌는지 확인한다.
+# 원인이 없는 작업은 `- 원인: 없음` 한 줄로 통과한다. 미달이면 ValueError를 던진다.
 def check_causes(state: Document) -> None:
-    reason = "경과 문서 `원인 분석` 절: 원인, 근거 내용, 출처 또는 한계가 없습니다. log-status 템플릿을 따르십시오."
+    reason = "경과 문서 `원인 분석` 절: `원인:` 칸의 원인, 근거 내용, 출처 또는 한계가 없습니다. 원인이 없으면 `- 원인: 없음`을 쓰십시오."
     try:
         body = state.section("원인 분석")
     except ValueError:
@@ -383,8 +293,10 @@ def check_causes(state: Document) -> None:
     items = re.split(r"(?m)^- ", body)[1:]
     require(bool(items), reason)
     for item in items:
-        head = item.splitlines()[0]
-        require(bool(re.fullmatch(r"[^:\n]+: \S.*", head)) and filled(head) and not UNKNOWN_CAUSE.search(head)
+        head = item.splitlines()[0].strip()
+        if head == "원인: 없음" and len(items) == 1:
+            return
+        require(bool(re.fullmatch(r"원인: \S.*", head)) and filled(head) and not UNKNOWN_CAUSE.search(head)
                 and "근거 출처" not in item, reason)
         for key in ("근거 내용", "출처", "한계"):
             try:
@@ -396,20 +308,20 @@ def check_causes(state: Document) -> None:
 
 
 # 경과 문서 쓰기가 구현 승인, 구현 단계 또는 완료로 바뀌면 선행 조건을 확인해 사유를 반환한다. 해당하지 않으면 None이다.
-def transition_reason(path: Path, new: str | None, old: str, plan: str) -> str | None:
+def transition_reason(new: str | None, old: str, plan: str) -> str | None:
     # 새 문서 내용이 없으면 전환 검사를 건너뛴다.
     if new is None:
         return None
 
     # 이번 쓰기로 새로 승인되거나 완료되는 전환을 찾는다.
     from sub_approval import stage_of
-    approved = lambda text: re.search(r"^\s*- (?:사용자 )?승인 상태:\s*승인\s*$", section(text, "구현 승인 범위"), re.M)
+    approved = lambda text: re.search(r"^\s*- 사용자 승인 상태:\s*승인\s*$", section(text, "구현 승인 범위"), re.M)
     execute = (approved(new) and not approved(old)) or (stage_of(new) == "구현" and stage_of(old) != "구현")
     complete = stage_of(new) == "완료" and stage_of(old) != "완료"
     if not (execute or complete):
         return None
 
-    # 구현 전환은 원인 분석을, 완료 전환은 명세와 검증 기록을 확인한다.
+    # 구현 전환은 원인 분석을, 완료 전환은 구현 문서와 검증 기록을 확인한다.
     try:
         state_doc = Document(new)
         if execute:
@@ -419,7 +331,7 @@ def transition_reason(path: Path, new: str | None, old: str, plan: str) -> str |
             require(plan_doc is not None, R_NO_SPEC)
             check_numbers(state_doc, plan_doc)
             require(not unresolved(state_doc), R_UNRESOLVED_STOP)
-            names = check_plan(plan_doc, state_doc)
+            names = check_plan(plan_doc)
             check_review_left(state_doc, True, plan=plan_doc)
             check_complete(state_doc, plan_doc, names)
     except OSError as error:
@@ -431,32 +343,33 @@ def transition_reason(path: Path, new: str | None, old: str, plan: str) -> str |
 
 # 구현 승인 요청 줄이다. 에이전트는 이 한 줄만 쓰고 hook이 생성한 승인 요청 본문을 사용자에게 표시한다.
 REQUEST_LINE = re.compile(r"(?m)^[ \t]*구현 승인 요청:[ \t]*`?(\d{8}-\d{6}-[a-z0-9]+(?:-[a-z0-9]+)*)`?[ \t]*$")
-R_REQUEST_NO_DOC = "구현 승인 요청: 작업 {task}의 경과 문서와 명세 문서가 없습니다. 작업 문서 생성이 먼저입니다."
-R_REQUEST_BLANK = "구현 승인 요청: 명세 문서 요구사항의 빈 칸부터 채우십시오. 빈 칸: {items}"
-R_REQUEST_PENDING = ("구현 승인 요청: 경과 문서의 요구사항 확인 또는 사전 모델 호출 실측 필요에 끝나지 않은 항목({items})이 있습니다. "
-                     "요구사항 확인 항목은 확정 답을, 모델 호출 실측 필요 항목은 상태 `모델 호출 실측 완료`를 기록하십시오.")
-R_REQUEST_PLAN = "구현 승인 요청: 명세 문서를 log-spec 템플릿대로 채우십시오. 사유: {reason}"
+R_REQUEST_NO_DOC = "구현 승인 요청: 작업 {task}의 경과 문서와 구현 문서가 없습니다. 작업 문서 생성이 먼저입니다."
+R_REQUEST_BLANK = "구현 승인 요청: 구현 문서 구현안의 빈 칸부터 채우십시오. 빈 칸: {items}"
+R_REQUEST_PENDING = ("구현 승인 요청: 경과 문서의 요구사항 목록 또는 사전 동적 테스트에 끝나지 않은 항목({items})이 있습니다. "
+                     "요구사항은 plan-confirmed 구현안으로 사용자 `승인`을 받거나 `요구사항 <번호> <번호> 폐기` 답을 받고, 동적 테스트 항목은 상태 `완료`를 기록하십시오.")
+R_REQUEST_PLAN = "구현 승인 요청: 구현 문서를 log-spec 템플릿대로 채우십시오. 사유: {reason}"
 R_REQUEST_TRANSITION = "구현 승인 요청: 경과 문서에 구현 승인을 기록하면 차단됩니다. 사유: {reason}"
+R_REQUEST_SCOPE = "구현 승인 요청: 경과 문서 구현 승인 범위 절을 채우십시오. 사유: {reason}"
 
 
-# 명세 문서의 폐기되지 않은 요구사항 번호 목록이다.
+# 구현 문서의 구현안 번호 목록이다.
 def live_numbers(plan: str) -> list[str]:
     from sub_spec import blocks
-    body = section(plan.replace("\r\n", "\n"), "요구사항 목록")
-    return [str(n) for n, block in blocks(body) if n is not None and not block.split("\n", 1)[0].strip().endswith(". 폐기")]
+    body = section(plan.replace("\r\n", "\n"), "구현안 목록")
+    return [str(n) for n, _ in blocks(body) if n is not None]
 
 
-# 경과 문서 구현 승인 범위 절의 승인 상태를 승인으로, 승인 시각을 stamp로, 연결 대상을 요구사항 번호로 바꾼 본문을 반환한다.
+# 경과 문서 구현 승인 범위 절의 승인 상태를 승인으로, 승인 시각을 stamp로, 연결 대상을 구현안 번호로 바꾼 본문을 반환한다.
 def approved_status(text: str, stamp: str, numbers: list[str]) -> str:
     head = re.search(r"(?m)^#{2,3} 구현 승인 범위[ \t]*$", text)
     if not head:
         return text
     tail = re.search(r"(?m)^#{1,3} ", text[head.end():])
     end = head.end() + tail.start() if tail else len(text)
-    body = re.sub(r"(?m)^(\s*-\s*(?:사용자 )?승인 상태:).*$", r"\1 승인", text[head.end():end], count=1)
-    body = re.sub(r"(?m)^(\s*-\s*(?:사용자 )?승인 시각:).*$", lambda m: f"{m[1]} {stamp}", body, count=1)
+    body = re.sub(r"(?m)^(\s*-\s*사용자 승인 상태:).*$", r"\1 승인", text[head.end():end], count=1)
+    body = re.sub(r"(?m)^(\s*-\s*사용자 승인 시각:).*$", lambda m: f"{m[1]} {stamp}", body, count=1)
     if numbers:
-        body = re.sub(r"(?m)^(\s*-\s*연결 대상:).*$", lambda m: f"{m[1]} 요구사항 {', '.join(numbers)}", body, count=1)
+        body = re.sub(r"(?m)^(\s*-\s*연결 대상:).*$", lambda m: f"{m[1]} 구현안 {', '.join(numbers)}", body, count=1)
     return text[:head.end()] + body + text[end:]
 
 
@@ -468,7 +381,7 @@ def blank_lines(text: str) -> list[str]:
 # 작업의 구현 승인 요청을 검사해 (차단 사유, 사용자에게 표시할 승인 요청 본문)을 반환한다. 통과하면 사유가 None이다.
 def approval_request(root: Path, task: str) -> tuple[str | None, str]:
     from sub_docs import strip_comments
-    from sub_task_docs import approval_text
+    from sub_task_responses import approval_text
     from sub_write import read
     status = task_doc(root, task, "state")
     spec = sibling(status, "input")
@@ -476,7 +389,7 @@ def approval_request(root: Path, task: str) -> tuple[str | None, str]:
         return R_REQUEST_NO_DOC.format(task=task), ""
     text, plan = read(status), read(spec)
 
-    # 끝나지 않은 요구사항 확인과 사전 실측이 있으면 요청할 수 없다.
+    # 요구사항 확인이나 사전 테스트가 끝나지 않으면 승인을 요청할 수 없다.
     try:
         targets = measurement_targets(text, Document(plan))
     except ValueError:
@@ -485,20 +398,24 @@ def approval_request(root: Path, task: str) -> tuple[str | None, str]:
     if pending:
         return R_REQUEST_PENDING.format(items=", ".join(pending[:3])), ""
 
-    # 생성 출력에 자리표시자가 남으면 명세 빈 칸부터 채우게 한다.
+    # 생성 출력에 자리표시자가 남으면 구현 문서 빈 칸부터 채우게 한다.
     output = approval_text(status)
     blanks = blank_lines(strip_comments(output))
     if blanks:
         return R_REQUEST_BLANK.format(items=" / ".join(blanks[:3])), ""
 
-    # 명세 템플릿과 구현 승인 전환 조건을 확인한다.
+    # 구현 문서 템플릿과 구현 승인 전환 조건을 확인한다.
     try:
         state_doc, plan_doc = Document(text), Document(plan)
         check_numbers(state_doc, plan_doc)
-        check_plan(plan_doc, state_doc)
+        check_plan(plan_doc)
     except ValueError as error:
         return R_REQUEST_PLAN.format(reason=error), ""
-    reason = transition_reason(status, approved_status(text, "", live_numbers(plan)), text, plan)
+    try:
+        approval_scope(state_doc)
+    except ValueError as error:
+        return R_REQUEST_SCOPE.format(reason=error), ""
+    reason = transition_reason(approved_status(text, "", live_numbers(plan)), text, plan)
     if reason:
         return R_REQUEST_TRANSITION.format(reason=reason), ""
     return None, output
@@ -546,21 +463,19 @@ CASE_ROW = re.compile(r"^\|\s*(차단|허용)\s*\|([^|\n]*)\|([^|\n]*)\|([^|\n]*
 
 ASSIGN_ROLES = ("worker", "documenter", "reviewer", "researcher", "director")
 R_ASSIGN_ROLE = "배정 범위의 담당 `{roles}`은 `- <역할>: <범위>` 형식의 worker, documenter, reviewer, researcher, director여야 합니다."
-R_LIST_SOURCE = "`{title}` 항목 `{item}`에 `파일:행` 근거가 없습니다."
 R_ITEM_FIELD = "`{name}`의 `{key}` 칸이 비어 있습니다."
 R_REVIEW_TYPE = "`{name}`의 검증에 (정적) 또는 (실제 동작) 유형이 없습니다."
 R_PLACEHOLDER = "`{title}`에 채우지 않은 자리표시자가 있습니다."
 R_SECTION_EMPTY = "`{title}` 절이 비어 있습니다."
-R_SCOPE_KEY = "변경 범위에 `{key}` 항목이 없습니다."
 R_DOC_TARGET = "문서 갱신 대상에 `파일:행` 또는 검색어와 일치 없음 기록이 없습니다."
 R_CHECK_PLACE = "검증 계획에 실행 위치가 없습니다."
 R_CHECK_ACTUAL = "검증 계획의 실제 검증에 확인 수단 출처가 없습니다."
 R_CHECK_CMDS = "검증 계획에 검증 커맨드 목록이 없습니다."
 
 
-R_GAP_LIMIT = "명세 문서 요구사항 `{name}`: 한계 칸에 출처와 확인 방법이 없습니다. log-spec 템플릿을 따르십시오."
-R_GAP_KINDS = "명세 문서 요구사항 `{name}`: Test Case 표에 차단 또는 허용 행이 없습니다. log-spec 템플릿을 따르십시오."
-R_GAP_FIELDS = "명세 문서 요구사항 `{name}`: Test Case 표의 입력, 커맨드 또는 기대 결과 칸이 비어 있습니다. log-spec 템플릿을 따르십시오."
+R_GAP_LIMIT = "구현 문서 구현안 `{name}`: 한계 칸에 출처와 확인 방법이 없습니다. log-spec 템플릿을 따르십시오."
+R_GAP_KINDS = "구현 문서 구현안 `{name}`: Test Case 표에 차단 또는 허용 행이 없습니다. log-spec 템플릿을 따르십시오."
+R_GAP_FIELDS = "구현 문서 구현안 `{name}`: Test Case 표의 입력, 커맨드 또는 기대 결과 칸이 비어 있습니다. log-spec 템플릿을 따르십시오."
 
 
 R_ITEM_FORMAT = "조사 계획의 조사 항목 이름이 `조사 <번호>. <이름>` 형식이 아닙니다."
@@ -571,14 +486,9 @@ SOURCE_VALUE = re.compile(r"출처:\s*([^)\n]*)")
 R_SOURCE_FORMAT = "조사 문서의 출처가 URL 또는 `파일:행` 형식이 아닙니다. 출처 `{value}`를 고치십시오."
 
 
-PROBLEM_REF = re.compile(r"\(문제 (\d+(?:, ?\d+)*)\)")
-R_PROBLEM_REF = "조사 계획 항목 `{item}`: 문제 번호 표기가 log-research 템플릿과 다릅니다."
 
 
-R_RESULT_EMPTY = "조사 결과: 결과 본문이 비어 있습니다. log-research 템플릿의 결과 블록을 채우십시오."
 R_RESULT_ITEM = "조사 결과 `{item}`: 결과 블록이 없습니다. log-research 템플릿의 결과 블록 제목을 쓰십시오."
-R_RESULT_LABEL = "조사 결과 `{item}`: `{label}` 칸이 없습니다. log-research 템플릿을 따르십시오."
-R_RESULT_FIT = "조사 결과 `{item}`: 충족 여부 칸이 없습니다. log-research 템플릿을 따르십시오."
 
 
 R_NO_VERDICT = "반증 판정과 출처가 없습니다."
@@ -593,7 +503,7 @@ R_REVIEW_NOT_STARTED = "검증을 시작하지 않은 작업은 완료로 쓸 �
 R_REVIEW_MISSING = "`{name}`의 검증 결과가 없습니다."
 R_REVIEW_NOT_PASS = "`{name}`의 최종 검증 결과가 PASS가 아닙니다."
 R_REMAINING = "검증 결과의 남은 문제가 없음으로 기록돼 있지 않습니다."
-R_PENDING = "명세 문서 `{title}` 절: 처리하지 않은 요청이 있습니다. log-spec 템플릿을 따르십시오."
+R_PENDING = "구현 문서 `{title}` 절: 처리하지 않은 요청이 있습니다. log-spec 템플릿을 따르십시오."
 
 
 R_TASK_ID = "작업 ID 형식이 올바르지 않습니다."
@@ -602,15 +512,15 @@ R_OUTSIDE = "문서 경로가 저장소 밖을 가리킵니다."
 R_ID_MISMATCH = "`{name}`의 작업 ID가 요청한 작업 ID와 다릅니다."
 R_UNRESOLVED_STOP = "중단 사유에 미해결 중단 판정이 있어 다음 단계로 진행할 수 없습니다."
 R_NO_ITEMS = "조사할 조사 항목이 없습니다."
-R_REVIEW_LEFT = "상태 문서의 요구사항 확인에 확정 답이 없는 항목이 있습니다."
-R_MEASURE_LEFT = "상태 문서의 모델 호출 실측 필요에 실측이 끝나지 않은 항목({items})이 있습니다."
+R_REVIEW_LEFT = "경과 문서 요구사항 목록에 결과가 없는 항목이 있습니다."
+R_MEASURE_LEFT = "경과 문서의 동적 테스트 중 상태가 `완료`가 아닌 항목({items})이 있습니다."
 
 
-R_REIMPLEMENT_TARGET = "명세 문서 `{title}`: `{key}` 칸이 비어 있습니다. log-spec 템플릿을 따르십시오."
-R_REIMPLEMENT_POSITION = "명세 문서 `{title}`: 수정 위치 항목이 없습니다. log-spec 템플릿을 따르십시오."
+R_REIMPLEMENT_TARGET = "구현 문서 `{title}`: `{key}` 칸이 비어 있습니다. log-spec 템플릿을 따르십시오."
+R_REIMPLEMENT_POSITION = "구현 문서 `{title}`: 수정 위치 항목이 없습니다. log-spec 템플릿을 따르십시오."
 
 R_NO_REFUTE = "반증 문서가 없습니다."
-R_NO_SPEC = "명세 문서가 없습니다."
+R_NO_SPEC = "구현 문서가 없습니다."
 
 
 R_PLAN_EXIT_ENV = "경과 문서 `프로젝트 환경` 절: 출처가 없습니다. log-status 템플릿을 따르십시오."

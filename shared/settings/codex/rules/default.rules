@@ -15,7 +15,6 @@ prefix_rule(pattern=["cp"], decision="allow")
 prefix_rule(pattern=["mkdir"], decision="allow")
 
 prefix_rule(pattern=["git", "-c"], decision="forbidden", justification="git -c는 설정을 바꿔 실행하므로 금지합니다.")
-prefix_rule(pattern=[["cd", "pushd", "chdir", "Set-Location", "sl", "Push-Location"]], decision="forbidden", justification="작업 위치를 바꾸지 말고 경로를 인자로 쓰십시오.")
 prefix_rule(pattern=["git", "rebase"], decision="forbidden")
 prefix_rule(pattern=["git", "revert"], decision="forbidden")
 prefix_rule(pattern=["git", "cherry-pick"], decision="forbidden")

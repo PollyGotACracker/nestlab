@@ -17,7 +17,6 @@ from pathlib import Path
 TOOLS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TOOLS / "common"))
 sys.path.insert(0, str(TOOLS / "set_skills"))
-import sub_config
 import sub_link
 import sub_status
 

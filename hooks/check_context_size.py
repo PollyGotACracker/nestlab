@@ -1,4 +1,4 @@
-"""컨텍스트 기준에 도달한 메인 세션에 작업 기록과 compact 안내를 지시한다."""
+"""Stop: 컨텍스트 기준에 도달한 메인 세션에 compact 실행을 안내하고 director에게 작업 기록을 지시한다."""
 from __future__ import annotations
 
 import argparse
@@ -52,7 +52,7 @@ def open_statuses(data: dict) -> list[tuple[str, str]]:
     return [] if stage == "완료" else [(f"{TASK_REL}/{status.parent.name}/", stage)]
 
 
-NOTICE = f"컨텍스트가 {LIMIT:,} 토큰 이상입니다. compact를 실행하십시오."
+NOTICE = f"컨텍스트가 {LIMIT:,} 토큰 이상입니다. 사용자가 compact를 실행하도록 안내하십시오."
 
 
 # 메인 세션이 기준에 도달했으면 stop_hook_active가 아닌 Stop마다 (에이전트 차단 사유 또는 None, 사용자 알림 또는 None)을 반환한다.
@@ -72,8 +72,6 @@ def check(data: dict, runner: str = "claude") -> tuple[str | None, str | None]:
     lines = [f"컨텍스트가 {LIMIT:,} 토큰 이상입니다. 대화에만 있는 작업 정보를 현재 진행 중인 작업 폴더의 문서에 기록하십시오.\n현재 작업 폴더가 없는 경우 관련 지침 또는 스킬에 따라 작업 폴더를 생성하십시오."]
     for d in docs:
         lines += [f"- 작업 폴더: {d}",
-                  "  - 조사 결과: research.md",
-                  "  - 계획 변경: spec.md",
                   "  - 사용자 지시와 다음 작업: status.md의 작업 경과 절"]
     if not docs:
         lines.append("- 진행 중인 작업 폴더 없음")

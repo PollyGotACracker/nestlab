@@ -1,7 +1,7 @@
-"""응답 본문의 템플릿(조사·실측·완료 승인 요청, 계획 보고, 중단 판정 요청)과 템플릿 줄 출처를 검사한다.
+"""응답 본문의 템플릿(조사·실측·완료 승인 요청, 요구사항 보고, 중단 판정 요청), 템플릿 줄 출처와 요구사항 이름을 검사한다.
 
 호출자: hooks/check_workflow_response.py, hooks/show_approval_request.py
-입력: 응답 본문 문자열, 저장소 루트
+입력: 응답 본문 문자열, 저장소 루트, 경과 문서 경로
 반환: 누락 항목 목록 또는 템플릿 이름
 한계: 정규식 판정이므로 자연어 의미는 판정하지 않는다.
 """
@@ -11,9 +11,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from check_invalid_response import plain, transcript_of
-from sub_docs import FENCE_LINE, HEADING, legacy, section, strip_comments, template_text, template_titles, titles
-from sub_session import previous_stop_reason, read_session, turn, user_messages
+from sub_docs import FENCE_LINE, HEADING, section, strip_comments, template_text, template_titles, titles, without_guide
+from sub_session import transcript_of, read_session, turn, user_messages
 from sub_document import filled
 from sub_write import read
 
@@ -31,43 +30,109 @@ def body_of(message: str) -> str:
 
 # 응답 본문 제목이 가리키는 템플릿 이름이다. 없으면 None이다.
 def form_of(body: str) -> str | None:
+    first = body.partition("\n")[0].rstrip()
+    if first == "[implement: progress]":
+        return None
+    for name in FORM_HEADINGS:
+        if first == f"[{name.replace('-', ': ', 1)}]":
+            return name
     return next((name for name, heading in FORM_HEADINGS.items()
                  if re.search(rf"(?m)^#{{1,6}} {heading}\s*$", body)), None)
 
 
 # 템플릿의 필수 제목과 `- 항목:` 줄 중 응답 본문에 없거나 값이 빈 것의 목록을 반환한다.
-# 절 채움은 코드 블록을 포함한 원문(raw)으로, 항목 줄은 코드 블록을 뺀 본문으로 판정한다.
+# 절 채움은 코드 블록을 포함한 원문(raw)으로, 항목 줄은 코드 블록을 뺀 본문으로 판정한다. 사용자 안내 절은 템플릿과 응답에서 제외한다.
 def form_gap(body: str, form: str, raw: str | None = None) -> list[str]:
     from sub_docs import structure_reason, constraint_reason
+    body, raw = without_guide(body), without_guide(raw) if raw else None
     # 제목 구조 오류와 한계, 위험 및 원인 항목의 출처 오류는 줄 번호로 알린다.
     structure = structure_reason(raw or body, form, "응답")
     constraint = constraint_reason(raw or body, label="응답")
     invalid = ([structure.split(":")[0] + " 제목 구조"] if structure else []) + (
         [constraint.split(":")[0] + " 출처와 값"] if constraint else [])
     # 템플릿 주석을 뺀 본문에서 필수 제목과 항목 이름을 구한다.
-    template = re.sub(r"<!--.*?-->", "", template_text(form), flags=re.S)
+    template = without_guide(re.sub(r"<!--.*?-->", "", template_text(form), flags=re.S))
     heading = FORM_HEADINGS[form]
-    own = [t for t in template_titles(form) if not re.fullmatch(heading, t)]
+    # 직접 제안에는 비교표와 조사 후보 블록이 없다.
+    direct = form == "plan-report" and not re.search(r"(?m)^#{3,4} (비교표|후보별 설명|안 )", body)
+    if direct:
+        template = template.partition("### 비교표")[0] + "### 에이전트 의견\n"
+    own = [t for t in titles(template) if "<" not in t and not re.fullmatch(heading, t)]
     labels = list(dict.fromkeys(re.findall(r"(?m)^\s*- ([^:\n<`|]+):", template)))
 
     # 제목은 본문이 있어야 하고, 항목은 값이 있는 줄이 하나 이상이어야 한다.
     source = raw or body
-    # 구조 변경 절은 변경이 없을 때 `없음`만 쓴다.
-    ok = lambda t: filled(section(source, t)) or (t in NONE_TITLES and section(source, t).strip().rstrip(".") == "없음")
+    none_titles = NONE_TITLES + (("합의된 사항", "다음 논의") if form == "plan-design" else ())
+    ok = lambda t: filled(section(source, t)) or (t in none_titles and section(source, t).strip().rstrip(".") == "없음")
     missing = [t for t in own if t not in titles(source) or not ok(t)]
     missing += [l for l in labels if not re.search(rf"(?m)^\s*- {re.escape(l)}:\s*\S", body)]
-    # 모델 호출 실측 항목명은 동적 라벨이므로 해당 절의 최상위 목록 줄로 확인한다.
-    if form == "approval-measure" and not re.search(
-            r"(?m)^- [^\s:<>\n][^:<>\n]*:[ \t]+요구사항 [^\s<>.]+\.[ \t]+[^\s<>]",
-            re.split(r"(?m)^#{1,6} ", (section(body, "모델 호출 실측 항목") or section(body, "실측 항목")), maxsplit=1)[0]):
-        missing.append("모델 호출 실측 항목의 항목명과 요구사항")
-    # 확정안의 한계 줄은 명세 문서 한계 칸처럼 `없음`이 아니면 출처와 확인 방법을 갖춰야 한다.
-    if form == "info-confirmed":
+    # 동적 테스트 항목명은 동적 라벨이므로 해당 절의 최상위 목록 줄로 확인한다.
+    if form == "common-measure" and not re.search(
+            r"(?m)^- [^\s:<>\n][^:<>\n]*:[ \t]+구현안 [^\s<>.]+\.[ \t]+[^\s<>]",
+            re.split(r"(?m)^#{1,6} ", section(body, "동적 테스트 항목"), maxsplit=1)[0]):
+        missing.append("동적 테스트 항목의 항목명과 구현안")
+    if form == "plan-request" and not report_items(source):
+        missing.append("요구사항 목록에 중복 없는 번호, 이름과 다음 줄의 목표를 작성하십시오.")
+    if form == "plan-confirmed":
+        numbers = [int(n) for n in re.findall(r"(?m)^## 구현안 (\d+)\. ", body)]
+        if len(numbers) != len(set(numbers)):
+            missing.append("구현안 번호가 중복되었습니다.")
         for value in re.findall(r"(?m)^- 한계: *(.*)$", body):
             if value.strip() != "없음" and not ("출처:" in value and "확인 방법:" in value):
                 missing.append("한계 출처와 확인 방법")
                 break
-    return invalid + missing + [g for g in repeat_gaps(body, form) if g not in missing]
+        if any(not CODE_MARK.search(text) for text in implementation_texts(source)):
+            missing.append("구현 내용의 백틱, 코드 블록 또는 diff")
+    return invalid + missing + [g for g in block_gaps(template, body, re.compile(heading)) if g not in missing]
+
+
+# 응답 원문에서 구현안마다 `- 구현 내용:` 줄부터 다음 최상위 목록 줄이나 제목 전까지의 원문 목록을 반환한다.
+# 코드 블록 안의 줄은 경계로 보지 않는다.
+def implementation_texts(raw: str) -> list[str]:
+    out, current, fence = [], None, False
+    for line in raw.splitlines():
+        if not fence and re.match(r"- |#", line):
+            current = [] if line.startswith("- 구현 내용:") else None
+            if current is not None:
+                out.append(current)
+        if current is not None:
+            current.append(line)
+        if FENCE.match(line):
+            fence = not fence
+    return ["\n".join(lines) for lines in out]
+
+
+# 설계 논의 응답의 출처 절이 한 개이고 `- 파일:행` 또는 `- URL` 목록 줄만으로 이뤄졌는지 검사해 누락 사유 목록을 반환한다.
+# 설계 논의 응답이 아니면 빈 목록이다.
+def design_source_gaps(text: str, root: Path) -> list[str]:
+    if form_of(body_of(text)) != "plan-design":
+        return []
+    lines = [line for line in strip_comments(section(text, "출처")).splitlines() if line.strip()]
+    if titles(text).count("출처") != 1 or not lines:
+        return ["설계 논의의 `## 출처` 절 한 개와 출처 목록"]
+    gaps = []
+    for line in lines:
+        reason = "출처 목록 형식: `- 파일:행` 또는 `- URL`" if not line.startswith("- ") else source_gap(line[2:], root)
+        if reason:
+            gaps.append(reason)
+    return gaps
+
+
+# 설계 논의와 구현안 응답의 요구사항 줄 중 경과 문서 요구사항 목록에 없는 번호이거나 기록과 다른 이름인 줄의 사유 목록을 반환한다.
+# 두 응답이 아니면 빈 목록이다.
+def requirement_name_gaps(text: str, status: Path | None) -> list[str]:
+    body = body_of(text)
+    if status is None or form_of(body) not in ("plan-design", "plan-confirmed"):
+        return []
+    from sub_docs import requirement_items
+    recorded = requirement_items(read(status))
+    gaps = []
+    for number, name in REQUIREMENT_LINE.findall(body):
+        if int(number) not in recorded:
+            gaps.append(f"요구사항 {number}은 경과 문서 요구사항 목록에 없습니다")
+        elif recorded[int(number)][0] != name:
+            gaps.append(f"요구사항 {number}의 이름은 `{recorded[int(number)][0]}`입니다")
+    return gaps
 
 
 # 출처 하나가 http(s) URL이거나 저장소 기준 실재하는 `파일:행`(또는 `파일:시작-끝`)이면 None을 반환한다.
@@ -82,8 +147,12 @@ def source_gap(source: str, root: Path, url_only: bool = False) -> str | None:
     if not found:
         return f"출처 `{source[:40]}`는 URL 또는 `파일:행` 형식이어야 합니다"
     path = root / found[1]
-    from sub_path import secret_patterns, is_secret
-    if not path.resolve().is_relative_to(root.resolve()) or is_secret(str(path.resolve()), secret_patterns()):
+    from sub_path import REASON_POLICY, is_secret, norm, secret_patterns
+    patterns = secret_patterns()
+    if patterns is None:
+        return REASON_POLICY
+    resolved = path.resolve()
+    if not resolved.is_relative_to(root.resolve()) or is_secret(norm(str(resolved), root), patterns):
         return "출처 경로가 허용 범위 밖입니다"
     if not path.is_file():
         return f"출처 파일 없음 `{found[1]}`"
@@ -135,8 +204,8 @@ def completed_response(data: dict, runner: str, message: str) -> str:
     for entry in entries:
         if entry.get("stop"):
             stop = entry["stop"]
-            waiting = bool(active and all(not expected or stop.get("turn_id") in (None, expected) for expected in (turn_id, active_turn, current_turn)) and any(marker in stop["reason"] for marker in (
-                "응답: 관련 지침과 ", "완료 승인 요청 ")))
+            waiting = bool(active and all(not expected or stop.get("turn_id") in (None, expected) for expected in (turn_id, active_turn, current_turn))
+                           and "완료 승인 요청 " in stop["reason"])
         elif final(entry) and (not turn_id or entry.get("turn_id") in (None, turn_id)):
             candidate = kind_of(entry["text"])
             if candidate:
@@ -147,15 +216,37 @@ def completed_response(data: dict, runner: str, message: str) -> str:
 
 
 FENCE = re.compile(r"^\s*(```|~~~)")
+# 구현 내용 칸에 허용하는 코드 표기(백틱, `~~~` 코드 블록, diff hunk 머리줄)이다.
+CODE_MARK = re.compile(r"`|^\s*~~~|^\s*@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@", re.M)
 # 에이전트가 직접 쓴 구현 승인 요청 제목이다. 구현 승인 요청 본문은 hook이 생성해 표시한다.
 APPROVAL_BLOCK = re.compile(r"^#{1,6} (?:작업 승인 필요|구현 승인 요청)\s*$", re.M)
 
 
 # 응답 본문 템플릿을 가리키는 제목이다. 제목이 있는 응답은 해당 템플릿의 필수 제목과 항목을 갖춰야 한다.
-FORM_HEADINGS = {"request-stop": "중단 판정 요청", "info-plan": "계획 보고",
-                 "approval-complete": "완료 승인 요청", "approval-research": "조사 승인 요청",
-                 "approval-measure": "(?:모델 호출 )?실측 승인 요청", "info-review": "검토 표시",
-                 "info-confirmed": r"확정안 \d+\. .+"}
+FORM_HEADINGS = {"common-stop": "중단 판정 요청", "plan-request": "요구사항 목록",
+                 "implement-complete": "완료 승인 요청",
+                 "common-measure": "동적 테스트 승인 요청", "plan-report": "조사 결과 보고",
+                 "plan-design": "설계 논의", "plan-confirmed": r"구현안 \d+\. .+"}
+
+
+# 요구사항 보고에 허용하는 요구사항 원문 두 줄
+REPORT_ITEM = re.compile(r"- 요구사항 (\d+)\. \S[^\n]*\n  목표: \S[^\n]*")
+# 설계 논의와 구현안 응답의 요구사항 줄
+REQUIREMENT_LINE = re.compile(r"(?m)^- 요구사항: 요구사항 (\d+)\. (.+?)\s*$")
+
+
+# 모든 항목이 유효하고 번호가 고유한 경우에만 보고 순서대로 원문을 반환한다.
+def report_items(text: str) -> dict[int, str]:
+    text = without_guide(text)
+    if titles(text) != ["요구사항 목록"]:
+        return {}
+    items = {}
+    for block in re.split(r"\n+(?=- )", section(text, "요구사항 목록").strip("\n")):
+        match = REPORT_ITEM.fullmatch(block)
+        if not match or int(match[1]) in items or PLACEHOLDER.search(block):
+            return {}
+        items[int(match[1])] = block
+    return items
 
 
 # 값이 없을 때 `없음`만 쓰는 절이다.
@@ -169,7 +260,7 @@ FILE_SOURCE = re.compile(r"^([^\s:]+):(\d+)(?:-(\d+))?$")
 def splice(text: str, title: str, edit) -> str:
     # 제목 줄을 찾아 본문의 시작과 끝 위치를 구한다. 코드 블록 안의 줄은 제목으로 보지 않는다.
     start = end = None
-    aliases = (title,) if title == "조사 승인 범위" and title in titles(text) else (title, legacy(title))
+    aliases = (title,)
     level, fence, pos = 0, "", 0
     for line in text.splitlines(keepends=True):
         bare = line.rstrip("\r\n")
@@ -273,11 +364,6 @@ def label_gaps(lines: list[str], labels: list[str], where: str) -> list[str]:
         elif name not in FREE_LABELS and any(PLACEHOLDER.search(v) for v in values_):
             gaps.append(f"{where} > {name}: 자리표시자가 남아 있습니다")
     return gaps
-
-
-# 템플릿 원본을 읽어 응답의 반복 블록(제목에 번호 자리표시자가 든 구간, 목록 항목)마다 모든 항목 줄을 검사한다.
-def repeat_gaps(body: str, form: str) -> list[str]:
-    return block_gaps(template_text(form), body, re.compile(FORM_HEADINGS.get(form, r"(?:작업 승인 필요|구현 승인 요청)")))
 
 
 # 템플릿 본문(template)과 응답 본문(body)을 구간 단위로 대조한다. top이 있으면 템플릿의 첫 제목은 그 패턴의 응답 제목과 대응하는 템플릿 제목이다.

@@ -15,7 +15,6 @@ CURRENT, PENDING, COMPLETE = "## 현재 진행 작업", "## 미완료 작업 목
 SECTIONS = (CURRENT, PENDING, COMPLETE)
 ITEM = re.compile(rf"^- \[([^\[\]\n]+)\]\(({TASK})/status\.md\)(?:, (계획|구현|완료))?$")
 STAMP = r"(\d{4}\.\d\d\.\d\d \d\d:\d\d:\d\d)"
-LEGACY_STAGES = {"착수": "계획", "조사": "계획", "진행": "구현"}
 REASON_INDEX_SECTION = f"{TASK_INDEX_REL}: `{CURRENT}` 절만 편집하고 다른 절과 HTML 주석은 유지하십시오."
 REASON_INDEX_LINE = (f"{TASK_INDEX_REL}: `{CURRENT}` 절에는 `- [<작업명>](<작업-id>/status.md), <작업 단계>` 형식의 "
                      "줄 하나만 쓰십시오.")
@@ -88,7 +87,7 @@ def status_row(root: Path, task: str) -> tuple[str, str, str, str]:
     text = path.read_text(encoding="utf-8-sig") if path.is_file() else ""
     title = re.search(r"(?m)^# (.+)$", text)
     stage = re.search(r"(?m)^- 작업 단계:[ \t]*(\S+)", text)
-    phase = LEGACY_STAGES.get(stage[1], stage[1]) if stage else "계획"
+    phase = stage[1] if stage else "계획"
     fallback = f"{task[:4]}.{task[4:6]}.{task[6:8]} {task[9:11]}:{task[11:13]}:{task[13:15]}"
     created = re.search(rf"(?m)^- 생성 시각: {STAMP}$", text)
     finished = re.search(rf"(?m)^- 완료 시각: {STAMP}$", text)
