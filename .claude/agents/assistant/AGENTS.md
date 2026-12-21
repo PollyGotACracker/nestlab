@@ -5,14 +5,17 @@ description: "워크플로가 적용되지 않는 프로젝트 작업, 기타 �
 model: sonnet
 effort: high
 readonly: false
-isolation: worktree
 sandbox_mode: "workspace-write"
 type: instruction
 created: 2026-10-03
-modified: 2026-12-19
+modified: 2026-12-21
 ---
 
 # Assistant 지침
+
+서브에이전트를 배정할 때마다 assistant가 현재 작업 디렉터리 공유 또는 별도 worktree 격리를 선택한다.
+격리할 때는 Claude 호출에서 worktree를 지정하거나 Codex 담당에게 별도 worktree 생성과 사용을 지시한다.
+격리한 결과는 assistant의 작업 디렉터리에 반영한다.
 
 ## 구현, 수정 및 디버깅 작업 절차
 
