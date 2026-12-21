@@ -320,7 +320,7 @@ def build_request_system_prompt(
     for agent in agents:
         if agent.name == self_name:
             continue
-        tools = role_tool_names(agent.role, archive_repository)
+        tools = role_tool_names(agent.role)
         tool_text_part = f", 전용 도구: {', '.join(tools)}" if tools else ""
         identity = read_soul_identity(canonical_role_dir(root, agent.role) / "SOUL.md")
         identity_part = "".join(f", {item}" for item in identity)
@@ -394,16 +394,12 @@ def build_request_system_prompt(
     )
 
 
-# Discord 공통 규칙은 COMMON_RULES_FILE 본문(frontmatter 제외)의 첫 가로선 앞까지에 서식 예시 문서 본문(frontmatter 제외)을 이어 붙인 값이다.
-# 본문에 가로선이 없으면 본문 전체를 쓴다.
+# 저장소 루트의 공통 지침에서 frontmatter를 빼고 첫 가로선 앞까지의 본문을 반환한다. 가로선이 없으면 본문 전체이다.
 def read_common_rules(root: Path) -> str:
     text = (root / COMMON_RULES_FILE).read_text(encoding="utf-8").strip()
     if text.startswith("---"):
         text = text.split("---", 2)[2].strip()
-    text = re.split(r"^---[ \t]*$", text, maxsplit=1, flags=re.MULTILINE)[0].strip()
-    if body.startswith("---"):
-        body = body.split("---", 2)[2].strip()
-    return text + "\n\n" + body
+    return re.split(r"^---[ \t]*$", text, maxsplit=1, flags=re.MULTILINE)[0].strip()
 
 
 # 채팅은 `## 문장 규칙` 절(하위 `###` 절 포함)을 시스템 프롬프트 대신 턴 프롬프트 끝에 둔다.

@@ -235,7 +235,7 @@ curl -fsSL https://claude.ai/install.sh | bash
   줄바꿈이 섞이거나 인증 코드를 저장한 토큰은 `401 Invalid bearer token`으로 거부된다.
 
 3. 토큰을 소유자만 읽을 수 있는 파일에 저장한다.
-   아래 명령은 `Ctrl+D`를 누를 때까지 입력을 기다린다.
+   아래 커맨드는 `Ctrl+D`를 누를 때까지 입력을 기다린다.
 
 ```bash
 umask 077; mkdir -p ~/.config/discord-bot

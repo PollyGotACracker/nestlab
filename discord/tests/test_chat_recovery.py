@@ -7,7 +7,6 @@ import importlib
 import logging
 import sys
 import unittest
-from collections import OrderedDict
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
@@ -320,7 +319,7 @@ class ConversationTraceTests(unittest.IsolatedAsyncioTestCase):
         await lock.acquire()
         runtime.add_pending(1, 300, 7)
         task = asyncio.create_task(bot.run_chat_conversation(
-            runtime, 1, starter_name="jelly", seed=300, autonomous=False,
+            runtime, 1, starter_name="jelly", autonomous=False,
             user_message=True, trigger_message_id=300,
         ))
         await asyncio.sleep(0)
@@ -338,14 +337,13 @@ class ConversationTraceTests(unittest.IsolatedAsyncioTestCase):
         runtime.config.chat.turn_delay_seconds = 0
         runtime.clients = {"jelly": SimpleNamespace(_handle_chat_turn=AsyncMock(return_value="stop"))}
         with self.assertLogs("agent_team", logging.INFO) as captured:
-            await bot.run_chat_conversation(runtime, 1, starter_name="jelly", seed="x", autonomous=False)
+            await bot.run_chat_conversation(runtime, 1, starter_name="jelly", autonomous=False)
         self.assertTrue(any("reason=model_stop" in line and "conversation=" in line for line in captured.output))
 
 
 class PromptLocationTests(unittest.TestCase):
     # 턴 프롬프트 파일을 감시하고 재확인 규약을 담는지 확인한다.
     def test_turn_prompt_is_watched_and_contains_recheck_contract(self) -> None:
-        prompt = (DISCORD_ROOT / "prompts" / "TURN.md").read_text(encoding="utf-8")
         with patch.object(prompts_module, "canonical_role_dir", return_value=DISCORD_ROOT):
             with patch.object(Path, "stat", autospec=True) as stat:
                 stat.return_value = SimpleNamespace(st_mtime_ns=1, st_size=1)

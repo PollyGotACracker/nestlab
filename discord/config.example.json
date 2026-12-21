@@ -73,8 +73,6 @@
     "prompt_max_items": 5,
     "prompt_max_chars": 1500,
     "search_max_results": 10,
-    "persona_prompt_max_items": 5,
-    "persona_prompt_max_chars": 1000,
     "persona_setting_max_chars": 1000
   },
   "agents": [

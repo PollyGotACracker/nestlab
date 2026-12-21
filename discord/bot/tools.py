@@ -17,7 +17,6 @@ from config import (
     POLL_QUESTION_MAX,
     THREAD_NAME_MAX,
     AgentConfig,
-    ArchiveRepositoryConfig,
     log,
     tool_text,
 )
@@ -420,7 +419,7 @@ ROLE_TOOL_BUILDERS = {
 
 
 # 역할에 실제로 붙는 전용 도구 이름을 반환한다. 도구 연결부와 같은 조건을 쓴다.
-def role_tool_names(role: str, archive_repository: "ArchiveRepositoryConfig | None") -> list[str]:
+def role_tool_names(role: str) -> list[str]:
     # 역할별 도구 이름을 정한다.
     if role == "director":
         names = ["mcp__director__poll_create"] if hasattr(discord, "Poll") else []

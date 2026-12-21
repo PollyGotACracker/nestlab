@@ -228,8 +228,6 @@ class MemoryConfig:
     prompt_max_items: int = 5
     prompt_max_chars: int = 1500
     search_max_results: int = 10
-    persona_prompt_max_items: int = 5
-    persona_prompt_max_chars: int = 1000
     persona_setting_max_chars: int = 1000
 
 
@@ -334,7 +332,7 @@ class Config:
         raw = json.loads(path.read_text(encoding="utf-8"))
         unknown = sorted(key for key in raw if key not in CONFIG_TOP_LEVEL_KEYS)
         if unknown:
-            raise ValueError(f"알 수 없는 설정 키: {', '.join(unknown)}. 채팅 채널은 chat_channels에 적는다.")
+            raise ValueError(f"알 수 없는 설정 키: {', '.join(unknown)}")
         request_items = raw.get("request_channels", [])
         request_channels: set[int] = set()
         channel_models: dict[int, dict[str, str]] = {}
@@ -397,13 +395,7 @@ class Config:
                 + ", ".join(str(v) for v in sorted(overlap))
             )
 
-        # 더 이상 쓰지 않는 chat 설정을 막고 설정 절을 읽는다.
-        chat_raw = raw.get("chat", {})
-        if "auto_conversations_per_day" in chat_raw:
-            raise ValueError(
-                "chat.auto_conversations_per_day는 더 이상 쓰지 않습니다. "
-                "chat_channels의 각 항목에 per_day로 적으세요."
-            )
+        # 설정 절을 읽는다.
         settings = load_settings_sections(raw)
 
         # 보관 저장소 설정을 읽는다.
