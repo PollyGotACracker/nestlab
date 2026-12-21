@@ -1,0 +1,67 @@
+{
+  "terminal.integrated.profiles.windows": {
+    "Nestlab Bash": {
+      "source": "Git Bash",
+      "args": [
+        "--rcfile",
+        "${workspaceFolder}/shared/terminal/start_shell.sh",
+        "-i"
+      ],
+      "env": {
+        "CHERE_INVOKING": "1",
+        "MSYSTEM": "MINGW64"
+      },
+      "icon": "terminal-bash",
+      "overrideName": false
+    }
+  },
+  "terminal.integrated.defaultProfile.windows": "Nestlab Bash",
+  "terminal.integrated.profiles.osx": {
+    "Nestlab Bash": {
+      "path": "bash",
+      "args": [
+        "--rcfile",
+        "${workspaceFolder}/shared/terminal/start_shell.sh",
+        "-i"
+      ],
+      "icon": "terminal-bash",
+      "overrideName": false
+    }
+  },
+  "terminal.integrated.defaultProfile.osx": "Nestlab Bash",
+  "terminal.integrated.tabs.title": "${sequence}",
+  "terminal.integrated.cursorStyle": "underline",
+  "terminal.integrated.cursorBlinking": true,
+  "terminal.integrated.lineHeight": 1.22,
+  "terminal.integrated.tabs.hideCondition": "never",
+  "terminal.integrated.tabs.location": "left",
+  "terminal.integrated.minimumContrastRatio": 5,
+  "workbench.colorCustomizations": {
+    "terminal.background": "#282421",
+    "terminal.foreground": "#FFF6F3",
+    "terminalCursor.foreground": "#FFE7C1",
+    "terminalCursor.background": "#282421",
+    "terminal.selectionBackground": "#98866D88",
+    "terminal.inactiveSelectionBackground": "#A69C8644",
+    "terminal.border": "#908F88",
+    "terminal.tab.activeBorder": "#FFE7C1",
+    "terminal.findMatchBackground": "#B96A4F88",
+    "terminal.findMatchHighlightBackground": "#A47A4C66",
+    "terminal.ansiBlack": "#BFB3AA",
+    "terminal.ansiRed": "#FFA99D",
+    "terminal.ansiGreen": "#B4EAAF",
+    "terminal.ansiYellow": "#FFE09A",
+    "terminal.ansiBlue": "#9DDBFF",
+    "terminal.ansiMagenta": "#E3B9FF",
+    "terminal.ansiCyan": "#98E7DC",
+    "terminal.ansiWhite": "#EFE6E2",
+    "terminal.ansiBrightBlack": "#C2BDB6",
+    "terminal.ansiBrightRed": "#FFC2B7",
+    "terminal.ansiBrightGreen": "#DCFBD5",
+    "terminal.ansiBrightYellow": "#FFE7C1",
+    "terminal.ansiBrightBlue": "#D4F3FF",
+    "terminal.ansiBrightMagenta": "#EAD5FF",
+    "terminal.ansiBrightCyan": "#BEFFF5",
+    "terminal.ansiBrightWhite": "#FFF6F3"
+  }
+}

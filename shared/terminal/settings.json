@@ -1,0 +1,33 @@
+{
+  "workbench.colorTheme": "Default Light Modern",
+  "workbench.startupEditor": "none",
+  "workbench.secondarySideBar.defaultVisibility": "hidden",
+  "workbench.activityBar.location": "hidden",
+  "workbench.editor.showTabs": "none",
+  "workbench.editor.editorActionsLocation": "hidden",
+  "workbench.statusBar.visible": false,
+  "window.commandCenter": false,
+  "window.menuBarVisibility": "toggle",
+  "window.restoreWindows": "none",
+  "chat.disableAIFeatures": true,
+  "workbench.colorCustomizations": {
+    "titleBar.activeBackground": "#908F88",
+    "titleBar.inactiveBackground": "#C2BDB6",
+    "titleBar.activeForeground": "#201D19",
+    "titleBar.inactiveForeground": "#493F38",
+    "editor.background": "#FFF6F3",
+    "editorGroupHeader.noTabsBackground": "#908F88",
+    "editorGroupHeader.tabsBackground": "#908F88",
+    "panel.background": "#EFE6E2",
+    "terminal.background": "#FFF6F3",
+    "terminal.foreground": "#493F38",
+    "terminalCursor.foreground": "#A64235",
+    "terminal.selectionBackground": "#DDD1A0",
+    "terminal.ansiRed": "#AD362D",
+    "terminal.ansiGreen": "#23712C",
+    "terminal.ansiBlue": "#005E99",
+    "terminal.ansiYellow": "#805F00",
+    "terminal.ansiCyan": "#216C70",
+    "terminal.ansiMagenta": "#864277"
+  }
+}

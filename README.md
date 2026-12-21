@@ -1,6 +1,6 @@
 # NESTLAB
 
-![party_parrots](/assets/party_parrots_pixel_small.png)
+![party_parrots](assets/party_parrots_pixel_small.png)
 
 에이전트 기반 개발 환경 및 운영 자산 관리 저장소  
 Obsidian 기반 지식저장소: [Nodebase](https://github.com/PollyGotACracker/nodebase)
@@ -33,7 +33,6 @@ Obsidian 기반 지식저장소: [Nodebase](https://github.com/PollyGotACracker/
 - nodebase/: pepper
 
 에이전트는 Git bash에서 다음과 같이 호출할 수 있다.
-한다.
 
 ```bash
 # claude code
@@ -87,6 +86,8 @@ Discord 채널의 웹훅 봇 목록
 - [에이전트 연결](docs/setup.md#에이전트-연결)
 - [스킬 연결](docs/setup.md#스킬-연결)
 - [작업 선택과 단계 진행](docs/workflow.md)
+- [터미널 테마 설치](docs/terminal-theme.md)
+- [작업 상태줄 보기](docs/statusline.md)
 
 ## 환경별 연결
 
