@@ -1,5 +1,4 @@
 """검사 대상 및 허용 범위 설정, 패턴, 위반 종류 이름이다.
-
 ROOT는 이 저장소 폴더 최상위 경로이다.
 """
 from __future__ import annotations
@@ -18,8 +17,6 @@ TARGET_PATTERNS = [
     "AGENTS.md",
     "AGENTS.global.md",
     f"{paths.AGENT_REL}/*/AGENTS.md",
-    f"{paths.AGENT_REL}/*/MAIN.md",
-    f"{paths.AGENT_REL}/*/SUB.md",
     "discord/prompts/*.md",
     paths.SKILL_GLOB,
     "hooks/**/*.py",

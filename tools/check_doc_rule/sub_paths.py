@@ -98,13 +98,3 @@ def path_exists(candidate: str, base_dir: Path, names: set[str]) -> bool:
         single_path_exists(pattern, base_dir, names)
         for pattern in expand_braces(candidate)
     )
-
-
-# 저장소 루트나 문서 폴더 기준으로 파일을 찾는다.
-# 파일이 없으면 None이다.
-def resolve_file(candidate: str, base_dir: Path) -> Path | None:
-    for base in (ROOT, base_dir):
-        path = base / candidate
-        if path.is_file():
-            return path
-    return None

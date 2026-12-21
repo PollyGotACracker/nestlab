@@ -44,7 +44,7 @@ def read_headings(path: Path, cache: dict[Path, set[str]]) -> set[str]:
 # 그런 경로가 없으면 현재 파일, 추가 파일, 템플릿 파일을 차례로 찾는다.
 # 적힌 .md 경로가 있으면 None을 반환한다. 지침은 다른 파일의 절을 참조하지 않기 때문이다.
 def section_targets(
-    line: str, ref_start: int, current: Path, names: set[str]
+    line: str, ref_start: int, current: Path
 ) -> list[Path] | None:
     # 참조 앞에 적힌 가장 가까운 .md 경로를 찾는다.
     target_token = None
