@@ -15,13 +15,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "check_tool_use"))
 from allow_approved_request import in_allow_list, task_docs_command
 from sub_approval import WRITE_STAGES, approved, check_agent_call, sync_stage, user_message
 from sub_call import is_followup, is_spawn
-from sub_docs import project_root
+from sub_docs import project_root, section
 from sub_input import check_input, research_retry_reason, send_message_reason
 from sub_role import director_main, main_session, resolve_role, project_session
 from sub_path import check_paths
 from sub_scope import check_write
 from sub_question import WAITING_HEAD, check_question, waiting_messages
-from sub_session import QUESTION_TOOLS, session_path
+from sub_session import QUESTION_TOOLS, read_session, session_path, turn, user_messages
 from sub_write import (APPROVAL_RETRY, RETRY, SHELLS, bash_command, bash_write_reason, command_parts, description_reason,
                        git_write_reason, interpreter_kind, is_write_bash, prompt_reason, targets)
 from sub_gate import call_reason
@@ -65,7 +65,42 @@ def director_write_reason(command: str, cwd: str | Path | None = None) -> str | 
     return f"{reason} {REASON_EDIT_GUIDE}" if reason else None
 
 
-REASON_SCRIPT = "승인 전에는 허용 목록 밖 python, node 스크립트를 실행할 수 없습니다. " + APPROVAL_RETRY
+REASON_SCRIPT = ("승인 전에는 허용 목록 밖 python, node 스크립트를 실행할 수 없습니다. "
+                 "계획 단계의 사전 테스트는 common-measure의 방법에 단독 커맨드를 백틱으로 표시하고 "
+                 "승인 직후 각 커맨드를 그대로 한 번씩 실행하십시오. " + APPROVAL_RETRY)
+
+
+# 직전 사전 테스트 요청의 방법에 명시한 단독 스크립트 커맨드만 현재 승인 턴에 한 번 허용한다.
+def approved_measure(data: dict, command: str) -> bool:
+    if not re.fullmatch(r"(?:python3?|py|node)(?:\.exe)? [\w./ -]+", command) or interpreter_kind(command) != "script":
+        return False
+    entries = read_session(data.get("transcript_path") or "")
+    user, _, after = turn(entries)
+    if not re.fullmatch(r"(?:사전 동적 테스트 )?승인[.!~]*", user.strip()) or user_messages(after):
+        return False
+    # 도구 호출이 이미 대화 기록에 있으면 현재 호출 ID만 제외한다.
+    for entry in after:
+        if entry.get("broken"):
+            return False
+        for call_id, (name, args) in zip(entry["ids"], entry["calls"]):
+            if call_id and call_id == data.get("tool_use_id"):
+                continue
+            if name in SHELLS and bash_command({"tool_input": args}) == command:
+                return False
+    before = entries[:len(entries) - len(after) - 1]
+    last = next((e for e in reversed(before) if e["text"].strip() or e.get("broken")), None)
+    if not last or last["role"] != "assistant":
+        return False
+    shown = last["text"].strip().replace("\r\n", "\n")
+    if not shown.startswith("[common: measure]\n") or "<!--" in shown or "```" in shown:
+        return False
+    for item in re.split(r"(?m)^- ", section(shown, "동적 테스트 항목"))[1:]:
+        if re.search(r"(?m)^  - 시점: 사전$", item):
+            method = re.search(r"(?m)^  - 방법: (.+)$", item)
+            if method and f"`{command}`" in method[1]:
+                return True
+    return False
+
 
 # 하위 커맨드 중 허용 목록 밖 python, node 스크립트(파일, 모듈) 실행이 있으면 사유를 반환한다. 아니면 None이다.
 def script_reason(command: str, cwd: str | Path | None = None) -> str | None:
@@ -146,6 +181,8 @@ def check(data: dict, runner: str) -> str | None:
         turn_approved = stage in WRITE_STAGES if stage else approved(user_message(data, runner))
         write = director_write_reason(command, data.get("cwd")) if director_main(data) else None
         before = git_write_reason(command) or script_reason(command, data.get("cwd")) if director_main(data) and not turn_approved else None
+        if before == REASON_SCRIPT and stage == "계획" and approved_measure(data, command):
+            before = None
         reason = write or before or description_reason(data, runner)
         if reason:
             return reason

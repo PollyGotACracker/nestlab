@@ -13,24 +13,29 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "check_workflow_respons
 from sub_docs import project_root
 from sub_paths import TASK_REL
 from sub_role import director_main, main_session
-from sub_session import session_path
+from sub_session import claude_stop, session_path
 from sub_task_index import selected_status
 
 LIMIT = 200_000
+CONTEXT_REASON = f"컨텍스트가 {LIMIT:,} 토큰 이상입니다. 대화에만 있는 작업 정보를"
 
 
-# 마지막 사용량의 컨텍스트 토큰 합계를 반환한다. 누적 사용량은 제외한다.
-def context_tokens(path: str, runner: str) -> int:
-    total = 0
+# 마지막 사용량과 현재 초과 구간의 Claude 작업 기록 지시 여부를 반환한다.
+def context_usage(path: str, runner: str) -> tuple[int, bool]:
+    total, notified = 0, False
     try:
         with open(path, encoding="utf-8") as stream:
             for line in stream:
                 row = json.loads(line)
                 if runner == "claude" and row.get("type") == "assistant":
                     usage = (row.get("message") or {}).get("usage")
-                    if isinstance(usage, dict):
+                    if isinstance(usage, dict) and usage:
                         total = sum(usage.get(key, 0) or 0 for key in (
                             "input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"))
+                        if total < LIMIT:
+                            notified = False
+                elif runner == "claude" and claude_stop(row).startswith(CONTEXT_REASON):
+                    notified = True
                 elif runner == "codex" and row.get("type") == "event_msg":
                     payload = row.get("payload") or {}
                     if payload.get("type") == "token_count":
@@ -38,8 +43,8 @@ def context_tokens(path: str, runner: str) -> int:
                         if isinstance(usage, dict):
                             total = usage.get("total_tokens", 0) or 0
     except (OSError, ValueError, TypeError, AttributeError):
-        return 0
-    return total
+        return 0, False
+    return total, notified
 
 
 # 색인의 현재 진행 작업이 미완료이면 (저장소 기준 작업 폴더 경로, 작업 단계) 하나를 담은 목록을 반환한다.
@@ -61,15 +66,20 @@ NOTICE = f"컨텍스트가 {LIMIT:,} 토큰 이상입니다. 사용자가 compac
 def check(data: dict, runner: str = "claude") -> tuple[str | None, str | None]:
     path = session_path(data, runner)
     data = {**data, "transcript_path": path}
-    if data.get("stop_hook_active") or not main_session(data) or context_tokens(path, runner) < LIMIT:
+    if data.get("stop_hook_active") or not main_session(data):
+        return None, None
+    total, notified = context_usage(path, runner)
+    if total < LIMIT:
         return None, None
     if not director_main(data):
         return None, NOTICE
     opened = open_statuses(data)
     if opened and opened[0][1] == "구현":
         return None, None
+    if notified:
+        return None, NOTICE
     docs = [d for d, _ in opened]
-    lines = [f"컨텍스트가 {LIMIT:,} 토큰 이상입니다. 대화에만 있는 작업 정보를 현재 진행 중인 작업 폴더의 문서에 기록하십시오.\n현재 작업 폴더가 없는 경우 관련 지침 또는 스킬에 따라 작업 폴더를 생성하십시오."]
+    lines = [f"{CONTEXT_REASON} 현재 진행 중인 작업 폴더의 문서에 기록하십시오.\n현재 작업 폴더가 없는 경우 관련 지침 또는 스킬에 따라 작업 폴더를 생성하십시오."]
     for d in docs:
         lines += [f"- 작업 폴더: {d}",
                   "  - 사용자 지시와 다음 작업: status.md의 작업 경과 절"]

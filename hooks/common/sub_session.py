@@ -66,18 +66,26 @@ def agent_transcript(data: dict) -> str:
     return ""
 
 
+# Claude의 Stop 차단 사유를 반환한다. 다른 이벤트이면 빈 문자열이다.
+def claude_stop(row: dict) -> str:
+    att = row.get("attachment")
+    if row.get("type") != "attachment" or not isinstance(att, dict) or att.get("type") != "hook_blocking_error":
+        return ""
+    if att.get("hookEvent") == "Stop" or att.get("hookEventName") == "Stop" or str(att.get("hookName") or "").startswith("Stop"):
+        error = att.get("blockingError")
+        error = error.get("blockingError") if isinstance(error, dict) else error
+        return error if isinstance(error, str) else ""
+    return ""
+
+
 # Claude transcript 한 줄을 {role, text, calls, results, ids, replies} 항목으로 바꾼다. 하네스가 넣은 항목은 None이다.
 # ids는 calls와 같은 순서의 호출 id, replies는 {호출 id: {질문 문장: 답}}이다.
 def _claude_entry(d: dict) -> dict | None:
     # 작업 도중 보낸 사용자 메시지는 queued_command attachment의 prompt에 남으므로 사용자 항목으로 읽는다.
     att = d.get("attachment")
-    if d.get("type") == "attachment" and isinstance(att, dict) and att.get("type") == "hook_blocking_error":
-        if att.get("hookEvent") == "Stop" or att.get("hookEventName") == "Stop" or str(att.get("hookName") or "").startswith("Stop"):
-            error = att.get("blockingError")
-            error = error.get("blockingError") if isinstance(error, dict) else error
-            if isinstance(error, str) and error:
-                return {"role": "harness", "text": "", "calls": [], "results": [], "ids": [], "replies": {},
-                        "stop": {"reason": error, "turn_id": None, "create_time": d.get("timestamp")}}
+    if error := claude_stop(d):
+        return {"role": "harness", "text": "", "calls": [], "results": [], "ids": [], "replies": {},
+                "stop": {"reason": error, "turn_id": None, "create_time": d.get("timestamp")}}
     if d.get("type") == "attachment" and isinstance(att, dict) and att.get("type") == "queued_command":
         # commandMode가 prompt인 항목만 사용자 메시지이다. task-notification 등은 하네스 항목이다.
         if (att.get("commandMode") or d.get("commandMode")) != "prompt":

@@ -15,6 +15,7 @@ HOOKS = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(HOOKS), str(HOOKS / "common"), str(HOOKS / "check_tool_use"), str(HOOKS.parent / "shared" / "tools")]
 
 import check_workflow_response as stop_hook
+import check_context_size as context_hook
 import check_response_quality as quality
 import check_tool_use as tool_hook
 import record_workflow_stage as prompt_hook
@@ -231,7 +232,7 @@ class CrossHooks(unittest.TestCase):
         fields = ["3", "첫째: 원문", "목표: 그대로", "1", "둘째", "둘째 목표"]
         report = response_text(self.root, "plan-request", json.dumps(fields))
         self.assertRegex(report, r"(?s)^\[plan: request\]\n\n## 📌 안내: .*\n\n## 요구사항 목록\n\n- 요구사항 3\. ")
-        rows = [user("시작"), agent(report), user("계속")]
+        rows = [user("시작"), agent("안녕하세요.\n\n" + report), user("계속")]
         data = {"prompt": "계속", "cwd": str(self.root), "agent_type": "director",
                 "transcript_path": self.transcript(rows)}
         prompt_hook.decide(data)
@@ -365,13 +366,59 @@ class CrossHooks(unittest.TestCase):
         data = {"prompt": "승인", "cwd": str(self.root), "transcript_path": self.transcript(rows)}
         self.assertIsNone(prompt_hook.record_confirmation(data))
 
+    # 같은 초과 구간에서는 작업 기록 지시만 생략하고 기준 미만으로 내려간 뒤에는 다시 지시한다.
+    def test_context_reminder_after_compaction(self):
+        high = {"type": "assistant", "message": {"usage": {"input_tokens": 200000}}}
+        low = {"type": "assistant", "message": {"usage": {"input_tokens": 9000}}}
+        data = {"cwd": str(self.root), "agent_type": "director", "transcript_path": self.transcript([high])}
+        reason, notice = context_hook.check(data)
+        self.assertIn("작업 정보를", reason)
+        stop = {"type": "attachment", "attachment": {"type": "hook_blocking_error", "hookName": "Stop",
+                "blockingError": {"blockingError": reason}}}
+        for rows, expected in [([high, stop, high], (None, notice)), ([high, stop, low], (None, None)),
+                               ([high, stop, low, high], (reason, notice))]:
+            data["transcript_path"] = self.transcript(rows)
+            self.assertEqual(context_hook.check(data), expected)
+
+    # 컨텍스트 기록 뒤 같은 턴의 확정 요청에 일부 승인과 폐기를 적용한다.
+    def test_context_followup_decisions(self):
+        two = self.proposal + "\n\n" + self.proposal.split("\n", 1)[1].replace(
+            "## 구현안 1. 값", "## 구현안 2. 둘째").replace("요구사항 1. 값", "요구사항 3. 셋째")
+        stop = {"type": "attachment", "attachment": {"type": "hook_blocking_error", "hookName": "Stop",
+                "blockingError": {"blockingError": "컨텍스트가 200,000 토큰 이상입니다. 대화에만 있는 작업 정보를 기록하십시오."}}}
+        prompt = "요구사항 3 폐기\n1 승인"
+        notice = agent("작업 경과를 기록했습니다. 위 구현안의 확정을 기다리고 있습니다.")
+        rows = [user("시작"), agent(two), stop]
+        data = {"prompt": prompt, "cwd": str(self.root)}
+        for tail in ([agent("앞의 구현안을 철회합니다.")], [user("계속"), notice],
+                     [agent("[plan: design]\n\n다른 구현안의 확정을 기다립니다.")]):
+            data["transcript_path"] = self.transcript(rows + tail + [user(prompt)])
+            self.assertIsNone(prompt_hook.record_confirmation(data))
+        data["transcript_path"] = self.transcript(rows + [notice, user(prompt)])
+        self.assertEqual(prompt_hook.record_confirmation(data),
+                         prompt_hook.RECORDED_CONFIRMATION.format(task=TASK, count=1, dropped=1))
+        items = sub_docs.requirement_items((self.folder / "status.md").read_text(encoding="utf-8"))
+        self.assertEqual({n: v[2] for n, v in items.items()}, {1: "확정", 3: "폐기"})
+        spec = (self.folder / "spec.md").read_text(encoding="utf-8")
+        self.assertEqual(re.findall(r"(?m)^### 구현안 (\d+)\.", spec), ["1"])
+
+    # 안내 뒤 본문만 기록하고 코드 예시와 다른 서식은 제외한다.
+    def test_intro_before_form(self):
+        for text in ("예시\n```markdown\n" + self.proposal + "\n```", "[plan: design]\n" + self.proposal):
+            self.assertIsNone(self.prompt("승인", text))
+        self.assertEqual(self.prompt("승인", "아래 구현안을 확인하십시오.\n\n" + self.proposal),
+                         prompt_hook.RECORDED_CONFIRMATION.format(task=TASK, count=1, dropped=0))
+        self.assertEqual(self.prompt("요구사항 1 폐기", "안내입니다.\n\n" + self.proposal),
+                         prompt_hook.RECORDED_CONFIRMATION.format(task=TASK, count=0, dropped=1))
+        self.assertNotIn("### 구현안 1.", (self.folder / "spec.md").read_text(encoding="utf-8"))
+
     # 구현안 두 개 뒤 승인은 두 요구사항을 기록하고, 승인이 없는 메시지는 구현 문서를 바꾸지 않는다.
     def test_confirmation_needs_approval(self):
         two = self.proposal + "\n\n" + self.proposal.split("\n", 1)[1].replace("## 구현안 1. 값", "## 구현안 2. 둘째").replace("요구사항 1. 값", "요구사항 2. 둘째")
         spec = self.folder / "spec.md"
         before = spec.read_text(encoding="utf-8")
         self.assertIsNone(self.prompt("2번 기대 결과를 고쳐 주세요", two))
-        for reply in ("미승인", "불승인", "안 승인 !", "1, 2 승인"):
+        for reply in ("미승인", "불승인", "안 승인 !", "1, 2 승인", "요구사항 1, 2 폐기\n승인", "1 2\n승인"):
             self.prompt(reply, two)
             self.assertEqual(spec.read_text(encoding="utf-8"), before, reply)
         self.prompt("1번만 승인", two)
