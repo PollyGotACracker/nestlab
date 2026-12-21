@@ -1,0 +1,31 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Nestlab: 터미널 테마 선택",
+      "type": "process",
+      "command": "node",
+      "args": [
+        "${workspaceFolder}/shared/terminal/select_theme.js",
+        "${input:terminalTheme}"
+      ],
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "silent",
+        "close": true
+      }
+    }
+  ],
+  "inputs": [
+    {
+      "id": "terminalTheme",
+      "type": "pickString",
+      "description": "하단 터미널 색상",
+      "options": [
+        "다크",
+        "라이트",
+        "자동"
+      ]
+    }
+  ]
+}

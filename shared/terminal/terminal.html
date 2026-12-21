@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src @source 'unsafe-inline'; script-src 'nonce-@nonce'">
+<link rel="stylesheet" href="@renderer/css/xterm.css">
+<link rel="stylesheet" href="@local/terminal.css">
+</head>
+<body data-palette='@palette'>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="folder" viewBox="0 0 16 16"><path d="M1 4V2h5l2 2h7v9H1zM1 6h14"/></symbol>
+  <symbol id="shell" viewBox="0 0 16 16"><path d="M2 3l5 5-5 5m6 0h6"/></symbol>
+</svg>
+<header><strong><svg><use href="#shell"/></svg> nestlab</strong><nav></nav><button id="add" title="새 Bash 탭" aria-label="새 Bash 탭">＋</button></header>
+<main>
+<aside>
+  <div class="bar"><svg><use href="#folder"/></svg> 세션</div>
+  <section>
+    <button data-app="bash"><svg><use href="#folder"/></svg>Git Bash</button>
+    <button data-app="claude"><svg><use href="#folder"/></svg>Claude Code</button>
+    <button data-app="codex"><svg><use href="#folder"/></svg>Codex</button>
+    <div id="tree"><b><svg><use href="#folder"/></svg> nestlab</b><div id="list"></div></div>
+  </section>
+</aside>
+<article>
+  <div class="bar"><button id="toggle" aria-label="세션 목록 표시 전환" title="세션 목록 표시 전환">☰</button>
+    <span>nestlab</span> / <b id="title"></b>
+    <button id="smaller" aria-label="글자 축소">−</button><button id="larger" aria-label="글자 확대">＋</button>
+    <button id="close" aria-label="탭 종료" title="탭 종료">×</button>
+  </div>
+  <section id="screen"></section>
+</article>
+</main>
+<footer><span id="state" role="status"></span><span id="size"></span>UTF-8</footer>
+<script nonce="@nonce" src="@renderer/lib/xterm.js"></script>
+<script nonce="@nonce" src="@local/render_terminal.js"></script>
+</body></html>

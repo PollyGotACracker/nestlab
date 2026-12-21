@@ -1,0 +1,12 @@
+{
+  "name": "nestlab-terminal",
+  "displayName": "Nestlab Terminal",
+  "version": "0.1.0",
+  "publisher": "nestlab",
+  "engines": { "vscode": "^1.95.0" },
+  "activationEvents": ["onStartupFinished"],
+  "main": "./open_terminal.js",
+  "contributes": {
+    "commands": [{ "command": "nestlab.openTerminal", "title": "Nestlab: Open Terminal" }]
+  }
+}

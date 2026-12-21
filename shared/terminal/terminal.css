@@ -1,0 +1,55 @@
+/* 화면 디자인은 Retroma(emarpiee, MIT)의 레트로 입체 버튼 스타일을 참고했다. https://github.com/emarpiee/Retroma */
+* {box-sizing:border-box}
+:root {
+  --paper:#f2ebe6;--panel:#c2bdb6;--ink:#493f38;--edge:#605852;--rim:inset 1px 1px #fff9ed,1px 1px #71685d;
+  --button-edge:#382f28;--button-shade:inset -2px -2px #e3ceaf,1px 1px #534a42;--button-pressed:#84786c;--focus:#804629;
+  --header:#908f88;--tab:#afa9a2;--tab-light:#eee4de;--card:#efe6e2;--card-edge:#746e68;--line:#736e69;--muted:#695f56;
+  --screen-edge:#958f8c;--screen-shade:inset 1px 1px 4px #0003,0 1px #fff;--item-shade:inset 1px 1px white,0 2px #dfd0bc;
+  --bash:#dcfbd5;--bash-ink:#19732d;--claude:#ffe0d9;--claude-ink:#a43630;--codex:#d4f3ff;--codex-ink:#005d9b;
+  --tree:#f3e8c9;--tree-ink:#766000;--pick:#ffe7c1;--pick-ink:#804600;--footer-edge:#8c8177
+}
+[data-theme=dark] {
+  --paper:#332d29;--panel:#3a3430;--ink:#efe6e2;--edge:#1c1916;--rim:inset 1px 1px #5a514a,1px 1px #16130f;
+  --button-edge:#14110e;--button-shade:inset -2px -2px #1e1a17,1px 1px #0e0c0a;--button-pressed:#12100d;--focus:#ffbe74;
+  --header:#4a433d;--tab:#3f3833;--tab-light:#5a524b;--card:#302a26;--card-edge:#6b635c;--line:#6b635c;--muted:#bfb3aa;
+  --screen-edge:#6b635c;--screen-shade:inset 1px 1px 4px #0006,0 1px #4a433d;--item-shade:inset 1px 1px #5a514a,0 2px #1e1a17;
+  --bash:#23402a;--bash-ink:#b4eaaf;--claude:#4a2a26;--claude-ink:#ffa99d;--codex:#1f3a4a;--codex-ink:#9ddbff;
+  --tree:#3f3820;--tree-ink:#ffe09a;--pick:#4a3a22;--pick-ink:#ffe7c1;--footer-edge:#6b635c
+}
+body {margin:0;padding:0;height:100vh;background:var(--panel);color:var(--ink);font:13px "Segoe UI","Malgun Gothic",sans-serif;display:flex;flex-direction:column}
+svg {width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linejoin:round;vertical-align:middle}
+button {font:inherit;color:inherit;background:var(--paper);border:1px solid var(--button-edge);box-shadow:var(--button-shade);border-radius:5px;height:26px;min-width:28px;cursor:pointer}
+button:hover {filter:brightness(.95)}
+button:active {box-shadow:inset 1px 1px var(--button-pressed)}
+button:focus-visible {outline:2px solid var(--focus)}
+header,nav,.bar,footer,strong {display:flex;align-items:center;gap:6px}
+header {background:var(--header);padding:6px 10px 0;border-bottom:2px solid var(--edge)}
+strong {padding:5px 12px;background:var(--paper);border:1px solid;border-radius:5px;box-shadow:var(--rim);margin-bottom:6px}
+nav {overflow:auto;scrollbar-width:none;min-height:36px}
+nav button {white-space:nowrap;background:var(--tab);height:36px;padding:0 18px;border-radius:7px 7px 0 0;box-shadow:inset 2px 2px var(--tab-light);border-color:var(--edge);border-bottom:none}
+nav .selected {background:var(--panel);font-weight:bold}
+#add {margin-bottom:5px}
+main {display:flex;gap:12px;padding:12px;min-height:0;flex:1}
+aside,article {background:var(--card);border:2px solid var(--card-edge);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:11px;box-shadow:var(--rim);min-width:0}
+aside {width:218px}
+article {flex:1}
+.bar {background:var(--panel);padding:7px 12px;border:1px solid var(--line);box-shadow:var(--rim);border-radius:8px;min-height:42px}
+aside .bar {justify-content:center}
+.bar span {color:var(--muted)}
+#title {margin-right:auto}
+section {background:var(--paper);border:2px solid var(--screen-edge);box-shadow:var(--screen-shade);border-radius:7px;flex:1;min-height:0;overflow:auto;padding:12px}
+aside button,#tree {display:block;width:100%;text-align:left;margin-bottom:8px;padding:5px;height:auto;border:2px solid;border-radius:6px;box-shadow:var(--item-shade)}
+aside svg {margin-right:5px}
+[data-app=bash] {background:var(--bash);color:var(--bash-ink)}
+[data-app=claude] {background:var(--claude);color:var(--claude-ink)}
+[data-app=codex] {background:var(--codex);color:var(--codex-ink)}
+#tree {background:var(--tree);color:var(--tree-ink);border:3px double;padding:8px 6px}
+#list {border-left:2px dashed;margin:8px 0 0 6px;padding-left:12px}
+#list button {border-width:1px;padding:3px 6px}
+#list .selected {background:var(--pick);color:var(--pick-ink);font-weight:bold}
+#screen {position:relative;overflow:hidden;background:var(--screen)}
+.pane {position:absolute;inset:14px}
+[hidden] {display:none!important}
+footer {padding:3px 14px;border-top:1px solid var(--footer-edge);gap:18px;font-size:12px}
+#state {margin-right:auto}
+@media(max-width:660px){aside{position:absolute;z-index:10;top:115px;bottom:32px}main{padding:5px}strong,.bar span{display:none}}
