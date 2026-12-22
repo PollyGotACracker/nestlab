@@ -114,7 +114,7 @@ def main() -> int:
     workspace = Path(payload.get("cwd") or Path.cwd()).resolve()
     index = local(workspace, workspace / TASK_INDEX_REL)
     if role == "director" and main_session(payload) and index.is_file():
-        sections.append("작업 시작 전 다음 색인의 현재 진행 작업을 확인하고, 다른 작업을 진행하면 "
+        sections.append("작업 전 다음 색인을 확인하고, 다른 작업을 진행하면 "
                         f"{TASK_INDEX_REL}의 `## 현재 진행 작업` 절을 해당 작업 줄로 바꾸십시오.\n"
                         + index.read_text(encoding="utf-8-sig"))
     # 압축 뒤 첫 모델 요청 전에 현재 진행 작업의 다음 작업 줄을 재주입한다. 줄에 기록하지 않은 약속은 재주입되지 않는다.

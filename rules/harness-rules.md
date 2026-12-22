@@ -258,6 +258,8 @@ modified: 2026-12-22
 
 ## 변경 이력
 
+- 2026-12-22: check_tool_use에서 `request_user_input_async` 호출 차단 검사 제거
+- 2026-12-22: hook 출력 메시지에서 차단 사유의 부연 설명을 제거하고 수행할 작업과 필요한 형식만 표시하도록 축약
 - 2026-12-22: check_response_quality에 조사와 파일 변경이 없는 잘못 인정과 사과를 차단하고 재작업이나 원인 조사를 요구하는 검사 추가
 - 2026-12-22: save_subagent_result의 검사 대상을 director가 배정한 실행으로 한정하고 메인 세션 Stop 등록 제거
 - 2026-12-22: check_doc_read 항목의 목적과 차단 사유를 현재 차단 문구에 맞춰 개정

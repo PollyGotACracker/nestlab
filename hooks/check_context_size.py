@@ -79,7 +79,7 @@ def check(data: dict, runner: str = "claude") -> tuple[str | None, str | None]:
     if notified:
         return None, NOTICE
     docs = [d for d, _ in opened]
-    lines = [f"{CONTEXT_REASON} 현재 진행 중인 작업 폴더의 문서에 기록하십시오.\n현재 작업 폴더가 없는 경우 관련 지침 또는 스킬에 따라 작업 폴더를 생성하십시오."]
+    lines = [f"{CONTEXT_REASON} 현재 작업 폴더의 문서에 기록하고, 작업 폴더가 없으면 생성하십시오."]
     for d in docs:
         lines += [f"- 작업 폴더: {d}",
                   "  - 사용자 지시와 다음 작업: status.md의 작업 경과 절"]

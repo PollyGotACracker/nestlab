@@ -40,8 +40,7 @@ def rel(path: Path, root: Path) -> str:
 
 
 REASON_NO_APPROVAL = "사용자 마지막 메시지에 '승인'이 없어 승인 상태를 승인으로 쓸 수 없습니다.\n" + APPROVAL_RETRY
-REASON_UNRESOLVED = ("중단 사유의 `중단 판정 미해결` 줄은 common-stop 중단 판정 요청에 사용자가 후속 작업 번호나 "
-                     "`0. <사용자정의 계획>`으로 답장한 기록이 세션에 있어야 지우거나 바꿀 수 있습니다. " + RETRY)
+REASON_UNRESOLVED = "`중단 판정 미해결` 줄은 사용자가 common-stop 요청에 번호나 `0. <사용자정의 계획>`으로 답한 뒤에만 바꿀 수 있습니다. " + RETRY
 REASON_LOCKED = ("status.md의 일부 내용은 hook만 편집할 수 있습니다. "
                  "지침에 따라 절차를 진행하십시오.")
 LOCKED = ("요구사항 목록",)
@@ -83,8 +82,7 @@ def spec_locked(new: str | None, old: str) -> bool:
     return False
 
 
-REASON_PLAN_LOCKED = ("구현 승인 뒤에는 구현 문서의 `재구현 요청`, `재검증 요청` 밖 절을 고칠 수 없습니다. "
-                      "지침에 따라 절차를 진행하십시오.")
+REASON_PLAN_LOCKED = "구현 승인 뒤에는 구현 문서의 `재구현 요청`, `재검증 요청` 절만 고칠 수 있습니다."
 OPEN_TITLES = ("재구현 요청", "재검증 요청")
 
 
@@ -158,12 +156,9 @@ def placeholder_fill(old: str, new: str) -> bool:
 
 
 EVIDENCE = re.compile(r"\(근거: (검증|사용자) (\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\)")
-REASON_EVIDENCE_REQUIRED = ("구현 문서 `재구현 요청` 절의 새 항목에 `(근거: 검증 시각)` 표시가 없습니다. "
-                            "사용자 근거 항목은 common-stop 재구현 선택지의 번호 답장으로 hook이 기록합니다. log-spec 템플릿을 따르십시오.")
-REASON_EVIDENCE_TIME = "재구현 요청의 근거 시각 `{kind} {stamp}`이 경과 문서 검증 결과의 FAIL 시각과 일치하지 않습니다. log-spec 템플릿을 따르십시오."
-REASON_USER_EVIDENCE = ("`(근거: 사용자 시각)` 재구현 요청 항목은 직접 쓸 수 없습니다. "
-                        "common-stop 후속 작업 선택의 `재구현 요청 <구현안 번호>. <수정 대상 경로>: <수정 위치>: <기대 결과>` "
-                        "항목에 사용자가 번호로 답장하면 hook이 기록합니다.")
+REASON_EVIDENCE_REQUIRED = "`재구현 요청` 절의 새 항목에 `(근거: 검증 시각)`을 표시하십시오. 사용자 근거 항목은 common-stop 번호 답장으로 hook이 기록합니다."
+REASON_EVIDENCE_TIME = "재구현 요청의 근거 시각 `{kind} {stamp}`을 경과 문서 검증 결과의 FAIL 시각과 맞추십시오."
+REASON_USER_EVIDENCE = "`(근거: 사용자 시각)` 항목은 직접 쓸 수 없습니다. common-stop에 `재구현 요청 <구현안 번호>. <수정 대상 경로>: <수정 위치>: <기대 결과>`를 쓰고 번호 답장을 받으십시오."
 
 
 # 경과 문서 검증 결과 절에서 FAIL 줄이 딸린 판정 시각 집합이다. 시각은 `- YYYY-MM-DD HH:MM:SS` 줄 머리이다.
@@ -199,8 +194,7 @@ def evidence_gap(path: Path, new: str | None, old: str) -> str | None:
     return None
 
 
-REASON_BASIS_CODE = ("구현 문서 `재검증 요청` 절의 `판정 기준` 칸에 구현 위치나 코드 식별자(`{value}`)가 있습니다. "
-                     "요구사항 번호와 확인할 동작만 쓰고 위치는 reviewer가 변경 대상 파일의 diff로 찾게 하십시오. log-spec 템플릿을 따르십시오.")
+REASON_BASIS_CODE = "`판정 기준` 칸에서 구현 위치나 코드 식별자(`{value}`)를 빼고 요구사항 번호와 확인할 동작만 쓰십시오."
 # 파일:행, 밑줄이 든 이름, 괄호 호출과 백틱 코드이다. 이름은 ASCII 영문, 숫자, 밑줄만 보고 한글 단어는 제외한다.
 BASIS_CODE = re.compile(r"[A-Za-z0-9_./\\-]+\.[A-Za-z0-9_]+:\d+|[A-Za-z0-9]+_[A-Za-z0-9_]+|[A-Za-z0-9_]+\(|`[^`]+`")
 
@@ -219,8 +213,7 @@ def basis_code(new: str | None, old: str) -> str | None:
 
 
 REASON_SPEC_EARLY = "{items}의 결과가 없어 구현 문서를 쓸 수 없습니다. 모든 요구사항의 확정 또는 폐기를 받은 뒤 쓰십시오."
-REASON_UNCONFIRMED = ("기존 요구 구분 `director 해석 (요구사항 {number})`의 확정 근거가 없어 쓸 수 없습니다. "
-                      "새 해석은 plan-confirmed 구현안으로 표시하고 사용자의 `승인` 메시지로 확인받으십시오.")
+REASON_UNCONFIRMED = "`director 해석 (요구사항 {number})`의 확정 근거가 없습니다. plan-confirmed 구현안으로 사용자 `승인`을 받으십시오."
 REASON_USER_QUOTE = "작업 문서에 사용자 메시지 원문({quote}…)이 들어 있습니다. 요약해서 쓰십시오."
 INTERPRETED = re.compile(r"^\s*(?:- )?요구 구분:\s*director 해석 \(요구사항 (\d+)\)", re.M)
 QUOTE_MIN = 20
@@ -369,7 +362,7 @@ def rules_read(data: dict, doc: str) -> bool:
     return False
 
 
-REASON_REVIEW_LEFT = "진행 중인 작업의 요구사항 목록 또는 사전 동적 테스트 항목({items})이 완료되지 않아 .agent-logs/ 밖에서 쓸 수 없습니다. " + RETRY
+REASON_REVIEW_LEFT = "요구사항 목록과 사전 동적 테스트의 미완료 항목({items})을 끝낸 뒤 .agent-logs/ 밖에 쓰십시오. " + RETRY
 
 
 # 구현 단계의 경과 문서를 반환한다.
@@ -395,12 +388,10 @@ def unreviewed_items(root: Path) -> list[str]:
 REASON_READONLY = "{role}은 읽기 전용입니다. " + RETRY
 REASON_STAGE_LOCKED = "경과 문서의 `작업 단계` 줄은 hook만 기록합니다. 지침에 따라 절차를 진행하십시오."
 REASON_OUTSIDE_LOG = ("사용자 마지막 메시지에 승인 키워드가 없어 메인 세션은 .agent-logs/ 경로만 쓸 수 있습니다. " + APPROVAL_RETRY)
-REASON_OUTSIDE_STAGE = ("경과 문서의 작업 단계가 [{stage}]이므로 메인 세션은 .agent-logs/ 경로만 쓸 수 있습니다. "
-                        "사용자가 첫 줄에 `[implement]`를 쓴 메시지를 보내면 작업 단계가 [구현]으로 기록됩니다.")
-REASON_LOG_PATH = (".agent-logs/ 아래에는 .agent-logs/task/<작업-id>/의 status.md, research.md, refute.md, spec.md와 .agent-logs/incident/<사건-id>.md만 쓸 수 있습니다. "
-                   "대상 경로: {path}")
+REASON_OUTSIDE_STAGE = "[{stage}] 단계의 메인 세션은 .agent-logs/ 경로만 쓸 수 있습니다. 구현하려면 사용자가 첫 줄에 `[implement]`를 써야 합니다."
+REASON_LOG_PATH = ".agent-logs/에는 task/<작업-id>/의 status.md, research.md, refute.md, spec.md와 incident/<사건-id>.md만 쓸 수 있습니다: {path}"
 REASON_SCRIPT_FILE = "승인 전에는 .agent-logs/에 스크립트 파일을 쓸 수 없습니다. 파일을 쓰는 대신 커맨드 출력으로 즉시 처리하십시오."
-REASON_NO_RULES = "{path}를 쓰기 전에 {doc}를 읽지 않았습니다. 문서에서 작업 대상의 목적과 최소 구조를 확인한 뒤 같은 쓰기를 다시 실행하십시오."
+REASON_NO_RULES = "{path}를 쓰기 전에 {doc}를 읽고 다시 실행하십시오."
 SCRIPT_EXT = (".py", ".sh", ".ps1", ".js", ".bat", ".cmd")
 
 

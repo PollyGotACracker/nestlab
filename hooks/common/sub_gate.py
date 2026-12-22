@@ -285,7 +285,7 @@ def check_plan_exit(state: Document) -> None:
 # 경과 문서 원인 분석 항목이 `원인:` 칸이고, 원인이 `없음`이 아니면 근거 내용, 출처, 한계가 채워졌는지 확인한다.
 # 원인이 없는 작업은 `- 원인: 없음` 한 줄로 통과한다. 미달이면 ValueError를 던진다.
 def check_causes(state: Document) -> None:
-    reason = "경과 문서 `원인 분석` 절: `원인:` 칸의 원인, 근거 내용, 출처 또는 한계가 없습니다. 원인이 없으면 `- 원인: 없음`을 쓰십시오."
+    reason = "경과 문서 `원인 분석` 절: `원인:` 칸에 원인, 근거 내용, 출처와 한계를 쓰십시오. 원인이 없으면 `- 원인: 없음`을 쓰십시오."
     try:
         body = state.section("원인 분석")
     except ValueError:
@@ -345,8 +345,7 @@ def transition_reason(new: str | None, old: str, plan: str) -> str | None:
 REQUEST_LINE = re.compile(r"(?m)^[ \t]*구현 승인 요청:[ \t]*`?(\d{8}-\d{6}-[a-z0-9]+(?:-[a-z0-9]+)*)`?[ \t]*$")
 R_REQUEST_NO_DOC = "구현 승인 요청: 작업 {task}의 경과 문서와 구현 문서가 없습니다. 작업 문서 생성이 먼저입니다."
 R_REQUEST_BLANK = "구현 승인 요청: 구현 문서 구현안의 빈 칸부터 채우십시오. 빈 칸: {items}"
-R_REQUEST_PENDING = ("구현 승인 요청: 경과 문서의 요구사항 목록 또는 사전 동적 테스트에 끝나지 않은 항목({items})이 있습니다. "
-                     "요구사항은 plan-confirmed 구현안으로 사용자 `승인`을 받거나 `요구사항 <번호> <번호> 폐기` 답을 받고, 동적 테스트 항목은 상태 `완료`를 기록하십시오.")
+R_REQUEST_PENDING = "구현 승인 요청: 끝나지 않은 항목({items})이 있습니다. 요구사항은 plan-confirmed `승인`이나 `요구사항 <번호> <번호> 폐기` 답을 받고, 동적 테스트는 상태 `완료`를 기록하십시오."
 R_REQUEST_PLAN = "구현 승인 요청: 구현 문서를 log-spec 템플릿대로 채우십시오. 사유: {reason}"
 R_REQUEST_TRANSITION = "구현 승인 요청: 경과 문서에 구현 승인을 기록하면 차단됩니다. 사유: {reason}"
 R_REQUEST_SCOPE = "구현 승인 요청: 경과 문서 구현 승인 범위 절을 채우십시오. 사유: {reason}"
@@ -474,8 +473,8 @@ R_CHECK_CMDS = "검증 계획에 검증 커맨드 목록이 없습니다."
 
 
 R_GAP_LIMIT = "구현 문서 구현안 `{name}`: 한계 칸에 출처와 확인 방법이 없습니다. log-spec 템플릿을 따르십시오."
-R_GAP_KINDS = "구현 문서 구현안 `{name}`: Test Case 표에 차단 또는 허용 행이 없습니다. log-spec 템플릿을 따르십시오."
-R_GAP_FIELDS = "구현 문서 구현안 `{name}`: Test Case 표의 입력, 커맨드 또는 기대 결과 칸이 비어 있습니다. log-spec 템플릿을 따르십시오."
+R_GAP_KINDS = "구현 문서 구현안 `{name}`: Test Case 표에 차단 또는 허용 행을 추가하십시오."
+R_GAP_FIELDS = "구현 문서 구현안 `{name}`: Test Case 표의 입력, 커맨드, 기대 결과 칸을 채우십시오."
 
 
 R_ITEM_FORMAT = "조사 계획의 조사 항목 이름이 `조사 <번호>. <이름>` 형식이 아닙니다."

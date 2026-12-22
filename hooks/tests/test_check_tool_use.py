@@ -186,7 +186,7 @@ class CheckToolUse(unittest.TestCase):
         for command, denied in (("cd .agent-logs/task && cat 20261221-000000-move/status.md", True), ("cd hooks && ls", False)):
             with self.subTest(command=command):
                 reason = tool_hook.check({**data, "tool_input": {"command": command, "description": "판정 시험"}}, "claude")
-                self.assertEqual(bool(reason and "입력 문서가 아닙니다" in reason), denied)
+                self.assertEqual(bool(reason and "대신 입력 문서" in reason), denied)
 
     # 예외 접미사의 env 파일과 공개키는 읽을 수 있고, 실제 값 파일, 접미사가 더 붙은 파일과 보안 폴더나 보안 이름 폴더 안 파일은 막는다.
     def test_secret_exceptions(self):
