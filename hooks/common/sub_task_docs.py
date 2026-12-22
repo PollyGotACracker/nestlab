@@ -46,7 +46,7 @@ def create(root: Path, task: str, title: str, stage: str) -> list[Path]:
         elif path.stem == "research":
             text = text.replace("# 조사 문서: <조사 주제명>", f"# 조사 문서: {title.strip()}", 1)
         try:
-            with path.open("x", encoding="utf-8", newline="\n") as stream:
+            with path.open("x", encoding="utf-8") as stream:
                 stream.write(text + "\n")
         except FileExistsError:
             continue
