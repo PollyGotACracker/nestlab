@@ -8,7 +8,7 @@ modified: 2026-12-22
 
 # 터미널 테마 설치
 
-nestlab 저장소를 VS Code 또는 Cursor로 열면 터미널에 nestlab 프롬프트와 색상이 적용된다(Windows, MacOS).
+nestlab 저장소를 VS Code 또는 Cursor로 열면 터미널에 nestlab 프롬프트와 색상이 적용된다(Windows, macOS).
 
 ## 준비 사항
 
@@ -29,6 +29,19 @@ nestlab 저장소를 VS Code 또는 Cursor로 열면 터미널에 nestlab 프롬
 | 탭 아이콘 | 정육면체 모양의 Bash 아이콘(`terminal-bash`)          |
 | 커서 모양 | 깜박이는 밑줄                                         |
 | 상태 원   | 커맨드 왼쪽의 실행 상태 원 숨김                       |
+
+프롬프트는 정보 줄과 입력 줄(`›`) 두 줄로 표시된다.
+
+```text
+<저장소 폴더>\hooks git:master exit:1
+›
+```
+
+- `git:<브랜치>`는 git 저장소 안에서만 표시한다.
+- `exit:<코드>`는 직전 커맨드가 실패했을 때 그 종료 코드를 표시한다.
+
+터미널 탭 제목은 대기 중에는 `bash`, `claude` 또는 `codex` 실행 중에는 CLI 이름을 표시한다.
+`claude agent <이름>`, `codex agent <이름>`처럼 에이전트를 지정해 실행하면 `claude-<이름>`, `codex-<이름>`으로 표시한다.
 
 이미 열려 있던 터미널은 닫고 새로 연다.
 
@@ -81,4 +94,6 @@ python tools/set_terminal.py install
 |    macOS     | `~/Library/Application Support/Code/User/settings.json`   |
 |    macOS     | `~/Library/Application Support/Cursor/User/settings.json` |
 
-사용자 설정 파일에 주석이 있으면 지운 뒤 실행한다.
+- 터미널 설정과 터미널 색상은 저장소 값으로 바뀌고, 사용자 설정의 다른 항목은 유지된다.
+- 편집기 사용자 폴더가 없으면 해당 편집기를 건너뛴다.
+- 사용자 설정 파일에 주석이 있으면 지운 뒤 실행한다.
