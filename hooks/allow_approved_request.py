@@ -139,9 +139,8 @@ def decide(data: dict, runner: str) -> str | dict | None:
     return "allow"
 
 
-REASON_GIT_ORIGIN = ("원본 checkout에서는 git rm, git checkout, git mv를 실행할 수 없습니다. "
-                     "삭제는 rm으로, 내용 변경은 Edit로 처리하고 linked worktree 안에서만 git 쓰기를 실행하십시오.")
-REASON_GIT_C = "구현 담당은 git -C로 다른 경로를 지정할 수 없습니다. linked worktree 안에서 git 인자 없이 실행하십시오."
+REASON_GIT_ORIGIN = "git rm, git checkout, git mv는 linked worktree에서만 실행하십시오. 원본 checkout에서는 rm과 Edit를 사용하십시오."
+REASON_GIT_C = "git -C 없이 linked worktree 안에서 실행하십시오."
 # 구현 담당에게 허용하는 단일 git 쓰기 커맨드와 -C 지정 형식
 GIT_IMPLEMENT = re.compile(r"^git\s+(?:rm|mv|checkout\s+--)(?=\s|$)")
 GIT_IMPLEMENT_C = re.compile(r"^git\s+-C\s+\S+\s+(?:rm|mv|checkout)(?=\s|$)")

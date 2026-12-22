@@ -342,7 +342,7 @@ REASON_WIKI_LINK = "{token}은 위키 저장소 밖을 가리키는 링크입니
 REASON_OUTSIDE = "{token}은 세션 경로 밖입니다. " + RETRY
 REASON_GLOBAL_WRITE = "{token}은 ~/.claude 또는 ~/.codex 안이므로 쓸 수 없습니다. " + RETRY
 REASON_SUB_OUTSIDE = "{token}은 서브에이전트가 접근할 수 없는 경로입니다. " + RETRY
-REASON_SUB_DOC = "{token}은 입력 문서가 아닙니다. 입력 문서의 작업 폴더에서는 입력 문서 {doc}만 읽을 수 있습니다. 입력 문서 경로 또는 그 작업 폴더 밖 경로를 지정하십시오. " + RETRY
+REASON_SUB_DOC = "{token} 대신 입력 문서 {doc} 또는 그 작업 폴더 밖 경로를 지정하십시오. " + RETRY
 REASON_REFUTE_BASH = "반증 reviewer는 Bash를 사용할 수 없습니다. " + RETRY
 INPUT_DOC = re.compile(rf"^input: ({re.escape(TASK_REL)}/[\w.\-]+/[\w.\-]+\.md)\s*$", re.M)
 

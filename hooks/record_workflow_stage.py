@@ -22,13 +22,10 @@ from sub_session import HARNESS, read_session
 from check_context_size import CONTEXT_REASON
 
 TASK = r"\d{8}-\d{6}-[a-z0-9]+(?:-[a-z0-9]+)*"
-REASON_FORMAT = ("머리줄: 사용자에게 첫 줄 머리줄 형식이 `[plan new]`, `[작업ID]`, `[plan]`, `[implement]`, `[complete]` "
-                 "또는 `[키워드 작업ID]`임을 알리십시오.")
+REASON_FORMAT = "머리줄: 사용자에게 `[plan new]`, `[작업ID]`, `[plan]`, `[implement]`, `[complete]`, `[키워드 작업ID]` 형식을 알리십시오."
 REASON_NO_DOC = "작업 {task}: 작업 문서가 없습니다. 사용자에게 해당 작업이 없음을 알리십시오."
-REASON_NO_TARGET = ("작업 색인: 현재 진행 작업이 없습니다. 프로젝트 작업 요청이면 아래 미완료 작업 중 요청과 관련된 작업을 "
-                    "question-task 템플릿의 선택지로 제시하고, 기존 작업으로 진행할지 신규 작업을 착수할지 질문하십시오.")
-NEW_TASK = ("신규 작업: director 지침의 계획 단계 절차대로 KST 시각과 기준 커밋을 확인하고 "
-            "`nestlab-task-docs --task <YYYYMMDD-HHMMSS-name> --title \"<작업명>\" --stage plan`으로 작업 문서를 생성하십시오.")
+REASON_NO_TARGET = "작업 색인: 현재 진행 작업이 없습니다. 프로젝트 작업 요청이면 question-task 템플릿으로 아래 관련 작업과 신규 작업 중 선택을 요청하십시오."
+NEW_TASK = "신규 작업: KST 시각과 기준 커밋을 확인하고 `nestlab-task-docs --task <YYYYMMDD-HHMMSS-name> --title \"<작업명>\" --stage plan`으로 작업 문서를 생성하십시오."
 RECORDED = "작업 {task}의 작업 단계를 `{stage}`로 기록했습니다."
 SELECTED = "작업 {task}를 현재 진행 작업으로 선택했습니다. 작업 단계는 `{stage}`로 유지합니다."
 REASON_NOT_APPROVED = ("현재 구현안 전체의 구현 승인 기록이 없습니다. 구현 승인 요청 줄로 사용자 `승인`을 받으면 "
@@ -36,10 +33,10 @@ REASON_NOT_APPROVED = ("현재 구현안 전체의 구현 승인 기록이 없�
 RECORDED_APPROVAL = "작업 {task}의 구현 승인과 작업 단계 `구현`을 기록했습니다. 구현 문서 구현안대로 구현을 배정하십시오."
 RECORDED_CONFIRMATION = "작업 {task}의 구현안 {count}개를 구현 문서에, 요구사항 폐기 {dropped}개를 경과 문서에 기록했습니다."
 RECORDED_REQUIREMENTS = "작업 {task}의 요구사항 {count}개를 경과 문서 요구사항 목록에 기록했습니다."
-REASON_PICK_CONFLICT = "작업 {task}: 승인한 구현안 {numbers}이 폐기한 요구사항에 연결돼 있어 기록하지 않았습니다. 사용자에게 다시 확인하십시오."
+REASON_PICK_CONFLICT = "작업 {task}: 승인한 구현안 {numbers}이 폐기한 요구사항에 연결돼 기록하지 않았습니다. 사용자에게 확인하십시오."
 NOTICE_PICK_MISSING = "승인한 구현안 {numbers}은 직전 응답에 없어 기록하지 않았습니다."
 RECORDED_REIMPLEMENT = "작업 {task}의 구현안 {number} 재구현 요청을 구현 문서에 기록했습니다. 해당 담당에게 재구현을 배정하십시오."
-REASON_REIMPLEMENT_NUMBER = "작업 {task}: 재구현 요청의 구현안 {number}이 구현 문서 구현안 목록에 없어 기록하지 않았습니다. 사용자에게 다시 확인하십시오."
+REASON_REIMPLEMENT_NUMBER = "작업 {task}: 구현안 {number}이 구현 문서에 없어 기록하지 않았습니다. 사용자에게 확인하십시오."
 REASON_REIMPLEMENT_FAILED = "작업 {task}: 구현 문서에 재구현 요청 절이 없어 재구현 요청을 기록하지 못했습니다."
 # 중단 판정 요청 후속 작업 중 재구현 선택지의 `재구현 요청 <구현안 번호>. <수정 대상>: <수정 위치>: <기대 결과>` 문장이다.
 # 수정 위치에는 `: `를 쓸 수 없다.

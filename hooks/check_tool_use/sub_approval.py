@@ -215,7 +215,7 @@ def stage_call_reason(stage: str, prompt: str) -> str | None:
 REASON_APPROVAL = (
     "사용자 마지막 메시지에 승인 키워드가 없습니다. 작업 전 사용자 승인을 받으십시오. "
     + APPROVAL_RETRY + " "
-    "사용자의 검토 없이 작업을 시도한 경우 `nestlab-log-incident` 스킬과 director 지침의 작업 문서 작성 절차를 따르십시오."
+    "검토 없이 시도한 작업은 `nestlab-log-incident` 스킬과 작업 문서 작성 절차를 따르십시오."
 )
 
 # 사용자 승인 키워드나 승인 범위 예외가 없으면 deny 사유를 반환한다.

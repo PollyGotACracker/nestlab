@@ -633,7 +633,7 @@ class CrossHooks(unittest.TestCase):
                 message = head + tail
                 data = {"last_assistant_message": message, "cwd": str(self.root), "agent_type": "director",
                         "transcript_path": self.transcript([user("시작"), agent(message)])}
-                self.assertRegex(stop_hook.check(data, "claude", record=False) or "", "설계 논의 응답의 출처")
+                self.assertRegex(stop_hook.check(data, "claude", record=False) or "", "설계 논의의 출처")
 
     # 설계 논의와 구현안 응답은 경과 문서에 기록된 요구사항 번호와 이름이면 통과하고, 없는 번호나 다른 이름이면 Stop hook이 막는다.
     def test_stop_requires_recorded_requirement_names(self):
@@ -647,7 +647,7 @@ class CrossHooks(unittest.TestCase):
                     data = {"last_assistant_message": message, "cwd": str(self.root), "agent_type": "director",
                             "transcript_path": self.transcript([user("시작"), agent(message)])}
                     reason = stop_hook.check(data, "claude", record=False) or ""
-                    self.assertEqual(reason.startswith("요구사항 줄이 경과 문서 요구사항 목록과 다릅니다"), blocked)
+                    self.assertEqual(reason.startswith("요구사항 줄을 경과 문서와 맞추고"), blocked)
 
     # 요구사항 보고는 기존 목록 순서를 유지해 바뀐 미확정 항목을 제자리에서 교체하고, 새 번호는 보고 순서대로 끝에 추가하며,
     # 같은 원문으로 다시 보고한 확정과 폐기 항목은 결과 줄과 사용자 확인 시각을 유지한다.

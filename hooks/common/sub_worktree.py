@@ -51,7 +51,7 @@ def transfer_command(command: str, project: Path) -> bool:
 def origin(worktree: Path) -> Path:
     worktree = worktree.resolve()
     if not (worktree / ".git").is_file():
-        raise ValueError("지원 범위는 runner나 git worktree로 만든 linked worktree입니다. 해당 경로는 linked worktree가 아닙니다. "
+        raise ValueError("해당 경로는 linked worktree가 아닙니다. "
                          "Claude 하위 isolation 또는 Codex create_worktree로 생성한 뒤 호출하십시오.")
     return (worktree / git(worktree, "rev-parse", "--git-common-dir")).resolve().parent
 

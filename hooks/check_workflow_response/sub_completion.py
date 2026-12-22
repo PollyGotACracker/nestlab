@@ -124,7 +124,7 @@ def completion_reason(data: dict, message: str, user: str) -> str | None:
     return None
 
 
-REASON_UNFINISHED = "{status}, {spec}: 승인된 작업을 계속하고 관련 지침과 log-spec 템플릿을 준수하십시오. 보완 대상: {reason}"
+REASON_UNFINISHED = "{status}, {spec}: log-spec 템플릿에 맞춰 승인된 작업을 계속하십시오. 보완 대상: {reason}"
 WORK_REQUEST = re.compile(r"승인\s*[.!~]*$|고쳐|고치|마저|끝내|완료해|"
                           r"(?m:^\s*계속[.!~]*\s*$)|"
                           r"계속(?:\s*(?:진행|작업|구현|수정|검증|실행))?\s*"
@@ -134,7 +134,7 @@ TOOL_DENIED = re.compile(r"permission denied|access (?:is )?denied|not permitted
                          r"권한[^\n]*(?:없|부족|거부|오류)|승인[^\n]*(?:필요|차단)", re.I)
 
 
-REASON_COMPLETION = "완료 승인 요청 {path}: 관련 지침과 log-status 템플릿을 준수하십시오. 보완 대상: {reason}. 이미 받은 완료 접두어는 다시 요구하지 마십시오."
+REASON_COMPLETION = "완료 승인 요청 {path}: log-status 템플릿에 맞춰 보완하십시오. 보완 대상: {reason}. 받은 완료 접두어는 다시 요구하지 마십시오."
 
 
 STATE_REF = re.compile(rf"{re.escape(TASK_REL)}/([\w.\-]+)/(?:status|spec|research|refute)\.md")

@@ -65,7 +65,7 @@ def format_reason(prompt: str, target: str = "") -> str | None:
     return None
 
 
-LEAK = "서브에이전트 입력과 전달되는 문서에서 사건 문서 경로와 세션 기록 정보(경로 및 세션 id)를 제거하십시오. 수정 대상: `{leak}`"
+LEAK = "서브에이전트 입력과 문서에서 사건 문서 경로와 세션 기록 정보를 제거하십시오: `{leak}`"
 
 # text와 text가 가리키는 작업 문서(조사 결과와 회차 결과 절 제외)에서 기록 정보 형식이나 주어진 세션 id(전체 및 앞 8자)가 든 첫 줄이다.
 def session_leak(text: str, cwd: str | None, *session_ids: str | None) -> str | None:
@@ -87,18 +87,15 @@ def session_leak(text: str, cwd: str | None, *session_ids: str | None) -> str | 
 
 
 REASON_RESEARCHER_CALL = "researcher는 다른 에이전트를 호출할 수 없습니다."
-REASON_UNSUPPORTED = ("지원하지 않는 형식입니다. 배정 요청은 소문자 두 줄 `task: <research | refute | implement | verify | reimplement | reverify>`와 "
-                      f"`input: {TASK_REL}/<작업-id>/<문서>.md`만 허용합니다. 재조사는 `item: research <번호>`, "
-                      "구현과 재구현은 `item: requirement <번호>[, <번호>]` 줄, 검증과 재검증은 `worktree: <경로>` 줄 하나를 더할 수 있습니다.")
+REASON_UNSUPPORTED = f"배정 요청은 소문자 두 줄 `task: <research | refute | implement | verify | reimplement | reverify>`, `input: {TASK_REL}/<작업-id>/<문서>.md`로 쓰십시오. 추가할 수 있는 줄은 재조사 `item: research <번호>`, 구현과 재구현 `item: requirement <번호>[, <번호>]`, 검증과 재검증 `worktree: <경로>`입니다."
 REASON_UNSUPPORTED_TASK = "지원하지 않는 task 값 `{task}`입니다. research, refute, implement, verify, reimplement, reverify만 허용합니다."
 REASON_STAGE_ROLE = "{role}에는 `task: {task}`를 배정할 수 없습니다."
 REASON_DOCUMENT = f"`task: {{task}}`의 input은 `{TASK_REL}/<작업-id>/{{file}}.md`여야 합니다."
-REASON_NO_SPAWN = "같은 세션 기록에서 이 task_name의 spawn_agent 호출을 찾지 못했습니다. 새 spawn_agent로 배정하십시오."
+REASON_NO_SPAWN = "이 task_name의 spawn_agent 기록이 없습니다. 새 spawn_agent로 배정하십시오."
 REASON_CIPHER = ("Codex spawn_agent의 task_name은 `<단계>__<작업 ID의 -를 _로 바꾼 값>` 형식이어야 합니다. "
                  "단계: research, refute, implement, verify, reimplement, reverify.")
 
-REASON_RESEARCH_SAVED = ("조사 {number} 보고가 서브에이전트 기록에 있고 조사 문서의 `조사 {number}.` 결과 절이 비어 있습니다. "
-                         "같은 항목을 재배정하지 말고 보고 원문으로 조사 문서 조사 결과 절을 Edit로 복구하십시오.")
+REASON_RESEARCH_SAVED = "조사 {number} 보고가 이미 있습니다. 재배정하지 말고 보고 원문을 조사 문서의 `조사 {number}.` 결과 절에 Edit로 복구하십시오."
 # 조사 담당 보고와 조사 문서의 조사 결과 블록 제목이다. 템플릿 자리표시자 제목은 제외한다.
 REPORT_BLOCK = re.compile(r"(?m)^#{1,6} 조사 (\d+)\. [^<\n]+ 결과[ \t]*$")
 
@@ -135,7 +132,7 @@ def research_retry_reason(data: dict, runner: str) -> str | None:
     return None
 
 
-REASON_MODEL = "Agent 호출에 model 인자를 지정할 수 없습니다. 서브에이전트는 역할 정의의 기본 모델로 실행하므로 model 인자를 빼고 다시 호출하십시오."
+REASON_MODEL = "model 인자를 빼고 Agent를 다시 호출하십시오."
 
 
 # 위반 사유를 반환한다. 통과면 None이다.

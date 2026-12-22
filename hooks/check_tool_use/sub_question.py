@@ -29,14 +29,10 @@ REQUIREMENT = re.compile(r"^요구사항 (\d+)\. ([^:\n]+): (.+)$")
 TASK_TAG = re.compile(r"\s*\(작업 (\d{4}-\d{6})\)\s*$")
 RECOMMENDED = re.compile(r"\s*\(Recommended\)\s*$")
 
-REASON_CONFIRM = ("요구사항 확정은 질문 도구로 묻지 않습니다. plan-confirmed로 구현안을 표시하고 응답을 마치면 "
-                  "사용자의 `승인` 메시지 뒤 hook이 구현 문서에 기록합니다.")
-REASON_REIMPLEMENT = ("재구현 선택은 질문 도구로 묻지 않습니다. common-stop 후속 작업 선택의 계획안에 "
-                      "`재구현 요청 <구현안 번호>. <수정 대상 경로>: <수정 위치>`, 영향에 기대 결과를 쓰고 응답을 마치면 "
-                      "사용자의 번호 답장 뒤 hook이 구현 문서에 기록합니다.")
-REASON_KIND = "`{kind} <번호>` 질문 종류는 쓸 수 없습니다. 요구사항 확정은 plan-confirmed 구현안과 사용자 `승인` 메시지로 받으십시오."
-WAITING_HEAD = ("작업 중 받은 사용자 메시지입니다. 현재 작업에 반영하고, 질문이면 이번 응답에서 답하십시오. "
-                "이 메시지는 턴이 끝난 뒤 다시 전송될 수 있으니, 다시 받으면 이미 답한 내용은 반복하지 마십시오.\n\n")
+REASON_CONFIRM = "요구사항 확정은 질문 도구 대신 plan-confirmed 구현안과 사용자의 `승인` 메시지로 받으십시오."
+REASON_REIMPLEMENT = "재구현 선택은 질문 도구 대신 common-stop으로 받으십시오. 계획안에 `재구현 요청 <구현안 번호>. <수정 대상 경로>: <수정 위치>`, 영향에 기대 결과를 쓰십시오."
+REASON_KIND = "`{kind} <번호>` 질문 대신 plan-confirmed 구현안과 사용자 `승인` 메시지로 확정하십시오."
+WAITING_HEAD = "작업 중 받은 사용자 메시지입니다. 이번 응답에 반영하고, 다시 받으면 답을 반복하지 마십시오.\n\n"
 # 현재 진행 작업이 없을 때 진행할 작업을 묻는 작업 선택 질문 머리말과 선택지 라벨이다.
 SELECT_FORM = "question-task"
 TASK_SELECT = re.compile(r"^\[작업 선택\] \S")
@@ -90,7 +86,7 @@ def tasks_of(data: dict, tag: str | None = None) -> list:
 REFUTE_ROUNDS = 2
 
 
-REASON_REFUTE_PENDING = "반증이 끝나지 않았습니다. 반증 문서의 최종 회차 판정이 전부 지지이거나 반증이 2회에 도달한 뒤에 요구사항 확정을 받으십시오."
+REASON_REFUTE_PENDING = "반증 문서의 최종 판정이 전부 지지이거나 반증을 2회 마친 뒤 요구사항을 확정하십시오."
 PLAN_ITEM = re.compile(r"(?m)^#{3,} 조사 \d+\. ")
 
 

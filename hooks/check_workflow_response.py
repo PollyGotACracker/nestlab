@@ -161,15 +161,11 @@ QUESTION_END = re.compile(r"[?？]\s*\**\s*$")
 
 
 REASON_REQUEST_FORM = ("구현 승인 요청 본문은 hook이 생성해 표시합니다. 응답에는 `구현 승인 요청: <작업 ID>` 한 줄만 작성하십시오.")
-REASON_DESIGN_SOURCE = "설계 논의 응답의 출처를 보완하십시오. 보완 대상: {gaps}. `nestlab-task-responses plan-design`으로 다시 생성하십시오."
-REASON_REQUIREMENT_NAME = ("요구사항 줄이 경과 문서 요구사항 목록과 다릅니다. 확인 대상: {gaps}. "
-                           "요구사항 이름을 바꾸려면 plan-request로 해당 요구사항을 다시 보고하고, "
-                           "응답은 `nestlab-task-responses`로 다시 생성하십시오.")
+REASON_DESIGN_SOURCE = "설계 논의의 출처를 보완하고 `nestlab-task-responses plan-design`으로 다시 생성하십시오: {gaps}"
+REASON_REQUIREMENT_NAME = "요구사항 줄을 경과 문서와 맞추고 `nestlab-task-responses`로 다시 생성하십시오: {gaps}. 이름 변경은 plan-request로 보고하십시오."
 NOTICE_REQUEST ="\n\n구현을 승인하려면 `승인`을 입력하십시오."
-REASON_QUESTION = ("지침과 요청으로 결정할 수 있으면 진행하십시오. 사용자 결정이 필요하면 common-stop 또는 plan-design 응답으로 "
-                   "안을 제시하고 사용자의 채팅 답장을 받거나, 합의한 요구사항을 plan-confirmed 구현안으로 표시하고 "
-                   "사용자의 `승인` 메시지를 기다리십시오.")
-REASON_COMPLETE = "경과 문서 '{doc}'의 모든 요구사항 검증이 PASS이고 남은 문제가 없는데 완료로 바뀌지 않습니다. 사유: {reason}"
+REASON_QUESTION = "지침과 요청으로 결정할 수 있으면 진행하십시오. 사용자 결정은 common-stop, plan-design 또는 plan-confirmed 응답으로 받으십시오."
+REASON_COMPLETE = "경과 문서 '{doc}'의 검증이 모두 PASS인데 완료로 바뀌지 않습니다. 사유: {reason}"
 
 
 

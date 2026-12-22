@@ -65,9 +65,7 @@ def director_write_reason(command: str, cwd: str | Path | None = None) -> str | 
     return f"{reason} {REASON_EDIT_GUIDE}" if reason else None
 
 
-REASON_SCRIPT = ("승인 전에는 허용 목록 밖 python, node 스크립트를 실행할 수 없습니다. "
-                 "계획 단계의 사전 테스트는 common-measure의 방법에 단독 커맨드를 백틱으로 표시하고 "
-                 "승인 직후 각 커맨드를 그대로 한 번씩 실행하십시오. " + APPROVAL_RETRY)
+REASON_SCRIPT = "승인 전에는 허용 목록 밖 python, node 스크립트를 실행할 수 없습니다. 사전 테스트는 common-measure 방법에 단독 커맨드를 백틱으로 표시하고 승인 직후 한 번씩 실행하십시오. " + APPROVAL_RETRY
 
 
 # 직전 사전 테스트 요청의 방법에 명시한 단독 스크립트 커맨드만 현재 승인 턴에 한 번 허용한다.
@@ -119,9 +117,6 @@ def script_reason(command: str, cwd: str | Path | None = None) -> str | None:
     return None
 
 
-REASON_ASYNC = "경과 문서를 쓴 세션에서는 request_user_input_async의 답을 기록할 수 없습니다. request_user_input을 사용하십시오."
-
-
 # Claude 메인 세션의 대기 사용자 메시지를 도구 결과와 함께 전달할 문장이다. 없으면 None이다.
 # 주입 기록(attachment)에 원문이 남으므로 다음 호출에서는 전달된 메시지로 본다.
 # Codex는 hook 입력과 app-server에 대기 입력 정보가 없어 판정하지 않는다.
@@ -152,10 +147,6 @@ def check(data: dict, runner: str) -> str | None:
         reason = check_agent_call(data)
         return (reason or check_fork(data, runner) or check_input(data, runner) or research_retry_reason(data, runner)
                 or call_reason(data))
-
-    # 경과 문서를 쓴 세션의 비동기 질문 도구는 답을 기록할 수 없으므로 차단된다.
-    if re.match(r"^\w*request_user_input_async$", str(data.get("tool_name"))):
-        return REASON_ASYNC if project_session(data) else None
 
     # 질문 도구는 재질문과 안 비교 유무를 검사한다.
     if data.get("tool_name") in QUESTION_TOOLS:
