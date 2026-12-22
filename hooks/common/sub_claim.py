@@ -15,7 +15,7 @@ PATH = re.compile(
     r"(?:[\w.@~-]+[\\/])+[\w.@-]+|\b[\w.-]+\.(?:md|py|jsonl?|ya?ml|toml|txt|csv|log|js|tsx?|html|css)\b")
 URL = re.compile(r"https?://\S+")
 INLINE = re.compile(r"`[^`\n]+`")
-SOURCE = re.compile(PATH.pattern + "|" + URL.pattern + "|" + INLINE.pattern + r"|\[추론\]")
+SOURCE = re.compile(PATH.pattern + "|" + URL.pattern + "|" + INLINE.pattern)
 CLAIM = re.compile(r"호출됐|호출되었|확인했|측정했|동작합니다|동작해요|동작했|통과했")
 NEGATION = re.compile(r"하지 않|않았|못 |못했|없")
 # 조건절과 입력 대상의 설명은 작업 불가 주장 검사에서 제외한다.
