@@ -87,10 +87,17 @@ class ResponseQuality(unittest.TestCase):
         for role in ("buddy", "director"):
             with self.subTest(role=role), patch.dict(os.environ, {"NESTLAB_AGENT": role}):
                 for message, reason in (("수정해야 합니다.", hook.REASON_WEAK),
-                                        ("추가 제안입니다.", hook.REASON_LINK)):
+                                        ("## 추가 제안\n값을 줄입니다.", hook.REASON_PROPOSAL)):
                     self.assertEqual(self.check([user], message), reason)
                     self.assertIsNone(self.check([user], message, agent_id="sub1"))
                     self.assertIsNone(self.check([user], message, stop_hook_active=True))
+        self.assertIsNone(self.check([user, search], "## 추가 제안\n값을 줄입니다."))
+        self.assertIsNone(self.check([user], "추가 제안은 없습니다."))
+        self.assertEqual(self.check([user], "저는 캐시 삭제를 제안해요."), hook.REASON_PROPOSAL)
+        self.assertEqual(self.check([user], "제 의견은 캐시 삭제예요."), hook.REASON_PROPOSAL)
+        self.assertEqual(self.check([user], "저는 삭제가 맞다고 생각해요."), hook.REASON_PROPOSAL)
+        self.assertIsNone(self.check([user], "저는 생각보다 빨리 끝냈어요."))
+        self.assertEqual(self.check([user], "**에이전트 제안**\nhttps://example.com"), hook.REASON_PROPOSAL)
 
     # 마지막 두 문장에서 미해결을 선언하면 차단한다.
     def test_weak_ending(self):
@@ -157,17 +164,9 @@ class ResponseQuality(unittest.TestCase):
 
     # 차단 사유의 줄에는 지운 인용 자리에 `...`를 표시하고, 인용 안의 작업 불가 표현은 판정하지 않는다.
     def test_refusal_line_masks_quotes(self):
-        reason = self.check([user], "아래 `- 템플릿:` 줄은 hook만 만들 수 있는 내용이에요.")
-        self.assertIn("아래 ... 줄은 hook만 만들 수 있는 내용이에요.", reason)
+        reason = self.check([user], "아래 `- 템플릿:` 줄은 hook 없이 만들 수 없어요.")
+        self.assertIn("아래 ... 줄은 hook 없이 만들 수 없어요.", reason)
         self.assertIsNone(self.check([user], "`설치할 수 없다` 문구를 수정했어요."))
-
-    # 검색 없는 가능성 추측은 차단하고 같은 턴에 웹 조사가 있으면 통과한다.
-    def test_speculation_without_research_blocks(self):
-        for message in ("캐시 문제일 수도 있습니다.", "설정을 바꾸면 해결할 수 있다.", "다른 파일에 있을 수도 있어요.",
-                        "로그인이 필요할 수 있답니다.", "로그인이 필요할 수 있어요~", "삭제됐을 수 있는데 확인해 볼게요."):
-            with self.subTest(message=message):
-                self.assertIn("가능성 추측", self.check([user], message))
-                self.assertIsNone(self.check([user, search], message))
 
     # 구현안의 문제와 한계 칸, 확인 범위와 한계 절, 표 행의 상태 설명은 작업 불가로 보지 않는다.
     def test_state_description_passes(self):

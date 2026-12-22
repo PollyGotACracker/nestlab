@@ -148,9 +148,9 @@ def check(data: dict, runner: str = "claude") -> str | None:
     if not background:
         if STOP_REQUEST.search(user):
             return None
-        # 검토 제목, 추가 제안, 에이전트 제안이 든 응답은 웹 문서 링크가 없으면 한 번 block한다.
-        if PROPOSAL.search(message) and not WEB_LINK.search(message) and not data.get("stop_hook_active"):
-            return REASON_LINK
+        # 제안 절이나 에이전트의 제안, 의견 문장이 있는 응답은 같은 턴의 웹 조사나 저장소 확인이 없으면 한 번 block한다.
+        if PROPOSAL.search(message) and not researched(current) and not data.get("stop_hook_active"):
+            return REASON_PROPOSAL
     # 세션 기록에서 이번 턴의 재작성 사유만 집계한다.
     reasons = [(entry.get("stop") or {}).get("reason", "") for entry in current]
     quoted = "\n".join([user, *(e["text"] for e in current if e["role"] == "user"), *reasons])
@@ -248,13 +248,12 @@ SHIFT = re.compile(
     r"|미확인(?!\s*(?:표기|표현|단어|문자열))|확인하지 않|확인되지 않")
 
 
-# 작업 불가 표현, 가능성 추측 표현과 이번 턴의 조사 도구 이름이다. Agent 호출은 web-fetch 유형만 웹 조사로 본다.
+# 작업 불가 표현과 이번 턴의 조사 도구 이름이다. Agent 호출은 web-fetch 유형만 웹 조사로 본다.
 # 저장소 확인은 Claude의 읽기 도구와 셸 도구(Bash, PowerShell), Codex의 셸 도구(exec_command)로 판정한다. Codex는 exec 입력 안의 tools.web__run, tools.exec_command 호출도 조사로 본다.
-REFUSE = re.compile(r"\S+ 수 없(?:어요|습니다|다|음)|불가능|불가(?:합니다|해요|하다)|못 ?(?:해요|합니다|한다)|어렵습니다|어려워요"
-                    r"|\S+ 수도? 있")
+REFUSE = re.compile(r"\S+ 수 없(?:어요|습니다|다|음)|불가능|불가(?:합니다|해요|하다)|못 ?(?:해요|합니다|한다)|어렵습니다|어려워요")
 RESEARCH_TOOLS = ("WebSearch", "WebFetch", "web_search", "web__run", "Read", "Grep", "Glob", "Bash", "PowerShell", "exec_command")
 CODEX_EXEC_RESEARCH = re.compile(r"tools\.(?:web__run|web\.run|exec_command)\(")
-REASON_REFUSE = "작업 불가 또는 가능성 추측 표현은 원인과 근거를 웹 조사 또는 저장소 확인으로 조사해 답하십시오: {lines}"
+REASON_REFUSE = "작업 불가 표현은 원인과 근거를 웹 조사 또는 저장소 확인으로 조사해 답하십시오: {lines}"
 # 작업 대상의 상태를 설명하는 칸 줄, 절 제목과 표 행이다.
 STATE_FIELD = re.compile(r"^\s*[-*]\s*(?:문제|한계|원인|잠재 위험|확인 범위와 한계):")
 STATE_SECTION = re.compile(r"^#{1,6}\s*확인 범위와 한계\s*$")
@@ -303,10 +302,11 @@ REASON_CAUSE = "사용자가 요청한 작업을 수행하십시오."
 
 # 응답 미흡 판정에서 제외하는 줄이다. 검색 결과 요약의 [미조사] 줄과 사후 모델 호출 실측 줄이다.
 EXEMPT_LINE = re.compile(r"\[미조사\]|^\s*[-*]?\s*사후 모델 호출 실측:")
-# 검토 제목, 추가 제안, 에이전트 제안 표현과 웹 문서 링크이다.
-PROPOSAL = re.compile(r"(?m)^#{1,6}\s*검토 \d+|추가 제안|에이전트 제안")
-WEB_LINK = re.compile(r"https?://\S")
-REASON_LINK = "제안의 근거가 되는 웹 문서 링크를 추가하십시오."
+# 검토, 추가 제안, 에이전트 제안과 의견 절의 제목 줄, 에이전트 주어가 `제안`, `의견`, `다고 생각`과 함께 있는 문장, `제 생각`이다. 제목은 `#` 또는 굵은 글씨로 시작한다.
+PROPOSAL = re.compile(r"(?m)^(?:#{1,6}[^\n]*|\*\*\s*)(?:검토 \d+|추가 제안|에이전트 (?:제안|의견))"
+                      r"|(?<![가-힣])(?:제|저의) 생각"
+                      r"|(?<![가-힣])(?:제가|저는|저도|저의|제(?= ))[^.!?\n]*?(?:제안|의견|(?:다고|라고|라) 생각)")
+REASON_PROPOSAL = "제안의 근거를 저장소 확인 또는 웹 조사로 조사해 답하십시오."
 REASON_WEAK = "예고나 해명 대신 요청한 결과를 제시하십시오."
 
 
