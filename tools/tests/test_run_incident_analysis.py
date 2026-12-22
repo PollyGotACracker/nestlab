@@ -58,7 +58,7 @@ class Workflow(unittest.TestCase):
                 self.assertEqual(command[-1], "-")
             self.assertTrue(request.startswith("director 지침"))
             self.assertRegex(request, r"task: incident\ninput: .agent-logs/incident/a\.md\n"
-                                          r"현재 시각\(KST\): \d{4}-\d\d-\d\d \d\d:\d\d:\d\d\nnestlab-log-incident 절차")
+                                          r"현재 시각\(KST\): \d{4}-\d\d-\d\d \d\d:\d\d:\d\d\n관련 스킬과 도구의 절차")
             if name == "claude":
                 self.assertEqual(command[command.index("--settings") + 1], '{"disableAllHooks": true}')
                 self.assertEqual(command[command.index("--disallowedTools") + 1], "Bash")

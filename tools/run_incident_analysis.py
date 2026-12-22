@@ -81,7 +81,7 @@ def run_incident(root: Path, incident: str, runner: str) -> str:
     # task 값, 사건 문서, 절차를 담은 요청으로 director 세션을 실행한다.
     now = datetime.now(timezone(timedelta(hours=9)))
     prompt = (f"task: {KINDS['incident']}\ninput: {incident}\n현재 시각(KST): {now:%Y-%m-%d %H:%M:%S}\n"
-              "nestlab-log-incident 절차")
+              "관련 스킬과 도구의 절차")
     return invoke(root, runner, "incident", prompt)
 
 
