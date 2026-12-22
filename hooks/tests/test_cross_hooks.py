@@ -58,7 +58,7 @@ class CrossHooks(unittest.TestCase):
         self.assertEqual(quality.admissions("앞 응답에서 코드를 빠뜨린 부분이에요."), [])
         self.assertEqual(quality.admissions("제가 diff를 빠뜨린 탓입니다."), ["제가 diff를 빠뜨린"])
         self.assertEqual(quality.admissions("제가 diff를 빠뜨렸어요."), ["빠뜨렸"])
-        self.assertEqual(quality.check({"last_assistant_message": "철회합니다."}), quality.REASON_WEAK)
+        self.assertEqual(quality.check({"last_assistant_message": "철회합니다."}), quality.REASON_CAUSE)
 
     # 원인 인정, 부실 작성, 잘못 분류, 생략, 미해결 중단, 반복 지적 유발을 감지하고 조건, 부정 서술과 화자 없는 서술은 감지하지 않는다.
     def test_admission_added_patterns(self):
@@ -189,6 +189,16 @@ class CrossHooks(unittest.TestCase):
         line = "- 주장 1: 지지 | 출처: https://example.com/a"
         verdict = verdict.replace(line, "\n".join(line.replace("1:", f"{i}:") for i in range(1, 5)))
         self.assertIsNone(reports.write_result(refute, "", verdict, True))
+
+    # 결과 저장은 director가 배정한 실행만 검사한다.
+    def test_report_save_checks_director_assignment_only(self):
+        data = {"agent_type": "researcher", "last_assistant_message": "답변", "cwd": str(self.root)}
+        main = self.transcript([{"type": "agent-setting", "agentSetting": "nico"}, user("질문")])
+        self.assertIsNone(reports.save({**data, "transcript_path": main}, "claude"))
+        parent = self.transcript([{"type": "agent-setting", "agentSetting": "rio"}])
+        child = self.transcript([user("조사 요청")])
+        assigned = {**data, "transcript_path": parent, "agent_id": "a1", "agent_transcript_path": child}
+        self.assertIn("input 줄", reports.save(assigned, "claude"))
 
     # 한 항목의 재조사는 다른 항목의 대안과 주장을 보존한다.
     def test_replace_one_research_item(self):

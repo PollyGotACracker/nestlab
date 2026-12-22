@@ -167,13 +167,6 @@ commandWindows = '& "<PYTHON>" "<NESTLAB>/hooks/check_context_size.py" --runner 
 timeout = 10
 statusMessage = "Nestlab 컨텍스트 기록 안내"
 
-[[hooks.Stop.hooks]]
-type = "command"
-command = '"<PYTHON>" "<NESTLAB>/hooks/save_subagent_result.py" --runner codex'
-commandWindows = '& "<PYTHON>" "<NESTLAB>/hooks/save_subagent_result.py" --runner codex'
-timeout = 10
-statusMessage = "Nestlab 메인 세션 결과 원문 저장"
-
 [mcp_servers.nestlab_status]
 env_vars = ["NESTLAB_AGENT"]
 command = "<PYTHON>"

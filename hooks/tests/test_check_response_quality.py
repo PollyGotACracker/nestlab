@@ -61,6 +61,17 @@ class ResponseQuality(unittest.TestCase):
         self.assertIsNone(self.check([task], "사용자는 로그인해야 합니다."))
         self.assertEqual(self.check([task], "수정하겠습니다."), hook.REASON_WEAK)
 
+    # 파이프로 실행한 테스트는 CRLF로 끝나는 `OK` 줄도 성공으로 읽는다.
+    def test_piped_crlf_output(self):
+        task = {"type": "user", "message": {"content": "테스트해."}}
+        call = {"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "id": "a", "name": "Bash", "input": {"command": "python -m unittest 2>&1 | tail -5"}}]}}
+        for output, expected in (("Ran 1 test\r\n\r\nOK\r\n", None), ("Ran 1 test\r\n\r\nOKAY\r\n", hook.NO_TEST)):
+            with self.subTest(output=output):
+                result = {"type": "user", "message": {"content": [
+                    {"type": "tool_result", "tool_use_id": "a", "content": output}]}}
+                self.assertEqual(self.check([task, call, result], "테스트를 통과했습니다."), expected)
+
     # Codex의 셸 종료 코드와 테스트 결과를 도구 호출 자체의 성공과 구분한다.
     def test_codex_execution_evidence(self):
         def item(kind, **data):
@@ -169,9 +180,9 @@ class ResponseQuality(unittest.TestCase):
         reason = self.check([user], "### 확인 범위와 한계\n\n- 없음\n\n### 다음 작업\n\n지금은 설치를 진행할 수 없어요.")
         self.assertIn("진행할 수 없어요", reason)
 
-    # 인정과 다짐은 재작성을 요구하고 인용, 기능 설명과 화자 없는 서술은 허용한다.
+    # 다짐은 재작성을 요구하고 인용, 기능 설명과 화자 없는 서술은 허용한다.
     def test_rewrite(self):
-        for message in ("철회합니다. 두 번째인가요? 끝입니다.", "제가 diff를 빠뜨렸어요.", "제가 잘못 판단했습니다.", "반복하지 않겠습니다.",
+        for message in ("반복하지 않겠습니다.",
                         "앞으로도 이런 식으로 작업하지 않아요.", "안 할게요.", "하지 않겠다.",
                         "설명하지않을 거예요.", "더 이상 해명하지 않을게요.", "하지 않도록 하겠습니다.",
                         "반복하지 않기로 하겠습니다.", "안 하겠다고 약속드립니다.",
@@ -185,6 +196,28 @@ class ResponseQuality(unittest.TestCase):
                         "주의 사항을 문서에 기록했습니다.", "다음번 실행 결과를 표에 정리했어요.",
                         "`check_sentence`는 47개를 검출하고 31개는 놓쳤어요.", "diff를 빠뜨렸어요."):
             self.assertIsNone(self.check([user], message))
+
+    # 조사와 파일 변경이 없는 인정과 사과를 차단하고, 조사하거나 파일을 변경한 턴의 사과와 인용 및 부정 서술은 허용한다.
+    def test_admission_without_research_blocks(self):
+        admitted = ("철회합니다. 두 번째인가요? 끝입니다.", "제가 diff를 빠뜨렸어요.", "제가 잘못 판단했습니다.")
+        apologized = ("미안해요.", "네, 안 지켰어요. 답답하게 해서 미안해요.", "제가 안 지킨 거예요.", "지침을 지키지 못했습니다.")
+        for message in admitted + apologized:
+            with self.subTest(message=message):
+                self.assertEqual(self.check([user], message), hook.REASON_CAUSE)
+                self.assertEqual(self.check([user, search, user], message), hook.REASON_CAUSE)
+                self.assertIsNone(self.check([user], message, stop_hook_active=True))
+                self.assertEqual(self.check([user, search], message), hook.REASON_WEAK if message in admitted else None)
+        def edit(failed):
+            return [{"type": "assistant", "message": {"content": [
+                {"type": "tool_use", "id": "e1", "name": "Edit", "input": {"file_path": "a.py"}}]}},
+                {"type": "user", "message": {"content": [
+                    {"type": "tool_result", "tool_use_id": "e1", "is_error": failed, "content": "결과"}]}}]
+
+        self.assertIsNone(self.check([user, *edit(False)], "미안해요. 파일을 수정했어요."))
+        self.assertEqual(self.check([user, *edit(True)], "미안해요."), hook.REASON_CAUSE)
+        for message in ("‘미안해요.’를 인용했어요.", "규칙을 안 지킨 것이 아니에요.", "규칙을 안 지켰다면 차단해요."):
+            with self.subTest(message=message):
+                self.assertIsNone(self.check([user], message))
 
     # 현재 턴에서만 중단 선언의 반복 차단 횟수를 제한한다.
     def test_halt_limit(self):
