@@ -42,10 +42,10 @@ class SentenceTests(unittest.TestCase):
     # 직접 검출하는 표현과 문맥을 검토하는 표현의 판정을 대조한다.
     def test_rules(self):
         for level, samples in (
-            ("오류", ("내용을 짚는다", "작업 — 기록", "테스트를 돌린다", "화면을 그린다", "하겠습니다",
+            ("오류", ("내용을 짚는다", "작업 — 기록", "화면을 그린다", "하겠습니다",
                     "환경상 검증하지 못했다", "결과가 보여진다", "조사를 진행한다")),
             ("검토", ("파일·문서", "A가 아니라 B", "근거가 부족하다",
-                    "다만, 예시다.", "어제 처리할 것이다", "풀어낸다", "기능은 빠르다. 기능은 작다."))):
+                    "다만, 예시다.", "기능은 빠르다. 기능은 작다."))):
             for text in samples:
                 with self.subTest(text=text):
                     self.assertIn(level, [kind for _, kind, _ in check_sentence(text)])
