@@ -37,7 +37,7 @@ source ~/.bashrc
 
 | **설치 위치**                  | **들어가는 내용**                                                                                         |
 | ------------------------------ | --------------------------------------------------------------------------------------------------------- |
-| `~/.bashrc`                    | `claude agent`, `codex agent` 실행 함수                                                                   |
+| `~/.bashrc`                    | `claude agent`, `codex agent` 실행 함수, 터미널 프롬프트와 제목                                            |
 | `~/.claude/settings.json`      | 기본 에이전트, 권한, hook, 작업 상태표시줄                                                                |
 | `~/.codex/config.toml`         | 샌드박스와 승인 정책, hook, hooks 기능 활성화, Windows 샌드박스(MXC 우선, elevated 대체), 작업 상태표시줄 |
 | `~/.codex/rules/default.rules` | 커맨드 허용 규칙(읽기 커맨드 포함)                                                                        |

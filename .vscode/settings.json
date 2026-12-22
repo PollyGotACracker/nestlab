@@ -1,41 +1,9 @@
 {
-  "terminal.integrated.profiles.windows": {
-    "Nestlab Bash": {
-      "source": "Git Bash",
-      "args": [
-        "--rcfile",
-        "${workspaceFolder}/shared/terminal/start_shell.sh",
-        "-i"
-      ],
-      "env": {
-        "CHERE_INVOKING": "1",
-        "MSYSTEM": "MINGW64"
-      },
-      "icon": "terminal-bash",
-      "overrideName": false
-    }
-  },
-  "terminal.integrated.defaultProfile.windows": "Nestlab Bash",
-  "terminal.integrated.profiles.osx": {
-    "Nestlab Bash": {
-      "path": "bash",
-      "args": [
-        "--rcfile",
-        "${workspaceFolder}/shared/terminal/start_shell.sh",
-        "-i"
-      ],
-      "icon": "terminal-bash",
-      "overrideName": false
-    }
-  },
-  "terminal.integrated.defaultProfile.osx": "Nestlab Bash",
   "terminal.integrated.tabs.title": "${sequence}",
+  "terminal.integrated.tabs.defaultIcon": "terminal-bash",
   "terminal.integrated.cursorStyle": "underline",
   "terminal.integrated.cursorBlinking": true,
-  "terminal.integrated.lineHeight": 1.22,
-  "terminal.integrated.tabs.hideCondition": "never",
-  "terminal.integrated.tabs.location": "left",
-  "terminal.integrated.minimumContrastRatio": 5,
+  "terminal.integrated.shellIntegration.decorationsEnabled": "never",
   "workbench.colorCustomizations": {
     "terminal.background": "#282421",
     "terminal.foreground": "#FFF6F3",
