@@ -16,8 +16,8 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / ".vscode" / "settings.json"
 EDITORS = ("Code", "Cursor")
 TRAILING_COMMA_RE = re.compile(r",(\s*[}\]])")
-# 이전 설치에서 사용자 설정에 들어간 라이트 팔레트의 편집기 테마 이름 조건
-LIGHT_THEME_NAMES = ("[*]", "[*Light*]", "[Nestlab Light Only]")
+# 이전 설치에서 사용자 설정에 들어가 더는 쓰지 않는 편집기 테마 이름 조건
+OLD_THEME_NAMES = ("[Nestlab Light Only]",)
 
 
 # 저장소의 터미널 설정 사전을 반환한다.
@@ -25,11 +25,11 @@ def load_source() -> dict:
     return json.loads(SOURCE.read_text(encoding="utf-8"))
 
 
-# 원본 설정을 사용자 설정에 병합한다. 색상 사전은 이전 라이트 팔레트를 지운 뒤 키별로 병합하고 나머지 키는 원본 값으로 바꾼다.
+# 원본 설정을 사용자 설정에 병합한다. 색상 사전은 키별로 병합해 테마 선택을 보존하고 나머지 키는 원본 값으로 바꾼다.
 def merge(user: dict, source: dict) -> dict:
     merged = {**user, **source}
     user_colors = {key: value for key, value in user.get("workbench.colorCustomizations", {}).items()
-                   if key not in LIGHT_THEME_NAMES}
+                   if key not in OLD_THEME_NAMES}
     merged["workbench.colorCustomizations"] = {**user_colors, **source["workbench.colorCustomizations"]}
     return merged
 

@@ -4,13 +4,17 @@ const path = require('node:path');
 const fs = require('node:fs');
 const crypto = require('node:crypto');
 const readPalette = require('./read_palette');
+const {userSettingsFiles} = require('./select_theme');
 
 const settingsFile = path.resolve(__dirname, '../../.vscode/settings.json');
 
-// 저장소 테마 종류와 이 창의 편집기 테마 이름으로 현재 팔레트를 읽는다.
+// 저장소 색상, 사용자의 테마 선택과 이 창의 편집기 테마 이름으로 현재 팔레트를 읽는다.
+// 이 창은 별도 프로필을 쓰므로 기본 프로필의 사용자 설정 파일을 직접 읽는다.
 function currentPalette() {
   const editorTheme = vscode.workspace.getConfiguration('workbench').get('colorTheme', '');
-  return readPalette(fs.readFileSync(settingsFile, 'utf8'), editorTheme);
+  const userFile = userSettingsFiles().find(file => fs.existsSync(file));
+  const userSource = userFile ? fs.readFileSync(userFile, 'utf8') : '{}';
+  return readPalette(fs.readFileSync(settingsFile, 'utf8'), editorTheme, userSource);
 }
 
 // 편집기 내장 모듈로 터미널 패널을 열고 패널마다 세션을 관리한다.
@@ -54,12 +58,13 @@ function openTerminal() {
   });
   // 테마 종류나 편집기 테마가 바뀌면 화면과 모든 탭에 새 팔레트를 보낸다.
   const sendPalette = () => view.postMessage({palette: currentPalette()});
-  fs.watchFile(settingsFile, {interval: 1000}, sendPalette);
+  const watched = [settingsFile, ...userSettingsFiles()];
+  for (const file of watched) fs.watchFile(file, {interval: 1000}, sendPalette);
   const themeWatcher = vscode.workspace.onDidChangeConfiguration(event => {
     if (event.affectsConfiguration('workbench.colorTheme')) sendPalette();
   });
   panel.onDidDispose(() => {
-    fs.unwatchFile(settingsFile, sendPalette);
+    for (const file of watched) fs.unwatchFile(file, sendPalette);
     themeWatcher.dispose();
     for (const child of sessions.values()) child.kill();
   });
