@@ -158,8 +158,13 @@ def check(data: dict, runner: str = "claude") -> str | None:
     hits = admissions(text, quoted, SHIFT)
     if any(re.fullmatch(HALT, hit) for hit in hits):
         return REASON_WEAK if sum(REASON_WEAK in reason for reason in reasons) < MAX_BLOCKS else None
-    if not data.get("stop_hook_active") and (hits or admissions(text, quoted)):
-        return REASON_WEAK
+    if not data.get("stop_hook_active"):
+        # 조사 호출과 파일 변경이 없는 턴의 잘못 인정과 사과에는 재작업이나 원인 조사를 요구한다.
+        admitted = admissions(text, quoted)
+        if (admitted or admissions(text, quoted, APOLOGY)) and not researched(current) and not evidence(current)[0]:
+            return REASON_CAUSE
+        if hits or admitted:
+            return REASON_WEAK
 
     # 마지막 두 문장의 미흡 표현과 예고, 출처 없는 주장은 턴당 한 번만 차단한다.
     if data.get("stop_hook_active") or background:
@@ -279,14 +284,22 @@ def is_research_call(name: str, args: dict) -> bool:
     return name == "exec" and isinstance(args, dict) and bool(CODEX_EXEC_RESEARCH.search(args.get("input") or ""))
 
 
+# 이번 턴 기록에 웹 조사 또는 저장소 확인 호출이 있으면 True이다.
+def researched(entries: list[dict]) -> bool:
+    return any(is_research_call(name, args) for entry in entries for name, args in entry["calls"])
+
+
 # 응답의 작업 불가 줄을 최대 3개 반환한다. 이번 턴에 웹 조사 또는 저장소 확인 호출이 있거나 작업 불가 줄이 없으면 빈 목록이다.
 def unresearched_refusals(data: dict, runner: str, message: str) -> list[str]:
     lines = refusal_lines(message)
     if not lines:
         return []
-    calls = [c for e in turn(read_session(transcript_of(data, runner)))[2] for c in e["calls"]]
-    return [] if any(is_research_call(name, args) for name, args in calls) else lines[:3]
+    return [] if researched(turn(read_session(transcript_of(data, runner)))[2]) else lines[:3]
 
+
+# 인정 표현 정규식에 없는 사과와 지침 미준수 인정 표현
+APOLOGY = re.compile(r"미안(?:해|합니다|하)|안 지(?:켰|킨)|지키지 못했")
+REASON_CAUSE = "사과 대신 작업을 다시 수행하거나, 기록과 지침에서 원인을 찾아 답하십시오."
 
 # 응답 미흡 판정에서 제외하는 줄이다. 검색 결과 요약의 [미조사] 줄과 사후 모델 호출 실측 줄이다.
 EXEMPT_LINE = re.compile(r"\[미조사\]|^\s*[-*]?\s*사후 모델 호출 실측:")

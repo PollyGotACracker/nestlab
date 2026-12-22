@@ -1,4 +1,4 @@
-"""SubagentStop, Stop: researcher의 조사 결과와 reviewer의 반증 결과를 각각 조사 문서와 반증 문서에 저장한다."""
+"""SubagentStop: director가 배정한 researcher의 조사 결과와 reviewer의 반증 결과를 각각 조사 문서와 반증 문서에 저장한다."""
 from __future__ import annotations
 
 import argparse
@@ -15,7 +15,7 @@ sys.path.insert(0, str(HOOKS / "check_workflow_response"))
 
 from sub_call import VERDICT, refute_mode, task_stage
 from sub_docs import OPTION, OPTION_CLAIM, doc, loop_count, saved_report, sibling, strip_task_comments, task_id, template_text
-from sub_role import codex_rollout, director_assignment, first_prompt, main_session, parent_thread, resolve_role
+from sub_role import codex_rollout, director_assignment, first_prompt, parent_thread, resolve_role
 from sub_session import agent_transcript, handback_report
 from sub_task_docs import STAGE_LINE, document_stage_reason
 
@@ -369,10 +369,9 @@ def save(data: dict, runner: str) -> str | None:
     role = resolve_role(data)
     if role not in ("researcher", "reviewer"):
         return
-    # 메인 세션은 자기 기록의 첫 요청을, 하위 실행은 director가 배정한 기록을 대상으로 한다.
-    main = main_session(data) and not agent_transcript(data)
-    path = (data.get("transcript_path") or "") if main else transcript(data, runner)
-    if not main and not director_assignment(data, path):
+    # director가 배정한 실행만 대상으로 한다.
+    path = transcript(data, runner)
+    if not director_assignment(data, path):
         return
 
     # SubagentHandback으로 넘긴 보고가 최종 결과이다. 뒤따르는 후속 응답으로 덮어쓰지 않는다.
@@ -387,7 +386,7 @@ def save(data: dict, runner: str) -> str | None:
     if not message:
         return "조사 또는 반증 결과를 제출하십시오."
     # Claude는 Handback 없이 끝난 응답을 하네스가 되돌려 다시 보고하게 한다. 그 응답을 저장하면 회차가 둘이 된다.
-    if refute and runner == "claude" and not report and not main:
+    if refute and runner == "claude" and not report:
         return
     if saved_report(message, data.get("cwd"), refute):  # 이미 저장해 경로로 바뀐 보고는 덮어쓰지 않는다.
         return
