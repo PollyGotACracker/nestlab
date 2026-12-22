@@ -54,18 +54,17 @@ class SetTerminalTest(unittest.TestCase):
             self.assertEqual(result["workbench.colorCustomizations"]["terminal.background"], "#282421")
             self.assertFalse((Path(tmp) / "unused").exists())
 
-    def test_previous_light_palette_is_replaced(self):
+    def test_theme_selection_is_kept(self):
         with tempfile.TemporaryDirectory() as tmp:
             user_dir = Path(tmp) / "Code" / "User"
             user_dir.mkdir(parents=True)
             settings = user_dir / "settings.json"
             settings.write_text(json.dumps({"workbench.colorCustomizations": {
-                "[*]": {"terminal.background": "#FFF6F3"}, "[Monokai]": {"editor.background": "#111111"}}}))
-            with mock.patch.object(set_terminal, "load_source", return_value={
-                    "workbench.colorCustomizations": {"[*Light*]": {"terminal.background": "#FFF6F3"}}}):
-                self.assertEqual(run(Path(tmp)), 0)
+                "[*]": {"terminal.background": "#FFF6F3"}, "[Nestlab Light Only]": {}}}))
+            self.assertEqual(run(Path(tmp)), 0)
             colors = json.loads(settings.read_text(encoding="utf-8"))["workbench.colorCustomizations"]
-            self.assertEqual(sorted(colors), ["[*Light*]", "[Monokai]"])
+            self.assertEqual(colors["[*]"], {"terminal.background": "#FFF6F3"})
+            self.assertNotIn("[Nestlab Light Only]", colors)
 
     def test_trailing_comma_is_accepted(self):
         with tempfile.TemporaryDirectory() as tmp:
