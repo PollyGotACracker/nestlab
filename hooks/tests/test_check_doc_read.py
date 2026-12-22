@@ -152,7 +152,7 @@ class CheckDocRead(DocReadBase):
             output = subprocess.check_output([sys.executable, "-B", str(HOOKS / "check_doc_read.py"), "--runner", "codex"],
                                              input=json.dumps(data).encode())
             if blocked:
-                self.assertIn("예상 독자의 관점에서 내용의 흐름과 일관성", json.loads(output)["reason"])
+                self.assertIn("문서 전체의 품질을 검증하십시오", json.loads(output)["reason"])
             else:
                 self.assertEqual(output, b"")
 
@@ -167,7 +167,7 @@ class CheckDocRead(DocReadBase):
         edit = call("Edit", {"file_path": str(self.root / "a.md"), "old_string": "설명", "new_string": "안내"})
         names, reason = self.check([user("수정"), edit, result()])
         self.assertEqual(names, ["a.md"])
-        self.assertIn("git diff", reason)
+        self.assertIn("원본과 대조하십시오", reason)
 
     # 이전 턴의 편집과 현재 셸 호출 중 외부에서 수정한 문서는 제외한다.
     def test_current_turn_only(self):

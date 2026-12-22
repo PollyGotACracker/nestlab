@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""SessionStart, SubagentStart: 에이전트 지침과 성향을 주입한다."""
+"""SessionStart, UserPromptSubmit, SubagentStart: 에이전트 지침과 성향을 주입한다."""
 from __future__ import annotations
 import argparse
 import json
@@ -49,6 +49,15 @@ def resolve_agent(payload: dict, default_role: str | None) -> str | None:
 ERR_ROLE_DOCS = "{role_dir}에 에이전트 문서가 없습니다."
 ERR_COMMON_DOC = "공통 지침 문서를 {core_file}에서 찾지 못했습니다."
 
+TONE_REMINDER = "Persona의 Tone Guide를 적용하십시오."
+
+
+# hook 이벤트 이름과 추가 맥락을 받아 hook 출력 JSON을 쓴다.
+def write_context(event: str, context: str) -> None:
+    json.dump({"hookSpecificOutput": {"hookEventName": event, "additionalContext": context}},
+              sys.stdout, ensure_ascii=False)
+
+
 # 요청한 에이전트의 문서를 읽어 hook 출력 JSON을 쓴다.
 # 에이전트가 정해지지 않았거나 알 수 없으면 아무것도 출력하지 않는다.
 def main() -> int:
@@ -76,6 +85,11 @@ def main() -> int:
     # 요청 이름을 역할로 바꾸고 알 수 없는 역할이면 끝낸다.
     role = name_to_role.get(requested, requested)
     if role not in role_to_name:
+        return 0
+
+    # 사용자 메시지마다 실행할 때는 문서 대신 말투 안내 한 줄만 쓴다.
+    if event == "UserPromptSubmit":
+        write_context(event, TONE_REMINDER)
         return 0
 
     # 에이전트 지침, 성향, 공통 지침 원본이 있는지 확인한다.
@@ -112,12 +126,7 @@ def main() -> int:
             sections.append("압축 전 기록한 현재 진행 작업의 다음 작업입니다. 첫 응답에서 이 작업을 이어 수행하십시오.\n" + found[-1])
 
     # 에이전트 지침을 hook 출력으로 내보낸다.
-    json.dump({
-        "hookSpecificOutput": {
-            "hookEventName": event,
-            "additionalContext": "\n\n---\n\n".join(sections),
-        }
-    }, sys.stdout, ensure_ascii=False)
+    write_context(event, "\n\n---\n\n".join(sections))
     return 0
 
 
