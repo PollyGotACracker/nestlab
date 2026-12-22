@@ -89,6 +89,67 @@ class SetHooksTest(unittest.TestCase):
         self.assertTrue(text.startswith("export X=1\n"))
         self.assertEqual(text.count(BEGIN), 1)
 
+    # bashrc 실행 함수가 러너와 에이전트 이름을 터미널 제목으로 보내고 CLI 제목 갱신을 끄는지 확인한다.
+    def test_bashrc_functions_send_runner_and_agent_title(self):
+        bash = (Path(os.environ.get("ProgramFiles", ""), "Git", "bin", "bash.exe")
+                if sys.platform == "win32" else Path("/bin/bash"))
+        if not bash.exists():
+            self.skipTest("Bash 없음")
+        stubs = self.tmp / "bin"
+        stubs.mkdir()
+        for cli in ("claude", "codex"):
+            (stubs / cli).write_text('#!/bin/sh\necho "[$*] off=$CLAUDE_CODE_DISABLE_TERMINAL_TITLE agent=$NESTLAB_AGENT"\n',
+                                     encoding="utf-8", newline="\n")
+            (stubs / cli).chmod(0o755)
+        script = ('PATH="$(cygpath -u "$STUBS" 2>/dev/null || echo "$STUBS"):$PATH"; source "$BASHRC"; '
+                  "claude agent rio -p x; claude -v; codex agent nico exec")
+        env = {key: value for key, value in os.environ.items() if key != "CLAUDE_CODE_DISABLE_TERMINAL_TITLE"}
+        env |= {"STUBS": str(stubs), "BASHRC": (set_hooks.ROOT / "shared/settings/bashrc.sh").as_posix()}
+        output = subprocess.run([str(bash), "--noprofile", "--norc", "-c", script], cwd=self.tmp, env=env,
+                                check=True, capture_output=True, text=True, encoding="utf-8").stdout
+        idle = "\x1b]0;bash\x07"
+        self.assertEqual(output, "\x1b]0;claude-rio\x07[--agent rio -p x] off=1 agent=\n" + idle
+                         + "\x1b]0;claude\x07[-v] off=1 agent=\n" + idle
+                         + "\x1b]0;codex-nico\x07[--no-daemon -c tui.terminal_title=[] exec] off= agent=nico\n" + idle)
+
+    # 대화형 셸은 경로, 브랜치와 종료 코드 프롬프트를 한 번만 연결하고 비대화형 셸은 연결하지 않는지 확인한다.
+    def test_bashrc_prompt_applies_only_to_interactive_shell(self):
+        bash = (Path(os.environ.get("ProgramFiles", ""), "Git", "bin", "bash.exe")
+                if sys.platform == "win32" else Path("/bin/bash"))
+        if not bash.exists():
+            self.skipTest("Bash 없음")
+        subprocess.run(["git", "init", "-q", "-b", "topic", str(self.tmp)], check=True)
+        script = ('source "$BASHRC"; source "$BASHRC"; echo "[$PROMPT_COMMAND]"; '
+                  '(exit 3); nestlab_prompt >/dev/null; echo "$NESTLAB_PATH|$NESTLAB_BRANCH|$PS1"')
+        env = {key: value for key, value in os.environ.items() if key != "PROMPT_COMMAND"}
+        env["BASHRC"] = (set_hooks.ROOT / "shared/settings/bashrc.sh").as_posix()
+        for option, connected in (("-ic", "[nestlab_prompt]"), ("-c", "[]")):
+            output = subprocess.run([str(bash), "--noprofile", "--norc", option, script], cwd=self.tmp, env=env,
+                                    capture_output=True, text=True, encoding="utf-8").stdout
+            self.assertEqual(output.splitlines()[0], connected)
+            self.assertIn(f"{self.tmp.name}|topic|", output)
+            self.assertIn("exit:3", output)
+
+    # 설치된 bashrc 함수가 제목을 보내지 않아도 저장소 터미널이 러너와 에이전트 이름을 보내는지 확인한다.
+    def test_start_shell_sends_title_with_outdated_bashrc(self):
+        bash = (Path(os.environ.get("ProgramFiles", ""), "Git", "bin", "bash.exe")
+                if sys.platform == "win32" else Path("/bin/bash"))
+        if not bash.exists():
+            self.skipTest("Bash 없음")
+        home = self.tmp / "shell_home"
+        home.mkdir()
+        (home / ".bash_profile").write_text('claude() { command claude "$@"; }\ncodex() { command codex "$@"; }\n',
+                                            encoding="utf-8", newline="\n")
+        script = ('source "$START_SHELL"; command() { :; }; '
+                  "claude agent rio; claude; codex agent nico; codex")
+        env = os.environ | {"HOME": str(home), "CHERE_INVOKING": "1", "NESTLAB_START": "",
+                            "START_SHELL": (set_hooks.ROOT / "shared/terminal/start_shell.sh").as_posix()}
+        output = subprocess.run([str(bash), "--noprofile", "--norc", "-c", script], cwd=self.tmp, env=env,
+                                check=True, capture_output=True, text=True, encoding="utf-8").stdout
+        idle = "\x1b]0;bash\x07"
+        self.assertEqual(output, "".join(f"\x1b]0;{title}\x07{idle}"
+                                         for title in ("claude-rio", "claude", "codex-nico", "codex")))
+
     # Claude 설정 병합이 사용자 항목을 보존하고 반복 실행해도 같은지 확인한다.
     def test_claude_merge_keeps_user_items_and_is_idempotent(self):
         path = self.home / ".claude/settings.json"

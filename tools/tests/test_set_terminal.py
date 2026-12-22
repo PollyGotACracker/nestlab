@@ -26,7 +26,7 @@ def run(appdata: Path) -> int:
 
 
 class SetTerminalTest(unittest.TestCase):
-    def test_merge_keeps_user_keys_and_skips_profile(self):
+    def test_merge_keeps_user_keys(self):
         with tempfile.TemporaryDirectory() as tmp:
             user_dir = Path(tmp) / "Code" / "User"
             user_dir.mkdir(parents=True)
@@ -38,8 +38,9 @@ class SetTerminalTest(unittest.TestCase):
             self.assertTrue(result["editor.formatOnSave"])
             self.assertEqual(result["workbench.colorCustomizations"]["editor.background"], "#000000")
             self.assertEqual(result["workbench.colorCustomizations"]["terminal.background"], "#282421")
-            self.assertNotIn("terminal.integrated.profiles.windows", result)
-            self.assertNotIn("terminal.integrated.defaultProfile.windows", result)
+            self.assertEqual(result["terminal.integrated.tabs.defaultIcon"], "terminal-bash")
+            self.assertEqual(result["terminal.integrated.cursorStyle"], "underline")
+            self.assertTrue(result["terminal.integrated.cursorBlinking"])
             self.assertFalse((Path(tmp) / "Cursor").exists())
 
     def test_macos_uses_application_support(self):
@@ -51,8 +52,6 @@ class SetTerminalTest(unittest.TestCase):
                 self.assertEqual(run(Path(tmp) / "unused"), 0)
             result = json.loads((user_dir / "settings.json").read_text(encoding="utf-8"))
             self.assertEqual(result["workbench.colorCustomizations"]["terminal.background"], "#282421")
-            self.assertNotIn("terminal.integrated.profiles.osx", result)
-            self.assertNotIn("terminal.integrated.defaultProfile.osx", result)
             self.assertFalse((Path(tmp) / "unused").exists())
 
     def test_previous_light_palette_is_replaced(self):

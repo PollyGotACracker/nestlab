@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""저장소의 IDE 터미널 색상을 VS Code와 Cursor 사용자 설정에 병합한다."""
+"""저장소의 IDE 터미널 색상, 커서, 탭 아이콘과 탭 제목 설정을 VS Code와 Cursor 사용자 설정에 병합한다."""
 from __future__ import annotations
 
 import json
@@ -15,22 +15,14 @@ for stream in (sys.stdin, sys.stdout, sys.stderr):
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / ".vscode" / "settings.json"
 EDITORS = ("Code", "Cursor")
-EXCLUDED_KEYS = (
-    "terminal.integrated.profiles.windows", "terminal.integrated.defaultProfile.windows",
-    "terminal.integrated.profiles.osx", "terminal.integrated.defaultProfile.osx",
-    "terminal.integrated.tabs.location", "terminal.integrated.tabs.hideCondition",
-    "terminal.integrated.cursorStyle", "terminal.integrated.cursorBlinking",
-    "terminal.integrated.lineHeight", "terminal.integrated.minimumContrastRatio")
 TRAILING_COMMA_RE = re.compile(r",(\s*[}\]])")
 # 이전 설치에서 사용자 설정에 들어간 라이트 팔레트의 편집기 테마 이름 조건
 LIGHT_THEME_NAMES = ("[*]", "[*Light*]", "[Nestlab Light Only]")
 
 
-# 원본 설정의 ${workspaceFolder}를 저장소 절대 경로로 바꾼 사전을 반환한다. 프로필, 탭 위치, 커서, 줄 높이, 대비율은 제외한다.
+# 저장소의 터미널 설정 사전을 반환한다.
 def load_source() -> dict:
-    text = SOURCE.read_text(encoding="utf-8").replace("${workspaceFolder}", ROOT.as_posix())
-    source = json.loads(text)
-    return {key: value for key, value in source.items() if key not in EXCLUDED_KEYS}
+    return json.loads(SOURCE.read_text(encoding="utf-8"))
 
 
 # 원본 설정을 사용자 설정에 병합한다. 색상 사전은 이전 라이트 팔레트를 지운 뒤 키별로 병합하고 나머지 키는 원본 값으로 바꾼다.

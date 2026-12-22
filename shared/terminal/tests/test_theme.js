@@ -14,7 +14,7 @@ assert.deepEqual(themeNames(light), ['[*]']);
 assert.deepEqual(themeNames(dark), []);
 assert.equal(JSON.parse(light)['workbench.colorCustomizations']['[*]']['terminal.background'], '#F2EBE6');
 assert.equal(JSON.parse(dark)['workbench.colorCustomizations']['terminal.background'], '#282421');
-assert.equal(JSON.parse(dark)['terminal.integrated.defaultProfile.windows'], 'Nestlab Bash');
+assert.equal(JSON.parse(dark)['terminal.integrated.cursorStyle'], 'underline');
 assert.equal(selectTheme(dark, '자동'), auto);
 assert.throws(() => selectTheme(auto, '기타'));
 assert.throws(() => selectTheme(auto, 'toString'));
