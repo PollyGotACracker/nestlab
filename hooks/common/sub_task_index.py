@@ -132,7 +132,7 @@ def refresh_index(root: Path, task: str | None = None, current: bool | None = No
 
     # 임시 파일에 쓴 뒤 교체해 부분 기록을 남기지 않는다.
     index = local(root, root / TASK_INDEX_REL)
-    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", newline="\n", dir=folder, delete=False) as stream:
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=folder, delete=False) as stream:
         stream.write(body)
         temporary = Path(stream.name)
     try:
