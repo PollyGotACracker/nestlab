@@ -162,6 +162,11 @@
             "command": "\"<PYTHON>\" \"<NESTLAB>/hooks/record_workflow_stage.py\"",
             "timeout": 10,
             "statusMessage": "Nestlab 작업 단계 기록"
+          },
+          {
+            "type": "command",
+            "command": "\"<PYTHON>\" \"<NESTLAB>/hooks/load_agent.py\" --default-role buddy",
+            "statusMessage": "Nestlab 말투 안내"
           }
         ]
       }
