@@ -10,7 +10,6 @@ modified: 2026-11-17
 
 ## Branch
 
-- 기본 브랜치는 `master`이다.
 - 브랜치 생성 규칙은 `<type>/<issue-number>`이다.
   - `type`은 .github/ 템플릿으로 확인한다.
     - 'custom' 템플릿은 정의되지 않은 추가적인 `type`을 위한 것이다.
