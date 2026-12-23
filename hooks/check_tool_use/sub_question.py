@@ -29,9 +29,9 @@ REQUIREMENT = re.compile(r"^요구사항 (\d+)\. ([^:\n]+): (.+)$")
 TASK_TAG = re.compile(r"\s*\(작업 (\d{4}-\d{6})\)\s*$")
 RECOMMENDED = re.compile(r"\s*\(Recommended\)\s*$")
 
-REASON_CONFIRM = "요구사항 확정은 질문 도구 대신 plan-confirmed 구현안과 사용자의 `승인` 메시지로 받으십시오."
-REASON_REIMPLEMENT = "재구현 선택은 질문 도구 대신 common-stop으로 받으십시오. 계획안에 `재구현 요청 <구현안 번호>. <수정 대상 경로>: <수정 위치>`, 영향에 기대 결과를 쓰십시오."
-REASON_KIND = "`{kind} <번호>` 질문 대신 plan-confirmed 구현안과 사용자 `승인` 메시지로 확정하십시오."
+REASON_CONFIRM = "요구사항 확정은 질문 도구로 받을 수 없습니다."
+REASON_REIMPLEMENT = "재구현 선택은 질문 도구로 받을 수 없습니다."
+REASON_KIND = "`{kind} <번호>` 질문은 질문 도구로 받을 수 없습니다."
 WAITING_HEAD = "작업 중 받은 사용자 메시지입니다. 이번 응답에 반영하고, 다시 받으면 답을 반복하지 마십시오.\n\n"
 # 현재 진행 작업이 없을 때 진행할 작업을 묻는 작업 선택 질문 머리말과 선택지 라벨이다.
 SELECT_FORM = "question-task"

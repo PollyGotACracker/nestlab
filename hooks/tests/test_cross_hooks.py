@@ -313,7 +313,7 @@ class CrossHooks(unittest.TestCase):
         for invalid in ("요구사항 4. 값", "요구사항 오류. 값", ""):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 sub_document.check_numbers(state, sub_document.Document(body.replace("요구사항 3. 값", invalid, 1)))
-        self.prompt("요구사항 3 폐기\n승인", first)
+        self.prompt("3 폐기\n승인", first)
         self.assertNotRegex(spec.read_text(encoding="utf-8"), r"### 구현안 [12]\.")
         self.assertEqual(report("값")[3], ("값", "값", "폐기"))
 
@@ -430,7 +430,7 @@ class CrossHooks(unittest.TestCase):
             "## 구현안 1. 값", "## 구현안 2. 둘째").replace("요구사항 1. 값", "요구사항 3. 셋째")
         stop = {"type": "attachment", "attachment": {"type": "hook_blocking_error", "hookName": "Stop",
                 "blockingError": {"blockingError": "컨텍스트가 200,000 토큰 이상입니다. 대화에만 있는 작업 정보를 기록하십시오."}}}
-        prompt = "요구사항 3 폐기\n1 승인"
+        prompt = "3 폐기\n1 승인"
         notice = agent("작업 경과를 기록했습니다. 위 구현안의 확정을 기다리고 있습니다.")
         rows = [user("시작"), agent(two), stop]
         data = {"prompt": prompt, "cwd": str(self.root)}
@@ -452,7 +452,7 @@ class CrossHooks(unittest.TestCase):
             self.assertIsNone(self.prompt("승인", text))
         self.assertEqual(self.prompt("승인", "아래 구현안을 확인하십시오.\n\n" + self.proposal),
                          prompt_hook.RECORDED_CONFIRMATION.format(task=TASK, count=1, dropped=0))
-        self.assertEqual(self.prompt("요구사항 1 폐기", "안내입니다.\n\n" + self.proposal),
+        self.assertEqual(self.prompt("1 폐기", "안내입니다.\n\n" + self.proposal),
                          prompt_hook.RECORDED_CONFIRMATION.format(task=TASK, count=0, dropped=1))
         self.assertNotIn("### 구현안 1.", (self.folder / "spec.md").read_text(encoding="utf-8"))
 
@@ -462,7 +462,7 @@ class CrossHooks(unittest.TestCase):
         spec = self.folder / "spec.md"
         before = spec.read_text(encoding="utf-8")
         self.assertIsNone(self.prompt("2번 기대 결과를 고쳐 주세요", two))
-        for reply in ("미승인", "불승인", "안 승인 !", "1, 2 승인", "요구사항 1, 2 폐기\n승인", "1 2\n승인"):
+        for reply in ("미승인", "불승인", "안 승인 !", "1, 2 승인", "1, 2 폐기\n승인", "1 2\n승인"):
             self.prompt(reply, two)
             self.assertEqual(spec.read_text(encoding="utf-8"), before, reply)
         self.prompt("1번만 승인", two)
@@ -471,19 +471,19 @@ class CrossHooks(unittest.TestCase):
         status = (self.folder / "status.md").read_text(encoding="utf-8")
         self.assertEqual(sub_docs.review_done_numbers(status), {"1", "2"})
 
-    # 기록된 요구사항은 `요구사항 <번호> 폐기` 줄과 승인으로 폐기 절이 된다.
+    # 기록된 요구사항은 `<번호> 폐기` 줄과 승인으로 폐기 절이 된다.
     def test_drop_line_with_approval(self):
         self.prompt("진행해 주세요. 승인")
-        self.assertIsNone(self.prompt("요구사항 1 폐기\n승인", "추가 설명입니다."))
+        self.assertIsNone(self.prompt("1 폐기\n승인", "추가 설명입니다."))
         self.assertIn("### 구현안 1.", (self.folder / "spec.md").read_text(encoding="utf-8"))
-        self.assertEqual(self.prompt("요구사항 1 폐기\n승인"),
+        self.assertEqual(self.prompt("1 폐기\n승인"),
                          prompt_hook.RECORDED_CONFIRMATION.format(task=TASK, count=0, dropped=1))
         status = (self.folder / "status.md").read_text(encoding="utf-8")
         self.assertRegex(sub_docs.section(status, "요구사항 목록"), r"(?m)^- 요구사항 1\. 값\n  목표: 값\n  결과: 폐기 ")
 
-    # `승인` 없이 보낸 `요구사항 <번호> 폐기` 줄은 폐기만 기록하고 구현안은 기록하지 않는다.
+    # `승인` 없이 보낸 `<번호> 폐기` 줄은 폐기만 기록하고 구현안은 기록하지 않는다.
     def test_drop_line_without_approval(self):
-        self.assertEqual(self.prompt("요구사항 1 폐기"), prompt_hook.RECORDED_CONFIRMATION.format(task=TASK, count=0, dropped=1))
+        self.assertEqual(self.prompt("1 폐기"), prompt_hook.RECORDED_CONFIRMATION.format(task=TASK, count=0, dropped=1))
         self.assertNotIn("### 구현안 1.", (self.folder / "spec.md").read_text(encoding="utf-8"))
         status = (self.folder / "status.md").read_text(encoding="utf-8")
         self.assertRegex(sub_docs.section(status, "요구사항 목록"), r"(?m)^- 요구사항 1\. 값\n  목표: .*\n  결과: 폐기 ")
@@ -511,7 +511,7 @@ class CrossHooks(unittest.TestCase):
     # 구현안 응답에서 폐기 줄을 쓴 구현안은 기록하지 않고 폐기로 기록하며, 나머지 구현안은 기록한다.
     def test_drop_shown_proposal(self):
         two = self.proposal + "\n\n" + self.proposal.split("\n", 1)[1].replace("## 구현안 1. 값", "## 구현안 2. 둘째").replace("요구사항 1. 값", "요구사항 2. 둘째")
-        self.assertEqual(self.prompt("요구사항 2 폐기\n승인", two), prompt_hook.RECORDED_CONFIRMATION.format(task=TASK, count=1, dropped=1))
+        self.assertEqual(self.prompt("2 폐기\n승인", two), prompt_hook.RECORDED_CONFIRMATION.format(task=TASK, count=1, dropped=1))
         status = (self.folder / "status.md").read_text(encoding="utf-8")
         self.assertRegex(sub_docs.section(status, "요구사항 목록"), r"(?m)^- 요구사항 2\. 둘째\n  목표: .*\n  결과: 폐기 ")
         self.assertEqual(sub_docs.review_done_numbers(status), {"1", "2"})
@@ -526,10 +526,10 @@ class CrossHooks(unittest.TestCase):
         six = self.proposal[:start] + "\n\n".join(
             item.replace("## 구현안 1. 값", f"## 구현안 {n}. 안{n}").replace("요구사항 1. 값", f"요구사항 {n}. 값") for n in range(1, 7))
         before = status.read_text(encoding="utf-8"), spec.read_text(encoding="utf-8")
-        self.assertEqual(self.prompt("요구사항 5 폐기\n5 6 승인", six), prompt_hook.REASON_PICK_CONFLICT.format(task=TASK, numbers="5"))
+        self.assertEqual(self.prompt("5 폐기\n5 6 승인", six), prompt_hook.REASON_PICK_CONFLICT.format(task=TASK, numbers="5"))
         self.assertEqual((status.read_text(encoding="utf-8"), spec.read_text(encoding="utf-8")), before)
 
-        self.assertEqual(self.prompt("요구사항 1 2 폐기\n5 6 9 승인", six),
+        self.assertEqual(self.prompt("1 2 폐기\n5 6 9 승인", six),
                          prompt_hook.RECORDED_CONFIRMATION.format(task=TASK, count=2, dropped=2)
                          + " " + prompt_hook.NOTICE_PICK_MISSING.format(numbers="9"))
         items = sub_docs.requirement_items(status.read_text(encoding="utf-8"))
@@ -569,7 +569,7 @@ class CrossHooks(unittest.TestCase):
                          prompt_hook.REASON_REIMPLEMENT_NUMBER.format(task=TASK, number="9"))
         self.assertEqual(reply("1", self.stop_response()), prompt_hook.RECORDED_REIMPLEMENT.format(task=TASK, number="1"))
         body = sub_docs.section(spec.read_text(encoding="utf-8"), "재구현 요청")
-        self.assertRegex(body, r"- hooks/a\.py: check 함수 \(구현안 1\) \(근거: 사용자 \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\)\n"
+        self.assertRegex(body, r"- hooks/a\.py: check 함수 \(구현안 1\)\n"
                                r"  - 기대 결과: 차단 사유를 출력한다")
 
     # 중단 유형 기록은 중단 판정 요청에 대한 번호나 사용자정의 계획 답장으로만 허용하고, 일반 답장은 거부한다.

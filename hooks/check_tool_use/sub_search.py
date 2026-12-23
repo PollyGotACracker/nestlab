@@ -156,7 +156,7 @@ class Command:
     piped: dict = field(default_factory=dict)  # 이 커맨드가 앞 목록의 결과를 파일로 읽는지의 판정 기록
 
 
-# 명령 이름으로 쓸 단어를 소문자 파일 이름으로 반환한다.
+# 커맨드 이름으로 쓸 단어를 소문자 파일 이름으로 반환한다.
 def base_name(word: str) -> str:
     return os.path.basename(word.replace("\\", "/")).lower().removesuffix(".exe")
 

@@ -13,9 +13,8 @@ from pathlib import Path
 
 from sub_role import main_session
 from sub_approval import normalize_stage, stage_of, stage_prefix
-from sub_docs import doc, project_root, review_done_numbers, sibling
-from sub_question import REQUIREMENT, split_tag
-from sub_session import plain, transcript_of, QUESTION_TOOLS, read_session, reply_pairs, stop_pick, turn
+from sub_docs import doc, project_root, sibling
+from sub_session import plain, transcript_of, read_session, reply_pairs, stop_pick, turn
 from sub_document import Document, number_of, requirements
 from sub_gate import check_complete, transition_reason
 from sub_write import read
@@ -66,12 +65,6 @@ def unfinished_reason(data: dict, message: str, runner: str) -> str | None:
             continue
         # 작업 단계가 구현이 아니면 완료 조건을 검사하지 않는다.
         if stage_of(state) != "구현":
-            continue
-        # 실제 질문 도구가 아직 확정되지 않은 검토 항목을 요청했으면 사용자 답을 기다린다.
-        done = review_done_numbers(state)
-        asked = [q for entry in entries for name, args in entry["calls"] if name in QUESTION_TOOLS
-                 for q in (args or {}).get("questions", []) if isinstance(q, dict)]
-        if any((m := REQUIREMENT.match(split_tag(q.get("question") or "")[0])) and m[1] not in done for q in asked):
             continue
         try:
             state_doc, plan_doc = Document(state), Document(plan)

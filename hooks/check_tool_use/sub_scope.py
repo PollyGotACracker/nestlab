@@ -1,7 +1,7 @@
 """에이전트별 쓰기 범위와 작업 문서 쓰기를 검사한다.
 
 호출자: hooks/check_tool_use.py(check_write)
-입력: hook 입력 dict, 역할 이름, 쓰기 대상 경로 목록, 메인 세션 여부
+입력: hook 입력 dict, 역할 이름, 쓰기 대상 경로 목록, runner 이름
 반환: check_write, check_doc은 deny 사유 문자열 또는 통과 시 None
 한계:
 - Bash로 실행한 스크립트가 직접 여는 파일은 판정하지 못한다.
@@ -40,9 +40,8 @@ def rel(path: Path, root: Path) -> str:
 
 
 REASON_NO_APPROVAL = "사용자 마지막 메시지에 '승인'이 없어 승인 상태를 승인으로 쓸 수 없습니다.\n" + APPROVAL_RETRY
-REASON_UNRESOLVED = "`중단 판정 미해결` 줄은 사용자가 common-stop 요청에 번호나 `0. <사용자정의 계획>`으로 답한 뒤에만 바꿀 수 있습니다. " + RETRY
-REASON_LOCKED = ("status.md의 일부 내용은 hook만 편집할 수 있습니다. "
-                 "지침에 따라 절차를 진행하십시오.")
+REASON_UNRESOLVED = "`중단 판정 미해결` 줄은 사용자가 후속 작업을 선택한 뒤에만 바꿀 수 있습니다. " + RETRY
+REASON_LOCKED = "status.md의 `작업 단계` 줄과 `요구사항 목록` 절은 hook만 편집할 수 있습니다."
 LOCKED = ("요구사항 목록",)
 
 
@@ -64,8 +63,7 @@ def state_locked(new: str | None, old: str) -> bool:
     return any(section(new, t) != section(original, t) for t in LOCKED)
 
 
-REASON_SPEC_LOCKED = ("spec.md의 일부 내용은 hook만 편집할 수 있습니다. "
-                      "지침에 따라 절차를 진행하십시오.")
+REASON_SPEC_LOCKED = "spec.md의 `구현안 목록` 절에 hook이 기록한 칸은 hook만 편집할 수 있습니다."
 
 
 # 구현 문서 쓰기 후 파일 전체 내용에서 구현안 절의 hook 관리 칸이 기존 문서와 다르면 True이다.
@@ -132,7 +130,8 @@ def plan_ref_reason(new: str | None, old: str) -> str | None:
     return None
 
 
-# 같은 작업의 경과 문서 구현 승인이 승인이고 문서 계획 절이 바뀌는 쓰기면 True이다. kind는 구현 문서 `input` 또는 조사 문서 `research`이다.
+# 작업 단계가 구현일 때 구현 문서의 확정된 내용을 바꾸는 쓰기면 True이다. `재구현 요청`, `재검증 요청` 절과 자리표시 줄은 제외한다.
+# 파일 전체 내용을 구할 수 없는 쓰기도 True이다. kind는 구현 문서 `input` 또는 조사 문서 `research`이다.
 def plan_locked(path: Path, kind: str, new: str | None, old: str) -> bool:
     status = sibling(path, "state")
     state = read(status)
@@ -153,45 +152,6 @@ def placeholder_fill(old: str, new: str) -> bool:
     a, b = old.splitlines(), new.splitlines()
     return all(tag == "equal" or (tag == "replace" and all(l.strip() in marks for l in a[i1:i2]))
                for tag, i1, i2, _, _ in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes())
-
-
-EVIDENCE = re.compile(r"\(근거: (검증|사용자) (\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\)")
-REASON_EVIDENCE_REQUIRED = "`재구현 요청` 절의 새 항목에 `(근거: 검증 시각)`을 표시하십시오. 사용자 근거 항목은 common-stop 번호 답장으로 hook이 기록합니다."
-REASON_EVIDENCE_TIME = "재구현 요청의 근거 시각 `{kind} {stamp}`을 경과 문서 검증 결과의 FAIL 시각과 맞추십시오."
-REASON_USER_EVIDENCE = "`(근거: 사용자 시각)` 항목은 직접 쓸 수 없습니다. common-stop에 `재구현 요청 <구현안 번호>. <수정 대상 경로>: <수정 위치>: <기대 결과>`를 쓰고 번호 답장을 받으십시오."
-
-
-# 경과 문서 검증 결과 절에서 FAIL 줄이 딸린 판정 시각 집합이다. 시각은 `- YYYY-MM-DD HH:MM:SS` 줄 머리이다.
-def fail_times(status_text: str) -> set[str]:
-    out, current = set(), None
-    for line in section(status_text, "검증 결과").splitlines():
-        head = re.match(r"- (\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})", line)
-        current = head[1] if head else current
-        if current and re.match(r"\s+- FAIL\b", line):
-            out.add(current)
-    return out
-
-
-# 구현 문서 재구현 요청 절에 새로 추가하는 항목에 근거 표시가 없거나 근거 시각이 검증 FAIL 시각에 없으면 사유를 반환한다. 사용자 근거 항목은 hook만 기록하므로 직접 쓰면 사유를 반환한다.
-# 일반 사용자 메시지 시각은 근거가 아니다. 템플릿 자리표시 항목과 파일 전체 내용을 구할 수 없는 쓰기는 판정하지 않는다. 맞으면 None이다.
-def evidence_gap(path: Path, new: str | None, old: str) -> str | None:
-    if new is None:
-        return None
-    known = set(section(old, "재구현 요청").splitlines())
-    for item in re.split(r"(?m)^(?=- )", section(new, "재구현 요청")):
-        first = item.splitlines()[0] if item.strip() else ""
-        if not first.startswith("- ") or first.strip() == "- 없음" or first in known or PLACEHOLDER.search(first):
-            continue
-        marks = EVIDENCE.findall(item)
-        if not marks:
-            return REASON_EVIDENCE_REQUIRED
-        failed = fail_times(read(sibling(path, "state")))
-        for kind, stamp in marks:
-            if kind == "사용자":
-                return REASON_USER_EVIDENCE
-            if stamp not in failed:
-                return REASON_EVIDENCE_TIME.format(kind=kind, stamp=stamp)
-    return None
 
 
 REASON_BASIS_CODE = "`판정 기준` 칸에서 구현 위치나 코드 식별자(`{value}`)를 빼고 요구사항 번호와 확인할 동작만 쓰십시오."
@@ -293,7 +253,7 @@ def check_doc(data: dict, path: Path, r: str, user: str) -> str | None:
             return REASON_SPEC_LOCKED
         if plan_locked(path, kind, new, old):
             return REASON_PLAN_LOCKED
-        reason = plan_ref_reason(new, old) or evidence_gap(path, new, old)
+        reason = plan_ref_reason(new, old)
         if not reason and (code := basis_code(new, old)):
             reason = REASON_BASIS_CODE.format(value=code)
         if reason:
@@ -386,9 +346,8 @@ def unreviewed_items(root: Path) -> list[str]:
 
 
 REASON_READONLY = "{role}은 읽기 전용입니다. " + RETRY
-REASON_STAGE_LOCKED = "경과 문서의 `작업 단계` 줄은 hook만 기록합니다. 지침에 따라 절차를 진행하십시오."
-REASON_OUTSIDE_LOG = ("사용자 마지막 메시지에 승인 키워드가 없어 메인 세션은 .agent-logs/ 경로만 쓸 수 있습니다. " + APPROVAL_RETRY)
-REASON_OUTSIDE_STAGE = "[{stage}] 단계의 메인 세션은 .agent-logs/ 경로만 쓸 수 있습니다. 구현하려면 사용자가 첫 줄에 `[implement]`를 써야 합니다."
+REASON_STAGE_LOCKED = "경과 문서의 `작업 단계` 줄은 hook만 기록합니다."
+REASON_OUTSIDE_LOG = "director 메인 세션은 .agent-logs/ 경로만 쓸 수 있습니다."
 REASON_LOG_PATH = ".agent-logs/에는 task/<작업-id>/의 status.md, research.md, refute.md, spec.md와 incident/<사건-id>.md만 쓸 수 있습니다: {path}"
 REASON_SCRIPT_FILE = "승인 전에는 .agent-logs/에 스크립트 파일을 쓸 수 없습니다. 파일을 쓰는 대신 커맨드 출력으로 즉시 처리하십시오."
 REASON_NO_RULES = "{path}를 쓰기 전에 {doc}를 읽고 다시 실행하십시오."
@@ -406,7 +365,7 @@ def check_write(data: dict, role: str | None, paths: list[Path], runner: str = "
     root = project_root(data.get("cwd"))
     user, _ = last_user(data.get("transcript_path"))
 
-    # 메인 세션은 에이전트와 무관하게 .agent-logs/ 밖 쓰기에 사용자 승인이 필요하다.
+    # director 메인 세션은 모든 단계에서 로그 폴더, 사건 문서와 임시 경로만 쓸 수 있다. 대상 경로가 없는 호출은 승인 뒤에만 허용한다.
     guarded = director_main(data)
     stage = sync_stage(data, runner, user) if guarded else None
     ok = stage in WRITE_STAGES if stage else approved(user)
@@ -417,8 +376,8 @@ def check_write(data: dict, role: str | None, paths: list[Path], runner: str = "
             return REASON_SCRIPT_FILE
         outside = not paths or any(not rel(p, root).startswith(LOG) and not in_temp(str(p)) and not in_incident(str(p))
                                    for p in paths)
-        if outside and not ok:
-            return REASON_OUTSIDE_STAGE.format(stage=stage) if stage else REASON_OUTSIDE_LOG
+        if outside and (paths or not ok):
+            return REASON_OUTSIDE_LOG
 
         # 승인 뒤에도 진행 중인 작업에 결과가 없는 요구사항이 있으면 director의 쓰기를 차단한다.
         if outside and role == "director":
@@ -490,7 +449,7 @@ def check_write(data: dict, role: str | None, paths: list[Path], runner: str = "
                 new = added_lines(data, path)[1]
                 if not path.is_file() or new is None or not placeholder_fill(without_open(read(path)), without_open(new)):
                     return REASON_PLAN_LOCKED
-        # 작업 단계 줄은 hook만 기록하고, 착수 단계에서는 구현 문서를 쓸 수 없다.
+        # 작업 단계 줄은 hook만 기록한다.
         if guarded and doc_kind(r) == "state":
             new = added_lines(data, path)[1]
             if new is not None and stage_of(new) != stage_of(read(path)):

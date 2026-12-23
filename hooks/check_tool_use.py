@@ -54,18 +54,15 @@ def main_write_reason(command: str) -> str | None:
     return bash_write_reason(command) or (REASON_MAIN_BASH if is_write_bash(command, discard=False) else None)
 
 
-REASON_EDIT_GUIDE = "작업 문서는 Edit 도구로 수정하고, 구현은 담당에게 배정하십시오."
-
 # director 메인 세션의 쓰기 Bash 커맨드이면 모든 단계에서 사유를 반환한다. 허용 목록과 작업 문서 생성기, 전달 도구 커맨드는 통과한다.
 def director_write_reason(command: str, cwd: str | Path | None = None) -> str | None:
     from sub_worktree import transfer_command
     if in_allow_list(command, cwd) or transfer_command(command, project_root(cwd)):
         return None
-    reason = main_write_reason(command)
-    return f"{reason} {REASON_EDIT_GUIDE}" if reason else None
+    return main_write_reason(command)
 
 
-REASON_SCRIPT = "승인 전에는 허용 목록 밖 python, node 스크립트를 실행할 수 없습니다. 사전 테스트는 common-measure 방법에 단독 커맨드를 백틱으로 표시하고 승인 직후 한 번씩 실행하십시오. " + APPROVAL_RETRY
+REASON_SCRIPT = "승인 전에는 허용 목록 밖 python, node 스크립트를 실행할 수 없습니다. " + APPROVAL_RETRY
 
 
 # 직전 사전 테스트 요청의 방법에 명시한 단독 스크립트 커맨드만 현재 승인 턴에 한 번 허용한다.
