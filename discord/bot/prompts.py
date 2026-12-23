@@ -105,20 +105,24 @@ def canonical_role_dir(root: Path, role: str) -> Path:
     return root / ".claude" / "agents" / role
 
 
-# SOUL.md 본문의 첫 `# <이름>` 제목을 소문자로 바꿔 내부 ID로 쓴다.
-def read_agent_name(soul_file: Path) -> str | None:
-    match = re.search(r"^# (\S+)\s*$", soul_file.read_text(encoding="utf-8"), re.MULTILINE)
-    return match.group(1).lower() if match else None
+# 에이전트 지침 frontmatter의 name 값. 본문의 name 줄은 제외한다.
+FRONTMATTER_NAME = re.compile(r"\A---\n(?:(?!---).*\n)*?name:[ \t]*(\S+)")
 
 
-# .claude/agents에서 SOUL.md가 있는 역할 폴더의 역할과 내부 ID를 찾는다.
+# 에이전트 지침 frontmatter의 name 값을 내부 ID로 읽는다. 값이 없으면 None이다.
+def read_agent_name(agents_file: Path) -> str | None:
+    match = FRONTMATTER_NAME.match(agents_file.read_text(encoding="utf-8"))
+    return match.group(1) if match else None
+
+
+# .claude/agents에서 에이전트 지침이 있는 역할 폴더의 역할과 내부 ID를 찾는다.
 def discover_agents(root: Path) -> dict[str, str]:
     agents: dict[str, str] = {}
     for role_dir in sorted((root / ".claude" / "agents").iterdir()):
-        soul_file = role_dir / "SOUL.md"
-        if not role_dir.is_dir() or not soul_file.is_file():
+        agents_file = role_dir / "AGENTS.md"
+        if not role_dir.is_dir() or not agents_file.is_file():
             continue
-        name = read_agent_name(soul_file)
+        name = read_agent_name(agents_file)
         if name:
             agents[role_dir.name] = name
     return agents

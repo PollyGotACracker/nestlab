@@ -3,7 +3,7 @@ title: Nestlab Discord Agent 시스템 명세
 description: "에이전트별 Discord Bot의 채널 동작, 설정 항목, 자율 채팅과 오류 처리를 정의한 명세이다."
 type: document
 created: 2026-10-03
-modified: 2026-11-12
+modified: 2026-12-24
 ---
 
 # Discord Agent 시스템 명세
@@ -442,7 +442,7 @@ Discord 담당은 `prompts.py`의 `ROLE_DUTIES`에 정의한다. `.claude/agents
 `CHAT.md`가 없으면 Bot이 시작하지 않는다.
 
 Global rules는 전역 지침(`AGENTS.global.md`)의 일반 전역 지침과 서식 예시 문서로 만든다. 에이전트 지침(`/.claude/agents/<role>/AGENTS.md`)은 원본에서 제외한다.
-캐릭터 내부 ID는 `SOUL.md`의 첫 `# <이름>` 제목을 소문자로 바꾼 값이다.
+캐릭터 내부 ID는 `.claude/agents/<role>/AGENTS.md` frontmatter의 `name` 값이다.
 Persona와 채팅 Tone Guide는 넣기 전에 캐릭터 영어 이름을 한국어 표시 이름으로 바꾸고, `에이전트 제안`과 `에이전트 의견` 머리말이 있는 줄을 뺀다.
 
 요청 채널의 `Discord chat runtime`에는 다음 내용이 들어간다.
@@ -466,7 +466,7 @@ documenter는 `discord/prompts/ARCHIVE.md`도 변경 감지 대상에 포함하�
 Discord는 이 스킬의 자동 로딩에 의존하지 않고 `ARCHIVE.md`와 전용 도구로 원격의 같은 schema 경로에 연결한다.
 절차 본문은 원격 위키 저장소의 `$repo_name/schema/`에만 유지한다.
 
-실행 가능한 에이전트 목록은 `.claude/agents/*/SOUL.md`의 첫 제목에서 읽는다. 설정의 `name`이 이 값과 다르면 시작 단계에서 종료한다.
+실행 가능한 에이전트 목록은 `.claude/agents/*/AGENTS.md` frontmatter의 `name`에서 읽는다. 설정의 `name`이 이 값과 다르면 시작 단계에서 종료한다.
 
 모델과 effort는 `chat.model`, `chat.effort`를 쓰고, `request_channels` 항목에 `model`이나 `effort`가 있으면 그 채널에서는 그 값을 쓴다.
 스레드와 포럼 게시글은 부모 채널의 값을 따른다.

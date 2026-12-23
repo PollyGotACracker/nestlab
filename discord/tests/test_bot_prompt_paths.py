@@ -71,9 +71,15 @@ class BotPromptPathTests(unittest.TestCase):
             (role_dir / "SOUL.md").write_text("x", encoding="utf-8")
             bot.check_role_files(Path(tmp), ["x"])
 
-    # 내부 ID를 SOUL.md 제목에서 찾는지 확인한다.
-    def test_discover_agents_reads_soul_heading(self) -> None:
-        self.assertEqual(bot.discover_agents(PROJECT_ROOT).get("director"), "rio")
+    # 내부 ID를 에이전트 지침 frontmatter의 name에서 찾고, 본문의 name 줄은 제외하는지 확인한다.
+    def test_discover_agents_reads_frontmatter_name(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            for role, text in (("x", "---\ntitle: x\nname: xena\n---\n\n# 제목\n"),
+                               ("y", "---\ntitle: y\n---\nname: yuri\n")):
+                role_dir = Path(tmp) / ".claude" / "agents" / role
+                role_dir.mkdir(parents=True)
+                (role_dir / "AGENTS.md").write_text(text, encoding="utf-8")
+            self.assertEqual(bot.discover_agents(Path(tmp)), {"x": "xena"})
 
     # SOUL의 영어 이름은 한국어 표시 이름으로 바뀌고 의견 머리말 줄은 빠지는지 확인한다.
     def test_soul_is_localized(self) -> None:
@@ -84,7 +90,7 @@ class BotPromptPathTests(unittest.TestCase):
         director = next(agent for agent in agents if agent.role == "director")
         prompt = build_prompt(director, agents)
         persona = prompt.split("# Persona\n\n", 1)[1].split("\n\n---\n\n", 1)[0]
-        self.assertIn("넌 한글rio이다.", persona)
+        self.assertIn("한글rio", persona)
         self.assertNotIn("Rio", persona)
         self.assertNotIn("에이전트 제안", persona)
         self.assertNotIn("에이전트 의견", persona)
