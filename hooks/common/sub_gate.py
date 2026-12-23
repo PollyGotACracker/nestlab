@@ -4,7 +4,7 @@
 호출자:
 - hooks/check_tool_use.py
 - hooks/check_tool_use/sub_judgment.py
-- hooks/save_subagent_report.py, hooks/save_subagent_result.py, tools/run_incident_analysis.py
+- hooks/save_subagent_report.py, hooks/save_subagent_result.py
 입력: 작업 문서 본문 또는 저장소 루트, 작업 ID, 단계 이름
 반환:
 - 검사 함수(validate, check_plan, research_items, check_complete 등)는 통과하면 None을 반환하고
@@ -345,7 +345,7 @@ def transition_reason(new: str | None, old: str, plan: str) -> str | None:
 REQUEST_LINE = re.compile(r"(?m)^[ \t]*구현 승인 요청:[ \t]*`?(\d{8}-\d{6}-[a-z0-9]+(?:-[a-z0-9]+)*)`?[ \t]*$")
 R_REQUEST_NO_DOC = "구현 승인 요청: 작업 {task}의 경과 문서와 구현 문서가 없습니다. 작업 문서 생성이 먼저입니다."
 R_REQUEST_BLANK = "구현 승인 요청: 구현 문서 구현안의 빈 칸부터 채우십시오. 빈 칸: {items}"
-R_REQUEST_PENDING = "구현 승인 요청: 끝나지 않은 항목({items})이 있습니다. 요구사항은 plan-confirmed `승인`이나 `요구사항 <번호> <번호> 폐기` 답을 받고, 동적 테스트는 상태 `완료`를 기록하십시오."
+R_REQUEST_PENDING = "구현 승인 요청: 끝나지 않은 항목({items})이 있습니다."
 R_REQUEST_PLAN = "구현 승인 요청: 구현 문서를 log-spec 템플릿대로 채우십시오. 사유: {reason}"
 R_REQUEST_TRANSITION = "구현 승인 요청: 경과 문서에 구현 승인을 기록하면 차단됩니다. 사유: {reason}"
 R_REQUEST_SCOPE = "구현 승인 요청: 경과 문서 구현 승인 범위 절을 채우십시오. 사유: {reason}"

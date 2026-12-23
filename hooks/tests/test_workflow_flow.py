@@ -223,7 +223,7 @@ class WorkflowFlow(unittest.TestCase):
                     self.assertIsNone(tool_hook.check(dict(data, tool_use_id="first"), "claude"))
                     self.assertEqual(tool_hook.check(dict(data, tool_use_id="second"), "claude"), tool_hook.REASON_SCRIPT)
 
-    # 두 완료 명령 중 [complete] 경로에서는 사전 및 사후 테스트의 차단 조건도 확인한다.
+    # 두 완료 커맨드 중 [complete] 경로에서는 사전 및 사후 테스트의 차단 조건도 확인한다.
     def run_full_flow(self, command: str):
         self.plan_until_confirmed()
         self.assertIn(prompt_hook.RECORDED_CONFIRMATION.format(task=TASK, count=1, dropped=0), self.prompt("이대로 진행해요. 승인"))
@@ -266,6 +266,10 @@ class WorkflowFlow(unittest.TestCase):
             self.assertEqual(unreviewed_items(self.root), ["터미널"])
             self.assertIsNone(self.write("status.md", current))
 
+        # 구현 단계에서도 director의 저장소 파일 쓰기는 차단한다. 작업 문서 쓰기는 아래에서 허용된다.
+        # 시험 저장소가 임시 폴더에 있으므로 임시 경로 허용을 끄고 판정한다.
+        with patch("sub_scope.in_temp", return_value=False):
+            self.assertIn(".agent-logs/", self.write("../../../src.py", "x = 1\n") or "")
         self.assertIsNone(self.assign("implement", "spec.md"))
         self.assertIsNone(self.assign("verify", "spec.md", "ricky"))
         self.assertIsNotNone(self.assign("research", "research.md", "nico"))
@@ -295,7 +299,7 @@ class WorkflowFlow(unittest.TestCase):
         self.plan_until_confirmed()
         self.prompt("승인")
         self.fill_documents()
-        for reply in ("1 승인", "요구사항 1 폐기\n승인", "1, 2 승인"):
+        for reply in ("1 승인", "1 폐기\n승인", "1, 2 승인"):
             self.assertIsNone(self.say(f"구현 승인 요청: {TASK}"))
             self.prompt(reply)
             self.assertEqual(self.stage(), "계획")

@@ -42,7 +42,7 @@ REASON_REIMPLEMENT_FAILED = "작업 {task}: 구현 문서에 재구현 요청 �
 # 수정 위치에는 `: `를 쓸 수 없다.
 REIMPLEMENT_OPTION = re.compile(r"^재구현 요청 (\d+)\. ([^:\n]+): (.+?): (.+)$")
 # 폐기할 요구사항 번호를 공백으로 나열한 줄과, 마지막 줄에 승인할 구현안 번호를 공백으로 나열한 승인 줄이다.
-DROP_LINE = re.compile(r"(?m)^[ \t]*요구사항((?:[ \t]+\d+)+)[ \t]+폐기[ \t\r]*$")
+DROP_LINE = re.compile(r"(?m)^[ \t]*(?:요구사항[ \t]+)?(\d+(?:[ \t]+\d+)*)[ \t]+폐기[ \t\r]*$")
 PICK_LINE = re.compile(r"^\s*((?:\d+\s+)*\d+)(?:번만\s+|\s+)승인\s*[.!~]*\s*$")
 RESPOND_NOTICE = ("`nestlab-task-responses` 표준 입력은 아래 템플릿별 자리표시자 순서에 맞춘 JSON 문자열 배열입니다.")
 
@@ -142,7 +142,7 @@ def invalid_selection(prompt: str) -> bool:
     for line in prompt.splitlines():
         if re.fullmatch(r"\s*\d[\d, \t]*", line):
             return True
-        if re.match(r"\s*요구사항\s*\d.*폐기", line) and not DROP_LINE.fullmatch(line):
+        if re.match(r"\s*(?:요구사항\s*\d.*|\d[\d, \t]*)폐기", line) and not DROP_LINE.fullmatch(line):
             return True
     return False
 
@@ -211,7 +211,7 @@ def record_report(data: dict) -> str | None:
 
 
 # 사용자 메시지가 승인이면 직전 구현안 응답의 구현안을 구현 문서에, 연결된 요구사항 확정을 경과 문서에 기록하고 결과 문장을 반환한다.
-# `요구사항 <번호> <번호> 폐기` 줄의 요구사항은 폐기로 기록하고, 그 요구사항에 연결된 구현안은 기록하지 않는다.
+# `<번호> <번호> 폐기` 줄의 요구사항은 폐기로 기록하고, 그 요구사항에 연결된 구현안은 기록하지 않는다.
 # 승인 없이 폐기 줄만 있으면 폐기만 기록한다. 마지막 줄이 `<번호> <번호> 승인`이면 그 번호의 구현안만 기록한다.
 # 해당하지 않으면 None이다.
 def record_confirmation(data: dict) -> str | None:
@@ -234,7 +234,7 @@ def record_confirmation(data: dict) -> str | None:
     if not proposals:
         return None
     if invalid_selection(prompt):
-        return "번호는 공백으로 구분해 '요구사항 1 2 폐기'와 '3 4 승인'을 각각 한 줄에 작성하십시오."
+        return "번호는 공백으로 구분해 '1 2 폐기'와 '3 4 승인'을 각각 한 줄에 작성하십시오."
     shown = {c["number"]: c for c in proposals}
     if len(shown) != len(proposals):
         return "구현안 번호가 중복되었습니다. 번호를 수정한 뒤 다시 승인을 요청하십시오."

@@ -42,7 +42,7 @@ def stop_confirmed(transcript: str) -> bool:
     return any(stop_pick(response, message) for response, message in reply_pairs(read_session(transcript or "")))
 
 
-REASON_STOP_TYPE = "중단 유형은 사용자가 common-stop 요청에 번호나 `0. <사용자정의 계획>`으로 답한 뒤에만 쓸 수 있습니다."
+REASON_STOP_TYPE = "중단 유형은 사용자가 후속 작업을 선택한 뒤에만 쓸 수 있습니다."
 STOP_TYPE = re.compile(r"^\s*- 중단 유형:[ \t]*(.*?)\s*$", re.M)
 
 

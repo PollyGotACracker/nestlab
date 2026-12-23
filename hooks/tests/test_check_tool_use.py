@@ -720,7 +720,7 @@ class CheckToolUse(unittest.TestCase):
             with self.subTest(name=name), self.assertRaises(ValueError):
                 file_path(self.root, name)
 
-    # Codex worktree 생성 명령의 준비 커밋은 셸 호출 workdir 기준으로 계산한 worktree 경로의 식별자를 기록한다.
+    # Codex worktree 생성 커맨드의 준비 커밋은 셸 호출 workdir 기준으로 계산한 worktree 경로의 식별자를 기록한다.
     def test_prepared_command_uses_workdir(self):
         from sub_prepare import prepared_command, snapshot_id
         (self.root / "a.txt").write_text("a", encoding="utf-8")

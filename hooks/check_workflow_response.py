@@ -164,7 +164,7 @@ REASON_REQUEST_FORM = ("구현 승인 요청 본문은 hook이 생성해 표시�
 REASON_DESIGN_SOURCE = "설계 논의의 출처를 보완하고 `nestlab-task-responses plan-design`으로 다시 생성하십시오: {gaps}"
 REASON_REQUIREMENT_NAME = "요구사항 줄을 경과 문서와 맞추고 `nestlab-task-responses`로 다시 생성하십시오: {gaps}. 이름 변경은 plan-request로 보고하십시오."
 NOTICE_REQUEST ="\n\n구현을 승인하려면 `승인`을 입력하십시오."
-REASON_QUESTION = "지침과 요청으로 결정할 수 있으면 진행하십시오. 사용자 결정은 common-stop, plan-design 또는 plan-confirmed 응답으로 받으십시오."
+REASON_QUESTION = "지침과 요청으로 결정할 수 있으면 진행하십시오."
 REASON_COMPLETE = "경과 문서 '{doc}'의 검증이 모두 PASS인데 완료로 바뀌지 않습니다. 사유: {reason}"
 
 

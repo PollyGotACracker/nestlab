@@ -184,21 +184,19 @@ def put_reimplement(body: str, item: str) -> str:
     starts = list(re.finditer(r"(?m)^- (.+)$", body))
     items = [body[m.start():(starts[i + 1].start() if i + 1 < len(starts) else len(body))].strip("\n")
              for i, m in enumerate(starts) if not re.search(r"<[^<>\n]+>", m.group(1)) and m.group(1).strip() != "없음"]
-    # 근거 시각이 달라도 수정 대상, 구현안 번호와 기대 결과가 같으면 같은 항목이다.
-    key = lambda text: re.sub(r" \(근거: 사용자 [^)]*\)", "", text)
-    if key(item) not in map(key, items):
+    if item not in items:
         items.append(item)
     head = body[:starts[0].start()] if starts else body.rstrip("\n") + "\n\n"
     return head + "\n".join(items) + ("\n\n" if body.endswith("\n\n") else "\n")
 
 
-# 사용자가 고른 재구현 요청을 path와 같은 작업 폴더 구현 문서 재구현 요청 절에 사용자 근거 항목으로 기록한다.
-# 항목은 수정 대상, 수정 위치, 구현안 번호, 사용자 확인 시각과 기대 결과로 이뤄진다. 재구현 요청 절이 없으면 기록하지 않고 False를 반환한다.
+# 사용자가 고른 재구현 요청을 path와 같은 작업 폴더 구현 문서 재구현 요청 절에 기록한다.
+# 항목은 수정 대상, 수정 위치, 구현안 번호와 기대 결과로 이뤄진다. 재구현 요청 절이 없으면 기록하지 않고 False를 반환한다.
 def record_reimplement(path: Path, number: str, target: str, position: str, expected: str) -> bool:
     spec = path.with_name("spec.md")
     if "재구현 요청" not in titles(read(spec)):
         return False
-    item = (f"- {target}: {position} (구현안 {number}) (근거: 사용자 {datetime.now():%Y-%m-%d %H:%M:%S})\n"
+    item = (f"- {target}: {position} (구현안 {number})\n"
             f"  - 기대 결과: {expected}")
     rewrite(spec, lambda text: splice(text, "재구현 요청", lambda body: put_reimplement(body, item)))
     return True
