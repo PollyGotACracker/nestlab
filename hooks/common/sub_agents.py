@@ -3,6 +3,7 @@
 호출자:
 - hooks/load_agent.py
 - hooks/common/sub_role.py
+- hooks/show_statusline/sub_provider.py
 입력: 에이전트 지침 파일 경로, 저장소 경로, cwd 경로
 반환:
 - read_agent_name, read_folder_agent는 이름 문자열 또는 None

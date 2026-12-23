@@ -402,6 +402,28 @@ class CrossHooks(unittest.TestCase):
             data["transcript_path"] = self.transcript(rows)
             self.assertEqual(context_hook.check(data), expected)
 
+    # 손상된 줄이 있어도 나머지 줄의 마지막 사용량을 읽는다.
+    def test_context_usage_skips_broken_lines(self):
+        claude = {"type": "assistant", "message": {"usage": {"input_tokens": 250000}}}
+        codex = {"type": "event_msg", "payload": {"type": "token_count", "info": {"last_token_usage": {"total_tokens": 250000}}}}
+        path = self.root / "broken.jsonl"
+        for runner, row in (("claude", claude), ("codex", codex)):
+            for broken in (b'{"type":', b"[]", b"\xff\xfe", b'{"type":"assistant","message":"x"}', b'{"type":"event_msg","payload":"x"}'):
+                for lines in ((broken, json.dumps(row).encode()), (json.dumps(row).encode(), broken)):
+                    with self.subTest(runner=runner, lines=lines):
+                        path.write_bytes(b"\n".join(lines))
+                        self.assertEqual(context_hook.context_usage(str(path), runner), (250000, False))
+
+    # compact 문구는 director와 Codex에서 에이전트에게 안내를 지시하고, 그 밖의 Claude 메인에서 사용자에게 실행을 요청한다.
+    def test_compact_notice_audience(self):
+        data = {"cwd": str(self.root), "transcript_path": self.transcript([user("시작")])}
+        guide = "컨텍스트가 200,000 토큰 이상입니다. 사용자가 compact를 실행하도록 안내하십시오."
+        direct = "컨텍스트가 200,000 토큰 이상입니다. compact를 실행하십시오."
+        with patch.object(context_hook, "context_usage", return_value=(200000, False)):
+            for role, runner, expected in (("director", "claude", guide), ("assistant", "claude", direct), ("assistant", "codex", guide)):
+                with self.subTest(role=role, runner=runner):
+                    self.assertEqual(context_hook.check({**data, "agent_type": role}, runner)[1], expected)
+
     # 컨텍스트 기록 뒤 같은 턴의 확정 요청에 일부 승인과 폐기를 적용한다.
     def test_context_followup_decisions(self):
         two = self.proposal + "\n\n" + self.proposal.split("\n", 1)[1].replace(

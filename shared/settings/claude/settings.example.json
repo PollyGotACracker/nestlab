@@ -1,5 +1,9 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "attribution": {
+    "commit": "",
+    "pr": ""
+  },
   "agent": "buddy",
   "language": "korean",
   "env": {
@@ -74,8 +78,7 @@
       "Bash(git config --get *)",
       "Bash(git config --list *)"
     ],
-    "deny": [
-      "Agent(fork)",
+    "ask": [
       "Bash(git -c *)",
       "Bash(git rebase *)",
       "Bash(git revert *)",
@@ -87,6 +90,8 @@
       "Bash(git checkout -f *)",
       "Bash(git checkout --force *)",
       "Bash(git checkout -- *)",
+      "Bash(git checkout * -- *)",
+      "Bash(git checkout .)",
       "Bash(git switch -f *)",
       "Bash(git switch --force *)",
       "Bash(git switch --discard-changes *)",
@@ -102,10 +107,24 @@
       "Bash(git gc --prune*)",
       "Bash(git filter-branch *)",
       "Bash(git filter-repo *)",
-      "Bash(git push -f *)",
-      "Bash(git push --force*)",
+      "Bash(git push)",
+      "Bash(git push *)",
+      "Bash(git branch -D *)",
+      "Bash(git branch --delete --force *)",
+      "Bash(git branch --force --delete *)",
+      "Bash(git branch --delete -f *)",
+      "Bash(git branch -d --force *)",
+      "Bash(git branch -d -f *)",
+      "Bash(git branch -f -d *)",
+      "Bash(git branch -df *)",
+      "Bash(git branch -fd *)",
+      "Bash(gh pr create *)",
+      "Bash(gh pr new *)"
+    ],
+    "deny": [
+      "Agent(fork)",
       "Read(//**/.env)",
-      "Read(//**/.env.*)",
+      "Read(.env.*)",
       "Read(//**/.envrc)",
       "Read(!.env.example)",
       "Read(!.env.sample)",
@@ -123,7 +142,7 @@
       "Read(~/.claude/.credentials.json)",
       "Read(~/.codex/auth.json*)",
       "Edit(//**/.env)",
-      "Edit(//**/.env.*)",
+      "Edit(.env.*)",
       "Edit(//**/.envrc)",
       "Edit(!.env.example)",
       "Edit(!.env.sample)",
