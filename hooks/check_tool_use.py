@@ -12,7 +12,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent / "common"))
 sys.path.insert(0, str(Path(__file__).resolve().parent / "check_tool_use"))
 
-from allow_approved_request import in_allow_list, task_docs_command
+from allow_approved_request import implementer_git, in_allow_list, task_docs_command
 from sub_approval import WRITE_STAGES, approved, check_agent_call, sync_stage, user_message
 from sub_call import is_followup, is_spawn
 from sub_docs import project_root, section
@@ -22,8 +22,8 @@ from sub_path import check_paths
 from sub_scope import check_write
 from sub_question import WAITING_HEAD, check_question, waiting_messages
 from sub_session import QUESTION_TOOLS, read_session, session_path, turn, user_messages
-from sub_write import (APPROVAL_RETRY, RETRY, SHELLS, bash_command, bash_write_reason, command_parts, description_reason,
-                       git_write_reason, interpreter_kind, is_write_bash, prompt_reason, targets)
+from sub_write import (APPROVAL_RETRY, RETRY, SHELLS, bash_command, bash_write_reason, codex_form_reason, command_parts,
+                       description_reason, git_write_reason, interpreter_kind, is_write_bash, needs_prompt, targets)
 from sub_gate import call_reason
 
 
@@ -49,9 +49,9 @@ def check_fork(data: dict, runner: str) -> str | None:
 
 REASON_MAIN_BASH = "이 커맨드는 파일을 변경합니다. " + RETRY
 
-# 메인 세션의 쓰기 Bash 커맨드이면 사유를 반환한다. 아니면 None이다.
+# 메인 세션의 쓰기 Bash 커맨드이면 사유를 반환한다. 승인 창에서 결정하는 git 변경 폐기 커맨드와 그 밖의 커맨드는 None이다.
 def main_write_reason(command: str) -> str | None:
-    return bash_write_reason(command) or (REASON_MAIN_BASH if is_write_bash(command) else None)
+    return bash_write_reason(command) or (REASON_MAIN_BASH if is_write_bash(command, discard=False) else None)
 
 
 REASON_EDIT_GUIDE = "작업 문서는 Edit 도구로 수정하고, 구현은 담당에게 배정하십시오."
@@ -152,13 +152,8 @@ def check(data: dict, runner: str) -> str | None:
     if data.get("tool_name") in QUESTION_TOOLS:
         return check_question(data) if project_session(data) else None
 
-    # 셸 도구의 git -c는 모든 세션과 승인 상태에서 가장 먼저 차단된다.
     shell = data.get("tool_name") in SHELLS
     command = bash_command(data) if shell else ""
-    if shell:
-        reason = prompt_reason(command)
-        if reason:
-            return reason
 
     # 경로 접근은 모든 세션에 검사한다.
     role = resolve_role(data)
@@ -171,18 +166,36 @@ def check(data: dict, runner: str) -> str | None:
         stage = sync_stage(data, runner) if director_main(data) else None
         turn_approved = stage in WRITE_STAGES if stage else approved(user_message(data, runner))
         write = director_write_reason(command, data.get("cwd")) if director_main(data) else None
-        before = git_write_reason(command) or script_reason(command, data.get("cwd")) if director_main(data) and not turn_approved else None
+        before = git_write_reason(command, discard=False) or script_reason(command, data.get("cwd")) if director_main(data) and not turn_approved else None
         if before == REASON_SCRIPT and stage == "계획" and approved_measure(data, command):
             before = None
         reason = write or before or description_reason(data, runner)
         if reason:
             return reason
 
-    # 쓰기 도구는 역할별 쓰기 범위를 검사한다.
+    # 쓰기 도구는 역할별 쓰기 범위를 검사한다. director 메인의 git 변경 폐기는 승인 창에서 결정하므로 제외한다.
     paths = targets(data)
-    if paths is None:
-        return None
-    return check_write(data, role, paths, runner)
+    discard_only = shell and director_main(data) and not is_write_bash(command, discard=False)
+    if paths is not None and not discard_only:
+        reason = check_write(data, role, paths, runner)
+        if reason:
+            return reason
+
+    # 구현 담당의 원본 checkout git 쓰기는 PermissionRequest가 실행되지 않는 권한 모드에서도 거부한다.
+    verdict = implementer_git(data) if shell else None
+    if isinstance(verdict, dict):
+        return verdict["message"]
+
+    # Codex hook은 승인 창을 요청할 수 없으므로 Codex 규칙이 승인 창을 표시하는 형식만 통과시킨다.
+    return codex_form_reason(command) if runner == "codex" and prompts(data) else None
+
+
+# 승인 창에서 결정할 셸 호출이면 True를 반환한다. 구현 담당에게 자동 허용하는 git 커맨드는 제외한다.
+def prompts(data: dict) -> bool:
+    return data.get("tool_name") in SHELLS and needs_prompt(bash_command(data)) and implementer_git(data) != "allow"
+
+
+REASON_ASK = "사용자 승인이 필요한 커맨드입니다."
 
 
 REASON_ERROR = "쓰기 도구 검사 중 오류가 발생하여 쓰기를 차단하였습니다. " + RETRY
@@ -196,7 +209,7 @@ def is_write_call(data) -> bool:
         name in SHELLS and is_write_bash(bash_command(data)))
 
 
-# stdin의 hook 입력을 검사하고 위반이면 deny JSON을 출력한다. 항상 0을 반환한다.
+# stdin의 hook 입력을 검사하고 위반이면 deny, Claude의 승인 창 대상이면 ask JSON을 출력한다. 항상 0을 반환한다.
 def main() -> int:
     # 입출력 인코딩을 UTF-8로 맞추고 인자를 읽는다.
     for stream in (sys.stdin, sys.stdout, sys.stderr):
@@ -213,6 +226,7 @@ def main() -> int:
         return 0
     try:
         reason = check(data, runner)
+        ask = runner == "claude" and not reason and prompts(data)
     except Exception:
         if is_write_call(data):
             json.dump(deny(REASON_ERROR), sys.stdout, ensure_ascii=False)
@@ -239,9 +253,11 @@ def main() -> int:
         context = waiting_context(data, runner)
     except Exception:
         context = None
+    output = {"permissionDecision": "ask", "permissionDecisionReason": REASON_ASK} if ask else {}
     if context:
-        json.dump({"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": context}},
-                  sys.stdout, ensure_ascii=False)
+        output["additionalContext"] = context
+    if output:
+        json.dump({"hookSpecificOutput": {"hookEventName": "PreToolUse", **output}}, sys.stdout, ensure_ascii=False)
     return 0
 
 

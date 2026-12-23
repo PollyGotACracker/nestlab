@@ -3,7 +3,7 @@ title: Harness 설계 규칙
 description: "훅(hooks)별 목적과 최소 구조를 정의하고, 결함 판정과 개정의 기준을 제공한다."
 type: instruction
 created: 2026-11-23
-modified: 2026-12-22
+modified: 2026-12-25
 ---
 
 # 하네스 규칙
@@ -50,6 +50,8 @@ modified: 2026-12-22
 - 출력:
   - 에이전트가 정해지지 않거나 알 수 없는 역할이면 출력하지 않는다.
   - SessionStart와 SubagentStart에는 성향 문서, 에이전트 지침 순으로 출력한다. 메인 세션과 서브에이전트 세션 모두 같은 에이전트 지침을 출력한다.
+    에이전트를 지정한 Claude 메인 세션과 Claude 서브에이전트에는 성향 문서만 출력한다.
+    이유: Claude Code가 에이전트 지침을 시스템 프롬프트로 전달한다.
   - UserPromptSubmit에는 성향 문서의 Tone Guide를 적용하라는 한 줄만 출력한다.
   - director 메인 세션에는 작업 색인을 함께 출력하고, compact 뒤 첫 요청에는 현재 진행 작업의 마지막 `다음 작업` 줄을 출력한다.
   - 원본이 없으면 stderr에 오류를 쓰고 종료 코드 1을 반환한다.
@@ -89,11 +91,12 @@ modified: 2026-12-22
   - 기준은 메인 세션의 200,000토큰이다.
   - 구현 단계의 director 메인 세션은 검사 대상에서 제외한다.
 - 출력:
-  - director 메인은 작업 기록 지시로 차단하고, 그 밖의 메인 세션은 차단하지 않는다.
+  - director 메인은 작업 기록 지시로 차단하고, 그 밖의 Claude 메인 세션은 차단하지 않는다.
     Claude는 기준 이상인 동안 작업 기록 지시를 한 번만 전달한다. 기준 미만으로 내려간 뒤 다시 도달하면 재차 지시한다.
-  - compact 실행 알림은 Claude에서 사용자 알림(systemMessage)으로 출력한다. Codex는 차단 사유에 담는다.
+  - compact 실행 알림은 Claude에서 사용자 알림(systemMessage)으로 출력한다. Codex는 모든 메인 세션에서 차단 사유에 담는다.
     이유: Codex는 systemMessage를 대화 기록에 표시하지 않는다.
-  - 세션 기록을 읽을 수 없거나 토큰 정보가 없으면 출력 없이 통과시킨다.
+  - director를 제외한 Claude 메인 세션의 알림은 사용자에게 compact 실행을 직접 요청하는 문구로 출력한다.
+  - 세션 기록의 손상된 줄은 건너뛴다. 세션 기록을 읽을 수 없거나 토큰 정보가 없으면 출력 없이 통과시킨다.
 
 ### 지침 준수 검사
 
@@ -137,13 +140,26 @@ modified: 2026-12-22
 - 최소 구조:
   - 하네스와 도구의 Python 파일은 해당 상세 규칙을 읽은 뒤에만 수정할 수 있다.
   - 보안 파일과 세션 허용 경로 밖의 접근을 차단한다.
+    셸의 와일드카드와 폴더 전체 검색은 실제로 읽는 보안 파일이 있을 때 차단한다.
+    검색 도구가 제외한 파일은 읽는 대상에서 빼고, 제한 시간 안에 확인하지 못하거나 검색 검사에 오류가 나면 차단한다.
   - 보안 규칙을 읽지 못하면 파일 접근을 거부한다.
   - 계획 단계에서 director가 사전 동적 테스트 승인을 받으면 직전 `common-measure`의 사전 항목 중
     `방법`에 백틱으로 명시한 단독 스크립트 커맨드를 해당 턴에 한 번씩 허용한다. 경로와 쓰기 제한은 유지한다.
 - 출력:
   - 위반이면 사유와 함께 차단한다.
   - 통과한 Claude 메인 세션 호출에 대기 중인 사용자 메시지가 있으면 도구 결과와 함께 전달하고, 그 밖의 통과는 출력하지 않는다.
-  - 승인 창을 띄우는 ask는 출력하지 않는다.
+  - git 설정 변경(`git -c`), 이력 변경, 변경 폐기, 복구 자료 삭제, 브랜치 강제 삭제,
+    모든 `git push`와 PR 생성 커맨드는 다른 커맨드로 감싼 형태도 승인 창에서 사용자가 결정하게 한다.
+    - git이 승인 대상 옵션으로 해석하는 긴 옵션의 접두어도 같은 옵션으로 판정한다.
+    - 병합된 브랜치 삭제(`git branch -d`)는 대상이 아니다.
+    - Claude는 ask를 출력한다.
+    - Codex는 규칙이 승인 창을 표시하는 형식만 통과시키고, 그 밖의 형식은 고칠 형식과 함께 차단한다.
+      이유: Codex PreToolUse는 ask를 지원하지 않는다.
+    - 구현 담당에게 자동 허용하는 git 커맨드는 제외한다.
+    - 파일을 복원하는 `git checkout`은 변경 폐기로 판정한다. 확장자가 없는 이름이나 `v1.2` 같은 버전 태그 하나만 지정하면 브랜치 전환으로 판정한다.
+  - 구현 담당의 원본 checkout `git rm`, `git mv`, `git checkout --`는 다른 커맨드와 결합하거나 감싼 형태도 거부한다.
+    `GIT_DIR`, `GIT_INDEX_FILE` 같은 git 환경 변수를 대입한 커맨드는 자동 허용하지 않는다.
+  - director 메인의 `git restore`, `git reset --hard`와 파일을 복원하는 `git checkout`은 작업 단계와 무관하게 승인 창에서 결정하게 한다.
 
 #### allow_approved_request
 
@@ -156,8 +172,12 @@ modified: 2026-12-22
   - check_tool_use의 검사를 어긴 호출은 그 사유와 함께 거부한다.
   - 검사를 통과한 호출은 자동 허용한다.
     작업 문서 생성과 현재 진행 작업 지정은 승인 창을 유지하고, 응답 생성기의 응답 생성과 템플릿 출력은 자동 허용한다.
-  - git 쓰기 커맨드는 구현 담당(worker, documenter)의 단일 `git rm`, `git mv`, `git checkout --`만 판정한다.
-    linked worktree에서는 허용하고 원본 checkout에서는 사유와 함께 거부하며, 그 밖의 git 쓰기는 출력 없이 승인 창을 유지한다.
+  - git 쓰기 커맨드는 구현 담당(worker, documenter)의 `git rm`, `git mv`, `git checkout --`만 판정하고, 단일 커맨드만 자동 허용한다.
+    linked worktree에서는 강제 옵션이 있어도 허용한다. 원본 checkout에서는 결합하거나 감싼 형태도 사유와 함께 거부한다.
+  - 그 밖의 git 쓰기와 check_tool_use가 승인 창에서 결정하게 하는 커맨드는 출력 없이 승인 창을 유지한다.
+    Claude의 `bypassPermissions` 모드에서는 check_tool_use가 승인 창에서 결정하게 하는 커맨드만 승인 창을 유지하고, `git add`, `git commit`을 포함한 그 밖의 git 쓰기는 결합하거나 감싼 형태도 자동 허용한다.
+    git 환경 변수를 대입한 `git rm`, `git mv`는 승인 창을 유지한다.
+    이유: 이 모드에서도 Claude Code는 읽는 위치를 추적하지 못한 커맨드에 승인 창을 표시하고, 사용자가 답할 때까지 작업을 멈춘다.
   - 판정 중 오류는 검사 오류 사유와 함께 거부한다.
 
 ### 워크플로 작업
@@ -258,6 +278,26 @@ modified: 2026-12-22
 
 ## 변경 이력
 
+- 2026-12-25: allow_approved_request가 `bypassPermissions` 모드에서 승인 대상이 아닌 git 쓰기를 자동 허용하도록 수정
+- 2026-12-25: check_tool_use의 승인 창 대상을 모든 `git push`로 확대
+- 2026-12-23: check_tool_use의 검색 검사가 grep, rg, find, findstr, git grep, PowerShell의 옵션과 무시 규칙을 실제 도구와 같게 해석하고,
+  검사 오류를 차단으로 처리하며, 긴 입력과 와일드카드가 많은 입력을 제한 시간 안에 판정하도록 수정
+- 2026-12-23: check_tool_use와 allow_approved_request가 `find -ok`, 치환 결과를 실행하는 셸, heredoc 시작 줄의 뒤쪽 커맨드와 `watch`, `su`, `script`, `flock`의
+  문자열에 든 git 커맨드를 승인 창 대상으로 판정하고, 구현 담당의 결합하거나 감싼 원본 checkout git 쓰기를 거부하도록 수정
+- 2026-12-23: check_context_size가 형식이 다른 기록 줄 때문에 사용량을 0으로 계산하지 않도록 수정
+- 2026-12-23: check_tool_use의 검색 검사를 커맨드 단어 분석으로 바꿔 제외 옵션 우회, 제한 시간 미적용, PowerShell과 findstr 누락, 읽지 않는 커맨드의 오탐을 수정
+- 2026-12-23: check_tool_use의 승인 창 대상에 브랜치 강제 삭제, 원격 ref 삭제와 mirror push를 추가하고, 긴 옵션 접두어, `bisect run`, heredoc 치환 판정,
+  구현 담당의 원본 checkout git 쓰기 거부와 긴 입력의 처리 시간을 수정
+- 2026-12-23: check_context_size가 세션 기록의 손상된 줄을 건너뛰도록 수정하고, Codex 메인 세션의 차단 범위 명시
+- 2026-12-23: load_agent가 저장소에 정의되지 않은 에이전트에 오류 없이 종료하도록 수정
+- 2026-12-23: load_agent가 에이전트 지침을 시스템 프롬프트로 받는 Claude 실행에 성향 문서만 출력하도록 수정
+- 2026-12-23: check_context_size가 director를 제외한 Claude 메인 세션에 사용자 대상 compact 실행 문구를 출력하도록 수정
+- 2026-12-23: check_tool_use가 셸의 와일드카드와 폴더 전체 검색이 읽는 보안 파일을 찾아 차단하도록 수정
+- 2026-12-23: check_tool_use의 승인 창 대상에 파일을 복원하는 `git checkout`을 추가하고, 변수 대입, 리다이렉트, 주석, 셸로 전달하는 출력과 목록에 없는 래퍼 뒤의 git 커맨드를 판정하도록 수정
+- 2026-12-23: check_tool_use가 Codex에서 작은따옴표 밖의 특수 문자를 포함한 승인 창 대상 커맨드를 차단하도록 수정
+- 2026-12-23: check_tool_use가 감싼 형태와 전역 옵션을 포함한 git, PR 생성 커맨드에 Claude는 ask를 출력하고, Codex는 승인 창을 표시할 수 없는 형식을 차단하도록 수정
+- 2026-12-23: director 메인의 `git restore`, `git reset --hard`, `git checkout --`를 거부에서 승인 창으로 변경
+- 2026-12-23: check_tool_use의 `git -c` 차단을 제거하고, allow_approved_request가 `git -c`, git 비가역 커맨드와 `gh pr create`의 승인 창을 유지하도록 수정
 - 2026-12-22: check_response_quality의 근거 조사 요구 대상에 에이전트의 생각을 밝히는 표현 추가
 - 2026-12-22: check_response_quality와 check_tool_use의 출처 판정에서 `[추론]` 태그 제외
 - 2026-12-22: check_response_quality의 제안 검사를 문장 속 언급에서 절 제목과 에이전트 주어 문장 감지로 변경하고 의견 표현 추가

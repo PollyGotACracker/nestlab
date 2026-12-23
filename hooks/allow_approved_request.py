@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "check_tool_use"))
 from sub_docs import RESPONSE_FORMS, RESPONSE_TEMPLATES, project_root
 from sub_role import main_session
 from sub_session import QUESTION_TOOLS
-from sub_write import SHELLS, SUBCOMMAND, bash_command, command_parts, git_write_reason, plain
+from sub_write import SHELLS, SUBCOMMAND, bash_command, command_parts, git_calls, git_write_reason, needs_prompt, plain
 from sub_task_docs import STAGES as TASK_DOCS_STAGES, TASK_ID
 from sub_task_launchers import LAUNCHERS, trusted_launcher
 
@@ -125,7 +125,8 @@ REASON_CHECK_ERROR = "훅 검사에서 오류가 발생하여 호출이 차단�
 
 
 # 질문 도구는 출력 없이 둔다(None). PreToolUse 검사를 어긴 호출은 사유와 함께 deny dict, 통과한 호출은 allow이다.
-# git 비가역 작업은 통과해도 None으로 두어 승인 창을 유지한다.
+# git 쓰기, 비가역 작업과 PR 생성은 통과해도 None으로 두어 승인 창을 유지한다.
+# Claude의 bypassPermissions에서는 승인 대상이 아닌 git 쓰기도 allow이다. 저장소를 바꾸는 환경 변수를 대입한 git rm, mv는 제외한다.
 def decide(data: dict, runner: str) -> str | dict | None:
     name = data.get("tool_name")
     if name in QUESTION:
@@ -134,32 +135,50 @@ def decide(data: dict, runner: str) -> str | dict | None:
     reason = check(data, runner)
     if reason is not None:
         return {"behavior": "deny", "message": reason}
-    if name in SHELLS and git_write_reason(bash_command(data)):
-        return implementer_git(data)
+    command = bash_command(data) if name in SHELLS else ""
+    if git_write_reason(command):
+        verdict = implementer_git(data)
+        redirected = GIT_TARGET_ENV.search(command) and any(GIT_IMPLEMENT.match(call) for call in git_calls(command))
+        if (verdict is None and runner == "claude" and data.get("permission_mode") == "bypassPermissions"
+                and not needs_prompt(command) and not redirected):
+            return "allow"
+        return verdict
+    if needs_prompt(command):
+        return None
     return "allow"
 
 
 REASON_GIT_ORIGIN = "git rm, git checkout, git mv는 linked worktree에서만 실행하십시오. 원본 checkout에서는 rm과 Edit를 사용하십시오."
 REASON_GIT_C = "git -C 없이 linked worktree 안에서 실행하십시오."
-# 구현 담당에게 허용하는 단일 git 쓰기 커맨드와 -C 지정 형식
-GIT_IMPLEMENT = re.compile(r"^git\s+(?:rm|mv|checkout\s+--)(?=\s|$)")
+# 구현 담당에게 linked worktree에서만 허용하는 git 쓰기 커맨드와 -C 지정 형식
+GIT_IMPLEMENT = re.compile(r"^git\s+(?:-c\s+)?(?:rm|mv|checkout\s+--)(?=\s|$)")
 GIT_IMPLEMENT_C = re.compile(r"^git\s+-C\s+\S+\s+(?:rm|mv|checkout)(?=\s|$)")
 
 
-# 구현 담당(worker, documenter)의 단일 git rm, mv, checkout -- 커맨드는 cwd가 linked worktree이면 allow, 원본 checkout이면 deny이다.
-# 그 밖의 세션과 git 쓰기는 None으로 두어 승인 창을 유지한다.
+# git이 작업 대상 저장소나 index를 바꿀 수 있는 환경 변수 대입이다.
+GIT_TARGET_ENV = re.compile(r"(?<![\w$])GIT_[A-Z_]+=")
+
+
+# 구현 담당(worker, documenter)의 git rm, mv, checkout -- 커맨드는 원본 checkout이면 감싸거나 결합한 형태도 deny이다.
+# 작업 위치가 linked worktree인 단일 커맨드는 allow이다.
+# 그 밖의 세션과 git 쓰기, 저장소를 바꾸는 환경 변수를 대입한 커맨드는 None으로 두어 승인 창을 유지한다.
 def implementer_git(data: dict) -> str | dict | None:
     from sub_role import resolve_role
     if main_session(data) or resolve_role(data) not in ("worker", "documenter"):
         return None
-    parts = command_parts(bash_command(data))
-    if len(parts) != 1:
-        return None
-    if GIT_IMPLEMENT_C.match(parts[0]):
+    command = bash_command(data)
+    parts, calls = command_parts(command), git_calls(command)
+    single = len(parts) == 1 and len(calls) == 1
+    if single and GIT_IMPLEMENT_C.match(parts[0]):
         return {"behavior": "deny", "message": REASON_GIT_C}
-    if not GIT_IMPLEMENT.match(parts[0]):
+    if not any(GIT_IMPLEMENT.match(call) for call in calls):
         return None
-    return "allow" if (project_root(data.get("cwd")) / ".git").is_file() else {"behavior": "deny", "message": REASON_GIT_ORIGIN}
+    # linked worktree로 이동한 뒤 실행하는 커맨드는 승인 창에서 결정한다.
+    from sub_path import cd_targets
+    places = [data.get("cwd"), *(target for _, target, _ in cd_targets(command, Path(data.get("cwd") or ".")) if target)]
+    if not any((project_root(place) / ".git").is_file() for place in places):
+        return {"behavior": "deny", "message": REASON_GIT_ORIGIN}
+    return "allow" if single and GIT_IMPLEMENT.match(parts[0]) and not GIT_TARGET_ENV.search(command) else None
 
 
 # stdin의 hook 입력을 판정하고 allow 또는 deny이면 JSON을 출력한다. 판정 중 예외는 검사 오류 사유의 deny이다. 항상 0을 반환한다.

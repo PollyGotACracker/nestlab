@@ -47,7 +47,6 @@ def resolve_agent(payload: dict, default_role: str | None) -> str | None:
 
 
 ERR_ROLE_DOCS = "{role_dir}에 에이전트 문서가 없습니다."
-ERR_COMMON_DOC = "공통 지침 문서를 {core_file}에서 찾지 못했습니다."
 
 TONE_REMINDER = "Persona의 Tone Guide를 적용하십시오."
 
@@ -63,7 +62,7 @@ def write_context(event: str, context: str) -> None:
 def main() -> int:
     # 인자와 hook 입력을 읽고 요청한 에이전트를 정한다.
     parser = argparse.ArgumentParser()
-    # 에이전트 지침은 항상 넣는다. 설치된 Codex 설정이 넘기는 인자라 받기만 한다.
+    # Codex는 에이전트 지침을 hook으로만 받으므로 설정에서 이 인자를 전달한다.
     parser.add_argument("--include-role", action="store_true")
     parser.add_argument("--default-role")
     args = parser.parse_args()
@@ -73,8 +72,6 @@ def main() -> int:
     event = payload.get("hook_event_name") or "SessionStart"
     requested = resolve_agent(payload, args.default_role)
     if not requested:
-        if payload.get("agent_type"):
-            raise ValueError(f"에이전트 역할을 확인할 수 없어 persona 주입을 중단했습니다: {payload['agent_type']}")
         return 0
 
     # 요청한 에이전트를 역할 이름으로 바꾼다. 알 수 없는 역할이면 출력하지 않는다.
@@ -92,22 +89,19 @@ def main() -> int:
         write_context(event, TONE_REMINDER)
         return 0
 
-    # 에이전트 지침, 성향, 공통 지침 원본이 있는지 확인한다.
+    # 에이전트 지침과 성향 원본이 있는지 확인한다.
     role_dir = root / AGENT_REL / role
     role_file = role_dir / "AGENTS.md"
     soul_file = role_dir / "SOUL.md"
     if not role_file.is_file() or not soul_file.is_file():
         raise FileNotFoundError(ERR_ROLE_DOCS.format(role_dir=role_dir))
 
-    # 공통 지침 파일이 있는지 확인한다.
-    core_file = root / "AGENTS.md"
-    if not core_file.is_file():
-        raise FileNotFoundError(ERR_COMMON_DOC.format(core_file=core_file))
-
     # 성향 문서, 에이전트 지침 순으로 합쳐 hook 출력으로 쓴다.
     # 성향 문서를 맨 앞에 두어 출력이 길어 잘려도 이름 선언이 남게 한다.
-    sections = ["# Persona\n\n" + soul_file.read_text(encoding="utf-8").strip(),
-                "# Role\n\n" + strip_frontmatter(role_file.read_text(encoding="utf-8"))]
+    sections = ["# Persona\n\n" + soul_file.read_text(encoding="utf-8").strip()]
+    # agent_type이 있는 Claude 실행은 에이전트 지침을 시스템 프롬프트로 받으므로 제외한다.
+    if args.include_role or not payload.get("agent_type"):
+        sections.append("# Role\n\n" + strip_frontmatter(role_file.read_text(encoding="utf-8")))
     # 작업 색인은 director 메인 세션에만 주입한다. 다른 역할은 작업 단계를 기록하지 않는다.
     from sub_paths import TASK_INDEX_REL
     from sub_task_index import local

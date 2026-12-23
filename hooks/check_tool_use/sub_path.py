@@ -8,6 +8,7 @@
 한계: 
 - 대상은 Bash와 PowerShell 커맨드의 경로 토큰, 작업 위치 변경 경로(cd류 커맨드, Codex workdir)와 커맨드 전체 문자열의 보안 파일 패턴, Read, Grep, Glob 경로, apply_patch 대상이다.
 - 셸 -c 스크립트 안에서 작업 위치를 바꾼 뒤의 상대 경로는 바깥 커맨드의 작업 위치 기준으로 판정한다.
+- 와일드카드와 폴더 전체 검색이 읽는 보안 문서는 sub_search가 찾는다.
 - 경로를 조립해 여는 스크립트는 막지 못한다.
 """
 from __future__ import annotations
@@ -19,13 +20,14 @@ import re
 import subprocess
 import sys
 import tempfile
+from functools import lru_cache
 from pathlib import Path
 
 from sub_call import WORKTREE_LINE, refute_mode
 from sub_paths import (CLAUDE_HOME_NAME, CLAUDE_SETTINGS_EXAMPLE, CODEX_HOME_NAME, INCIDENT_DIR, LOCAL_SETTINGS as LOCAL_SETTINGS_FILE,
                        SKILL_DIR, TASK_REL, WIKI_SKILL as WIKI_SKILL_FILE)
-from sub_write import (HEREDOC, QUOTED, REASON_CD, REDIRECT, RETRY, SHELLS, bash_command, command_parts, is_write_bash, scripts,
-                       targets)
+from sub_write import (QUOTED, REASON_CD, REDIRECT, RETRY, SHELLS, bash_command, command_parts, is_write_bash, scripts, targets,
+                       without_heredoc)
 from sub_docs import TOKEN, project_root
 from sub_role import first_prompt, main_session, resolve_role
 from sub_session import agent_transcript
@@ -93,9 +95,15 @@ def norm(path: str, cwd: Path) -> str:
     return os.path.normcase(os.path.normpath(os.path.join(cwd, path))).replace("\\", "/")
 
 
+# 비교 기준 폴더의 슬래시 표기와 대소문자를 통일한다.
+@lru_cache(maxsize=1024)
+def folded(base: Path) -> str:
+    return os.path.normcase(os.path.normpath(base)).replace("\\", "/")
+
+
 # 정규화한 경로가 base 폴더 자신이거나 그 안이면 True이다.
 def inside(path: str, base: Path) -> bool:
-    base_s = os.path.normcase(os.path.normpath(base)).replace("\\", "/")
+    base_s = folded(base)
     return path == base_s or path.startswith(base_s + "/")
 
 
@@ -188,10 +196,12 @@ HERE_STRING = re.compile(r"@'[ \t]*\r?\n.*?\r?\n'@", re.S)
 
 # heredoc과 PowerShell 단일 인용 here-string 본문을 지운 커맨드를 반환한다.
 def without_bodies(command: str) -> str:
-    return HEREDOC.sub("", HERE_STRING.sub("", command))
+    return without_heredoc(HERE_STRING.sub("", command))
 
 
-GIT_DIR = re.compile(r"(?:^|[;&|(\n])\s*git\s+-C\s+(\"[^\"]*\"|'[^']*'|\S+)")
+GIT_VALUE = r"""(?:"[^"]*"|'[^']*'|\\.|[^\s"'\\])+"""
+GIT_DIR = re.compile(r"(?:^|[;&|(\n])[ \t]*git[ \t]+(?:(?:(?:-c|--git-dir|--work-tree|--namespace)[ \t]+" + GIT_VALUE
+                     + r"|--[\w-]+(?:=" + GIT_VALUE + r")?|-[pP])[ \t]+)*?-C[ \t]+(\"[^\"]*\"|'[^']*'|\S+)")
 
 
 # git -C가 가리키는 폴더가 저장소, 배정된 worktree와 위키 저장소 밖이면 그 경로 토큰을 반환한다. 없으면 None이다.
@@ -207,7 +217,7 @@ def git_dir_outside(command: str, cwd: Path, project: Path, worktree: str | None
 
 # 작업 위치 변경 커맨드와 그 인자이다. 셸 예약어(`then`, `do`, `{` 등) 뒤의 cd도 포함한다.
 CD_CMD = re.compile(
-    r"(?:^|[;&|(\n])\s*(?:(?:" + "|".join(map(re.escape, SHELL_KEYWORDS)) + r")\s+)*"
+    r"(?:^|[;&|(\n])[^\S\n]*(?:(?:" + "|".join(map(re.escape, SHELL_KEYWORDS)) + r")[^\S\n]+)*"
     r"(?:(?:builtin|command)\s+)?(?:cd|pushd|chdir|Set-Location|sl|Push-Location)(?=[\s;&|)]|$)([^;&|)\n]*)", re.I)
 # 실행 전에는 값을 알 수 없는 경로 표기(셸 변수, 환경 변수, 커맨드 치환)이다.
 UNKNOWN_PATH = re.compile(r"[$%`]")
@@ -335,6 +345,13 @@ def skill_paths() -> list[tuple[Path, Path]]:
 
 
 REASON_SECRET = "{token}은 보안 문서이므로 읽거나 쓸 수 없습니다. " + RETRY
+REASON_SEARCH = "이 커맨드는 보안 문서 {token}까지 읽습니다. {guide} " + RETRY
+SEARCH_GUIDES = {"grep": "`--include='*.py'`처럼 읽을 파일을 지정하거나 `--exclude`, `--exclude-dir`로 보안 문서를 제외하십시오.",
+                 "rg": "`-g '*.py'`처럼 읽을 파일을 지정하거나 `-g '!이름'`으로 보안 문서를 제외하십시오.",
+                 "git": "`-- '*.py'`처럼 읽을 파일을 지정하거나 `-- ':!이름'`으로 보안 문서를 제외하십시오.",
+                 "ps": "`-Include '*.py'`처럼 읽을 파일을 지정하십시오.",
+                 "other": "보안 문서가 없는 경로나 파일 이름을 지정하십시오."}
+REASON_SEARCH_WIDE = ("{token}의 검색이 보안 문서를 읽는지 확인할 수 없습니다. 검색할 하위 폴더의 경로를 변수 없이 지정하십시오. " + RETRY)
 REASON_POLICY = "보안 규칙을 읽을 수 없습니다. 사용자 설정과 설정 원본의 permissions.deny를 확인하십시오."
 REASON_SKILL_LINK = "{token}은 스킬 밖을 가리키는 링크입니다. " + RETRY
 REASON_SKILL_WRITE = "{token}은 외부 스킬이므로 읽기만 할 수 있습니다. " + RETRY
@@ -424,7 +441,10 @@ def check_paths(data: dict, runner: str) -> str | None:
         command = bash_command(data)
 
         # 커맨드 전체 문자열에 보안 문서 패턴이 있으면 승인 여부와 관계없이 차단한다.
-        hit = secret_text(command, patterns, cwd)
+        # 검색에서 제외하는 이름은 읽는 대상이 아니므로 지우고 판정한다.
+        from sub_search import searched_secret, visible_command
+        visible = visible_command(command, name == "PowerShell")
+        hit = secret_text(visible, patterns, cwd)
         if hit:
             return REASON_SECRET.format(token=hit)
         reason = move_reason(command, data, cwd, project, patterns, allowed, worktree)
@@ -458,9 +478,9 @@ def check_paths(data: dict, runner: str) -> str | None:
         # 분기(`||`)와 popd는 커맨드 순서대로 이동한 것으로 본다. 오판정이 생기면 분기별 위치 추적으로 바꾼다.
         workdir = (data.get("tool_input") or {}).get("workdir")
         start = norm(os.path.realpath(norm(str(workdir), cwd)), cwd) if workdir else str(cwd)
-        moves = [(end, real) for _, real, end in cd_targets(command, cwd, nested=False) if real]
+        moves = [(end, real) for _, real, end in cd_targets(visible, cwd, nested=False) if real]
         items = []
-        for t, looks, at in command_paths(command):
+        for t, looks, at in command_paths(visible):
             base = next((real for end, real in reversed(moves) if end <= at), start)
             items.append((norm(t, Path(base)), t, looks))
     elif name in ("apply_patch", "Edit", "Write", "NotebookEdit"):
@@ -474,7 +494,7 @@ def check_paths(data: dict, runner: str) -> str | None:
 
     # 항목마다 보안 문서, 스킬, 위키 저장소, 저장소와 허용 폴더 순으로 판정한다.
     wiki = archive_root()
-    for path, token, looks in items:
+    for path, token, looks in dict.fromkeys(items):
         real = norm(os.path.realpath(path), cwd)
         if is_secret(path, patterns) or is_secret(real, patterns):
             return REASON_SECRET.format(token=token)
@@ -526,6 +546,12 @@ def check_paths(data: dict, runner: str) -> str | None:
                 return REASON_GLOBAL_WRITE.format(token=token)
             continue
         return REASON_OUTSIDE.format(token=token)
+
+    # 와일드카드와 폴더 전체 검색이 실제로 읽는 보안 문서를 확인한다.
+    found = searched_secret(command, start, patterns, name == "PowerShell") if name in SHELLS else None
+    if found:
+        path, tool = found
+        return (REASON_SEARCH_WIDE if path.endswith("/") else REASON_SEARCH).format(token=path, guide=SEARCH_GUIDES[tool])
     return None
 
 
@@ -536,16 +562,19 @@ TASK_DOC_NAME = re.compile(r"^(?:status|research|refute|spec)\.md$")
 URL_TEXT = re.compile(r"https?://\S+")
 
 
-# git이 무시하는 저장소 상대 경로 집합이다. git을 실행하지 못하면 빈 집합이다.
-def ignored_paths(root: Path, rels: list[str]) -> set[str]:
+# git이 무시하는 저장소 상대 경로 집합이다. git을 실행하지 못하면 빈 집합이다. tracked이면 무시 규칙과 맞는 추적 파일도 포함한다.
+# rule_file은 git 무시 규칙에 더할 규칙 파일이며, 경로는 저장소 루트 기준으로 해석한다.
+def ignored_paths(root: Path, rels: list[str], tracked: bool = False, rule_file: Path | None = None) -> set[str]:
     if not rels:
         return set()
     try:
-        done = subprocess.run(["git", "-C", str(root), "check-ignore", "--stdin"], input="\n".join(rels),
+        config = ["-c", f"core.excludesFile={rule_file.as_posix()}"] if rule_file else []
+        done = subprocess.run(["git", "-C", str(root), *config, "check-ignore", "-z", "--stdin", *(["--no-index"] if tracked else [])],
+                              input="".join(f"{rel}\0" for rel in rels),
                               capture_output=True, text=True, encoding="utf-8", timeout=5)
     except (OSError, subprocess.SubprocessError):
         return set()
-    return set(done.stdout.split("\n"))
+    return set(done.stdout.split("\0"))
 
 
 # text에 출처로 쓸 수 없는 정보가 있으면 첫 항목을 반환한다. 없으면 None이다.

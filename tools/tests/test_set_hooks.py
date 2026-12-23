@@ -278,7 +278,7 @@ class SetHooksTest(unittest.TestCase):
 
     # 예제와 생성 설정 및 임시 홈 설치 결과는 같은 보안 파일 Read와 Edit 패턴을 갖는다.
     def test_secret_read_edit_deny_patterns_match_sources_and_install(self):
-        expected = {"//**/.env", "//**/.env.*", "//**/.envrc", "!.env.example", "!.env.sample", "!.env.template", "!.env.dist",
+        expected = {"//**/.env", ".env.*", "//**/.envrc", "!.env.example", "!.env.sample", "!.env.template", "!.env.dist",
                     "!.env.test", "!.env.development", "//**/secrets/**", "//**/*.pem", "//**/*.key", "//**/id_rsa*",
                     "//**/id_ed25519*", "!id_rsa*.pub", "!id_ed25519*.pub", "~/.claude/.credentials.json", "~/.codex/auth.json*"}
         real = self.tmp / "real"
@@ -323,7 +323,7 @@ class SetHooksTest(unittest.TestCase):
             self.run_install()
             self.assertEqual(dirs(), ["~/.claude", temp])
 
-    # 실제 설정 원본이 설치되면 sandbox 블록, 권한 프로필, deny 규칙이 들어가고 sandbox_mode와 ask 항목은 없는지 확인한다.
+    # 실제 설정 원본이 설치되면 sandbox 블록, 권한 프로필, git과 PR 생성 ask 규칙이 들어가고 git deny와 Codex 권한 프로필은 없는지 확인한다.
     def test_real_example_sandbox_and_permission_profile(self):
         real = self.tmp / "real"
         shutil.copytree(set_hooks.SETTINGS, real, ignore=shutil.ignore_patterns("settings.json", "config.toml"))
@@ -332,8 +332,9 @@ class SetHooksTest(unittest.TestCase):
             set_hooks.install(real, self.bashrc, self.home)
         claude = json.loads((self.home / ".claude/settings.json").read_text(encoding="utf-8"))
         self.assertTrue(claude["sandbox"]["enabled"])
-        self.assertNotIn("ask", claude["permissions"])
-        self.assertIn("Bash(git -c *)", claude["permissions"]["deny"])
+        for rule in ("Bash(git -c *)", "Bash(git rebase *)", "Bash(gh pr create *)"):
+            self.assertIn(rule, claude["permissions"]["ask"])
+        self.assertFalse([rule for rule in claude["permissions"]["deny"] if rule.startswith("Bash(git")])
         self.assertIn("Workflow", claude["permissions"]["allow"])
         self.assertEqual(claude["env"]["CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR"], "1")
         self.assertEqual(claude["worktree"]["baseRef"], "head")
@@ -342,8 +343,8 @@ class SetHooksTest(unittest.TestCase):
         self.assertNotIn("default_permissions", cfg)
         self.assertNotIn("permissions", cfg)
         rules = (self.home / ".codex/rules/default.rules").read_text(encoding="utf-8")
-        self.assertNotIn('decision="prompt"', rules)
-        self.assertIn('pattern=["git", "-c"], decision="forbidden"', rules)
+        self.assertNotIn('decision="forbidden"', rules)
+        self.assertIn('pattern=["git", "-c"], decision="prompt"', rules)
 
     # 네이티브 Windows 설치는 Claude sandbox 블록을 넣지 않고 이전 블록을 지우며, 그 밖의 플랫폼은 넣는지 확인한다.
     def test_claude_sandbox_by_platform(self):

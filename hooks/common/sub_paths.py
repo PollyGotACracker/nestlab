@@ -1,6 +1,6 @@
 """하네스 코드가 쓰는 저장소 경로 상수를 한 곳에 정의한다.
 
-호출자: hooks와 tools의 비시험 모듈(tools는 tools/common/sub_repo_paths.py로 불러온다)
+호출자: hooks, tools, shared/tools의 비시험 모듈(tools는 tools/common/sub_repo_paths.py로 불러온다)
 입력: 없음
 반환: 저장소 루트 기준 폴더 및 파일 Path와 상대 경로 문자열 상수
 한계: 폴더 구조가 바뀌면 이 파일만 수정한다. 사용자 홈의 Claude와 Codex 설정 폴더 이름도 여기에 둔다.
@@ -22,6 +22,7 @@ LOG_DIR = ROOT / ".agent-logs"
 INCIDENT_DIR = LOG_DIR / "incident"
 LOCAL_SETTINGS = SETTINGS_DIR / "local.json"
 CLAUDE_SETTINGS_EXAMPLE = SETTINGS_DIR / "claude" / "settings.example.json"
+CODEX_RULES = SETTINGS_DIR / "codex" / "rules" / "default.rules"
 WIKI_SKILL = SKILL_DIR / "wiki" / "SKILL.md"
 CREATE_TASK_DOCS = SHARED_TOOLS_DIR / "create_task_docs.py"
 CREATE_TASK_RESPONSES = SHARED_TOOLS_DIR / "create_task_responses.py"
