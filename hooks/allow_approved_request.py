@@ -125,7 +125,7 @@ REASON_CHECK_ERROR = "훅 검사에서 오류가 발생하여 호출이 차단�
 
 
 # 질문 도구는 출력 없이 둔다(None). PreToolUse 검사를 어긴 호출은 사유와 함께 deny dict, 통과한 호출은 allow이다.
-# git 쓰기, 비가역 작업과 PR 생성은 통과해도 None으로 두어 승인 창을 유지한다.
+# git 쓰기, 비가역 작업과 PR 생성, 병합, 닫기는 통과해도 None으로 두어 승인 창을 유지한다.
 # Claude의 bypassPermissions에서는 승인 대상이 아닌 git 쓰기도 allow이다. 저장소를 바꾸는 환경 변수를 대입한 git rm, mv는 제외한다.
 def decide(data: dict, runner: str) -> str | dict | None:
     name = data.get("tool_name")

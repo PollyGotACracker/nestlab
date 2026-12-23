@@ -119,7 +119,9 @@
       "Bash(git branch -df *)",
       "Bash(git branch -fd *)",
       "Bash(gh pr create *)",
-      "Bash(gh pr new *)"
+      "Bash(gh pr new *)",
+      "Bash(gh pr merge*)",
+      "Bash(gh pr close*)"
     ],
     "deny": [
       "Agent(fork)",

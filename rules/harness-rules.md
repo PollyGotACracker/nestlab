@@ -149,7 +149,7 @@ modified: 2026-12-25
   - 위반이면 사유와 함께 차단한다.
   - 통과한 Claude 메인 세션 호출에 대기 중인 사용자 메시지가 있으면 도구 결과와 함께 전달하고, 그 밖의 통과는 출력하지 않는다.
   - git 설정 변경(`git -c`), 이력 변경, 변경 폐기, 복구 자료 삭제, 브랜치 강제 삭제,
-    모든 `git push`와 PR 생성 커맨드는 다른 커맨드로 감싼 형태도 승인 창에서 사용자가 결정하게 한다.
+    모든 `git push`와 PR 생성, 병합, 닫기 커맨드는 다른 커맨드로 감싼 형태도 승인 창에서 사용자가 결정하게 한다.
     - git이 승인 대상 옵션으로 해석하는 긴 옵션의 접두어도 같은 옵션으로 판정한다.
     - 병합된 브랜치 삭제(`git branch -d`)는 대상이 아니다.
     - Claude는 ask를 출력한다.
@@ -280,6 +280,7 @@ modified: 2026-12-25
 
 - 2026-12-25: allow_approved_request가 `bypassPermissions` 모드에서 승인 대상이 아닌 git 쓰기를 자동 허용하도록 수정
 - 2026-12-25: check_tool_use의 승인 창 대상을 모든 `git push`로 확대
+- 2026-12-23: check_tool_use와 allow_approved_request의 승인 창 대상에 `gh pr merge`, `gh pr close` 추가
 - 2026-12-23: check_tool_use의 검색 검사가 grep, rg, find, findstr, git grep, PowerShell의 옵션과 무시 규칙을 실제 도구와 같게 해석하고,
   검사 오류를 차단으로 처리하며, 긴 입력과 와일드카드가 많은 입력을 제한 시간 안에 판정하도록 수정
 - 2026-12-23: check_tool_use와 allow_approved_request가 `find -ok`, 치환 결과를 실행하는 셸, heredoc 시작 줄의 뒤쪽 커맨드와 `watch`, `su`, `script`, `flock`의
