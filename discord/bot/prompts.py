@@ -488,12 +488,6 @@ def parse_chat_controls(result: str) -> tuple[str, str, str | None, bool]:
     return text, next_name, react_emoji, bool(wait_match)
 
 
-# 기존 호출자의 3값 API를 유지한다.
-def parse_chat_result(result: str) -> tuple[str, str, str | None]:
-    text, next_name, react_emoji, _ = parse_chat_controls(result)
-    return text, next_name, react_emoji
-
-
 # 역할 연결 판단만 담은 본문은 제어값과 중복되므로 Discord 전송 전에 제거한다.
 def suppress_handoff_body(text: str, next_name: str) -> str:
     # 다음 화자가 없으면 그대로 반환한다.
