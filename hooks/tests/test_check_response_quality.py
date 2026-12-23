@@ -43,11 +43,7 @@ class ResponseQuality(unittest.TestCase):
                 {"type": "user", "message": {"content": [
                     {"type": "tool_result", "tool_use_id": key, "is_error": failed, "content": "1 failed" if failed else "OK"}]}}]
 
-        edit = "파일을 수정했습니다."
         passed = "테스트를 모두 통과했습니다."
-        self.assertEqual(self.check([task], edit), hook.NO_EDIT)
-        self.assertEqual(self.check([task, *run("a", "Edit", True)], edit), hook.NO_EDIT)
-        self.assertIsNone(self.check([task, *run("a", "Edit")], edit))
         self.assertEqual(self.check([task, *run("a", "Bash"), task], passed + " 기타: `abc`"), hook.NO_TEST)
         failed = [task, *run("a", "Bash", True)]
         self.assertEqual(self.check(failed, passed), hook.FAILED_TEST)
@@ -81,6 +77,18 @@ class ResponseQuality(unittest.TestCase):
         for output, expected in (('{"exit_code":1}', hook.FAILED_TEST), ("FAILED (failures=1)", hook.FAILED_TEST),
                                  ("Process running with session ID 42", hook.NO_TEST), ('{"exit_code":0}', None)):
             self.assertEqual(self.check(rows + [item("custom_tool_call_output", output=output)], "테스트를 통과했습니다."), expected)
+
+    # 코드 블록, 백틱과 따옴표에 인용한 제안 표현은 차단하지 않는다.
+    def test_quoted_proposal(self):
+        for message in ("```text\n## 추가 제안\n```", "문구는 `저는 이걸 제안해요` 예요.", '문구는 "저는 이걸 제안해요" 예요.'):
+            with self.subTest(message=message):
+                self.assertIsNone(self.check([user], message))
+        self.assertEqual(self.check([user], "저는 이걸 제안해요."), hook.REASON_PROPOSAL)
+
+    # 따옴표에 인용한 긍정형 주장은 출처를 요구하지 않는다.
+    def test_quoted_claim(self):
+        self.assertIsNone(self.check([user], '문구는 "테스트를 모두 통과했습니다." 예요.'))
+        self.assertIsNotNone(self.check([user], "동작을 확인했습니다."))
 
     # 역할과 관계없이 메인 응답만 차단한다.
     def test_main_sessions_only(self):

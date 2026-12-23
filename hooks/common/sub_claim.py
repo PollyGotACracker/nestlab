@@ -44,4 +44,5 @@ def unsourced_claims(message: str, body: str) -> list[str]:
     # 긍정형 주장의 출처 판정 단위는 응답 전체이다. 출처는 코드 블록과 인용을 뺀 본문 앞의 원문에서도 찾는다.
     if SOURCE.search(message):
         return blind
-    return blind + [s for s in sentences if CLAIM.search(s) and not NEGATION.search(s)]
+    return blind + [s for s in sentences
+                    if CLAIM.search(QUOTED.sub("", s)) and not NEGATION.search(QUOTED.sub("", s))]
