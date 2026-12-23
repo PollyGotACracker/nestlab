@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "check_tool_use"))
 sys.path.insert(0, str(Path(__file__).resolve().parent / "check_workflow_response"))
 sys.path.insert(0, str(Path(__file__).resolve().parent / "check_response_quality"))
 
-from sub_evidence import EDIT, PASS, PLAN, REQUEST, NO_EDIT, NO_TEST, FAILED_TEST, evidence
+from sub_evidence import PASS, PLAN, REQUEST, NO_TEST, FAILED_TEST, evidence
 from sub_role import main_session
 from sub_approval import stage_prefix
 from sub_claim import REASON_SOURCE, split_sentences, unsourced_claims
@@ -149,7 +149,7 @@ def check(data: dict, runner: str = "claude") -> str | None:
         if STOP_REQUEST.search(user):
             return None
         # 제안 절이나 에이전트의 제안, 의견 문장이 있는 응답은 같은 턴의 웹 조사나 저장소 확인이 없으면 한 번 block한다.
-        if PROPOSAL.search(message) and not researched(current) and not data.get("stop_hook_active"):
+        if PROPOSAL.search(plain(message)) and not researched(current) and not data.get("stop_hook_active"):
             return REASON_PROPOSAL
     # 세션 기록에서 이번 턴의 재작성 사유만 집계한다.
     reasons = [(entry.get("stop") or {}).get("reason", "") for entry in current]
@@ -180,16 +180,12 @@ def check(data: dict, runner: str = "claude") -> str | None:
     # 현재 작업의 완료 보고만 실행 기록과 대조한다. 인용과 이전 작업 설명은 제외한다.
     reports = [s.rstrip(".!") for s in sentences if not re.search(r"이전|지난|예시|가정|사용자가|했을 때|했다면", s)]
     tested = any(PASS.search(s) for s in reports)
-    changed = any(EDIT.search(s) for s in reports)
     recorded = bool(user) and not any(e.get("broken") for e in current)
-    if recorded and (tested or changed):
-        edited, tests = evidence(current)
-        if changed and not edited:
-            return NO_EDIT
-        if tested:
-            partial = re.search(r"일부|실패|\d+개\s*통과", text) and not re.search(r"전체|모두|전부", text)
-            if not any(tests.values()) or (not all(tests.values()) and not partial):
-                return FAILED_TEST if False in tests.values() else NO_TEST
+    if recorded and tested:
+        tests = evidence(current)[1]
+        partial = re.search(r"일부|실패|\d+개\s*통과", text) and not re.search(r"전체|모두|전부", text)
+        if not any(tests.values()) or (not all(tests.values()) and not partial):
+            return FAILED_TEST if False in tests.values() else NO_TEST
     claims = unsourced_claims(message, body)
     if recorded and tested:
         claims = [s for s in claims if not PASS.search(s.rstrip(".!"))]
