@@ -15,7 +15,6 @@ from unittest.mock import AsyncMock, Mock, patch
 DISCORD_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(DISCORD_ROOT / "bot"))
 bot = importlib.import_module("bot")
-prompts_module = importlib.import_module("prompts")
 memory_module = importlib.import_module("memory")
 chat_loop_module = importlib.import_module("chat_loop")
 
@@ -42,7 +41,6 @@ class WaitParserTests(unittest.TestCase):
         for next_name in ("stop", "rio"):
             response = f"선택해 주세요.\n[[wait:user]]\n[[next:{next_name}]]"
             self.assertEqual(bot.parse_chat_controls(response), ("선택해 주세요.", "stop", None, True))
-            self.assertEqual(prompts_module.parse_chat_result(response), ("선택해 주세요.", "stop", None))
         self.assertEqual(bot.parse_chat_controls("[[react:👍]]\n[[WAIT:USER]]\n[[NEXT:RIO]]"),
                          ("", "stop", "👍", True))
 

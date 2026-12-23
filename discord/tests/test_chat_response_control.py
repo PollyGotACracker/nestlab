@@ -35,7 +35,7 @@ class ChatResponseControlTests(unittest.TestCase):
         ]
         for response, expected in cases:
             with self.subTest(response=response):
-                self.assertEqual(prompts_module.parse_chat_result(response), expected)
+                self.assertEqual(prompts_module.parse_chat_controls(response)[:3], expected)
 
     # 다음 화자 없이 대기와 반응 표식만 있는 응답이 파싱되는지 확인한다.
     def test_wait_and_react_without_next(self) -> None:
@@ -70,7 +70,7 @@ class ChatResponseControlTests(unittest.TestCase):
         for response in cases:
             with self.subTest(response=response):
                 with self.assertRaises(ValueError):
-                    prompts_module.parse_chat_result(response)
+                    prompts_module.parse_chat_controls(response)
 
 
 class ChatResponseDeliveryTests(unittest.IsolatedAsyncioTestCase):
