@@ -323,7 +323,7 @@ class SetHooksTest(unittest.TestCase):
             self.run_install()
             self.assertEqual(dirs(), ["~/.claude", temp])
 
-    # 실제 설정 원본이 설치되면 sandbox 블록, 권한 프로필, git과 PR 생성 ask 규칙이 들어가고 git deny와 Codex 권한 프로필은 없는지 확인한다.
+    # 실제 설정 원본이 설치되면 sandbox 블록, 권한 프로필, git과 PR ask 규칙이 들어가고 git deny와 Codex 권한 프로필은 없는지 확인한다.
     def test_real_example_sandbox_and_permission_profile(self):
         real = self.tmp / "real"
         shutil.copytree(set_hooks.SETTINGS, real, ignore=shutil.ignore_patterns("settings.json", "config.toml"))
@@ -332,7 +332,7 @@ class SetHooksTest(unittest.TestCase):
             set_hooks.install(real, self.bashrc, self.home)
         claude = json.loads((self.home / ".claude/settings.json").read_text(encoding="utf-8"))
         self.assertTrue(claude["sandbox"]["enabled"])
-        for rule in ("Bash(git -c *)", "Bash(git rebase *)", "Bash(gh pr create *)"):
+        for rule in ("Bash(git -c *)", "Bash(git rebase *)", "Bash(gh pr create *)", "Bash(gh pr merge*)"):
             self.assertIn(rule, claude["permissions"]["ask"])
         self.assertFalse([rule for rule in claude["permissions"]["deny"] if rule.startswith("Bash(git")])
         self.assertIn("Workflow", claude["permissions"]["allow"])

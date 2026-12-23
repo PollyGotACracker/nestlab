@@ -380,7 +380,7 @@ PROMPT = re.compile(
     r"(?!(?:git [\w-]+|gh pr \w+) (?:--help|-h)$)(?:^git -c(?= |$)|" + GIT_DISCARD.pattern + "|" + GIT
     + r"(?:(?:push|rebase|revert|cherry-pick|clean|prune|filter-branch|filter-repo|reflog (?:expire|delete)|stash (?:drop|clear))(?= |$)"
     r"|commit\b.* --amend(?= |$)|(?:checkout|switch|rm|worktree remove)\b.* " + FORCE + r"|switch\b.* --discard-changes(?= |$)"
-    r"|gc\b.* --prune|" + BRANCH_DELETE + r")|^gh pr (?:create|new)(?= |$))")
+    r"|gc\b.* --prune|" + BRANCH_DELETE + r")|^gh pr (?:create|new|merge|close)(?= |$))")
 REASON_CD = "{token}은 저장소 밖이거나 정할 수 없는 작업 위치입니다. 저장소 안 경로를 지정하십시오. " + RETRY
 
 
@@ -394,7 +394,7 @@ CODEX_LITERAL = re.compile(r"'[^']*'|\"[^\"$`\\]*\"")
 CODEX_UNSPLIT = re.compile(r"[$`<>*?(){}\[\]~^#\\\"'\n]|(?<!\S)=|(?<!&)&(?!&)")
 CODEX_PROMPT_RULE = re.compile(r'^prefix_rule\(pattern=(\[.*\]), decision="prompt"', re.M)
 REASON_CODEX_FORM = ("이 형식은 승인 창을 표시할 수 없습니다. 변수, 리다이렉트, 주석과 전역 옵션을 제거하고 "
-                     "`git <하위 커맨드> <강제 옵션> <나머지 인자>` 또는 `gh pr create <인자>` 순서의 단독 커맨드로 실행하십시오. "
+                     "`git <하위 커맨드> <강제 옵션> <나머지 인자>` 또는 `gh pr <하위 커맨드> <인자>` 순서의 단독 커맨드로 실행하십시오. "
                      "특수 문자가 있는 인자는 `'HEAD~1'`처럼 작은따옴표로 감싸고, 파일 복원은 `git restore <옵션> <경로>`로 실행하십시오. "
                      "작업 위치는 workdir로 지정하십시오.")
 

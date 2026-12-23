@@ -486,7 +486,8 @@ class CheckToolUse(unittest.TestCase):
                         "git -C . rebase x", "git -C . -c a.b=c status", "git -c 'a.b=c d' status", r"git -c a.b=c\ d status",
                         "git --config-env=a.b=C status", "git re\\\nbase x", "git push $(git branch --show-current) --force",
                         'echo "$(git push origin "main" --force)"', "git push origin main --force-with-lease=main", "git rm -rf x",
-                        "gh pr new", "gh -R o/r pr create", "gh pr -R o/r create", "git push origin +main", "git push -f>/dev/null",
+                        "gh pr new", "gh pr merge", "gh pr merge 1 --squash", "gh -R o/r pr close 1", "ls && gh pr merge 1",
+                        "gh -R o/r pr create", "gh pr -R o/r create", "git push origin +main", "git push -f>/dev/null",
                         '& "C:/Program Files/Git/cmd/git.exe" rebase x', "unknown-wrapper git -c a.b=c status",
                         "unknown-wrapper git restore a.txt", 'bash -c "echo $(git push "a" --force)"',
                         "git bisect run git reset --hard", "git -C . bisect run git clean -fd", "cat <<EOF\n$(git push --force)\nEOF",
@@ -514,7 +515,7 @@ class CheckToolUse(unittest.TestCase):
     # 조회 커맨드와 인자 문자열에 커맨드 이름이 든 호출은 승인 창 없이 허용한다.
     def test_no_prompt_for_reads(self):
         for command in ("git status", "git --no-pager log -c", 'git log --grep "git rebase x"', "echo git rebase x", "git stash list",
-                        "git worktree list", "gh pr view 1", "git -C . diff", 'grep -n "git push --force" a.txt',
+                        "git worktree list", "gh pr view 1", "gh pr merge --help", "git -C . diff", 'grep -n "git push --force" a.txt',
                         'echo "a; git push --force" "$(date)"', "ls # a; git clean -fd", "bash hooks/x.sh git clean",
                         "git rebase --help", 'echo "$(echo "a; git push --force")"', "gh pr create --help", "echo git restore a.txt",
                         "grep -rn git restore .", "man git restore", "cat <<'EOF'\ngit push --force\nEOF", "head git restore",
@@ -537,6 +538,7 @@ class CheckToolUse(unittest.TestCase):
     # Codex는 규칙이 승인 창을 띄우는 형식만 통과시키고 다른 형식은 고칠 형식과 함께 차단한다.
     def test_codex_prompt_forms(self):
         for command in ("git push --force origin main", "git rebase x", "git -c a.b=c status", "ls && git clean -fd", "gh pr new",
+                        "gh pr merge 1", "gh pr close 1",
                         'git commit --amend -m "a b"', "git commit --amend -m 'a $b'", "git reset --hard 'HEAD~1'", "git checkout .",
                         "git push origin main", "git push origin main --force", "git push origin -f", "git push origin '--force'",
                         "git push origin '+main'"):
