@@ -3,7 +3,7 @@ title: Nestlab Discord Bot 설치
 description: "Discord Bot의 준비 항목, 설정 파일 작성, 실행 방법을 설명한다."
 type: document
 created: 2026-10-03
-modified: 2026-11-12
+modified: 2026-12-24
 ---
 
 # Discord Bot 설치
@@ -225,7 +225,7 @@ cp discord/config.example.json discord/config.json
 | assistant  | 알림 같은 생활형 요청                                                                     |
 
 `name`은 내부 호출 ID이고 `korean_name`은 채팅에서 사용하는 표시 이름이다.
-`name`은 `.claude/agents/<role>/SOUL.md`의 첫 `# <이름>` 제목을 소문자로 바꾼 값과 같아야 한다.
+`name`은 `.claude/agents/<role>/AGENTS.md` frontmatter의 `name` 값과 같아야 한다.
 
 `tools`는 모든 에이전트에 공통으로 주는 기본 도구 목록이다.
 도구 이름은 설정의 `agents[].tools` 값을 쓴다. 역할 전용 도구는 코드가 역할에 따라 자동으로 붙인다.

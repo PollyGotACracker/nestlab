@@ -1631,7 +1631,7 @@ async def main() -> None:
     if not CHAT_PROMPT_PATH.is_file():
         raise SystemExit(f"{CHAT_PROMPT_PATH}가 없습니다.")
 
-    # 에이전트 폴더의 SOUL 파일에서 에이전트 목록을 찾는다.
+    # 에이전트 지침의 frontmatter에서 에이전트 목록을 찾는다.
     known_agents = discover_agents(RULES_ROOT)
     if not known_agents:
         raise SystemExit(f"{RULES_ROOT / '.claude' / 'agents'}에 에이전트 폴더가 없습니다.")
