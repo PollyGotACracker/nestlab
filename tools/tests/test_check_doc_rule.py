@@ -21,7 +21,7 @@ class ReferencePathTest(unittest.TestCase):
     def test_existing_assets_missing_paths_and_placeholders(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
-            assets = ("shared/settings/local.json", "shared/templates/workflow/approval.md",
+            assets = ("shared/settings/wiki-root", "shared/templates/workflow/approval.md",
                       "shared/templates/workflow/approval-plan.md")
             for asset in assets:
                 path = root / asset

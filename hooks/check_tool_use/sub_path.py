@@ -17,6 +17,7 @@ import fnmatch
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -67,13 +68,41 @@ def secret_patterns() -> list[str] | None:
     return None
 
 
+# git이 무시하는 설정 및 데이터 파일은 어느 저장소에서든 보안 문서로 본다. 의존 패키지와 빌드 결과 폴더는 제외한다.
+IGNORED_SECRET_SUFFIXES = (".json", ".jsonl", ".toml", ".yaml", ".yml", ".ini", ".conf", ".txt", ".csv", ".sqlite", ".sqlite3", ".db",
+                           ".bak")
+GENERATED_DIRS = {"node_modules", ".venv", "venv", "dist", "build", "__pycache__", ".next"}
+
+
+# git에 무시 여부를 물을 대상(설정 및 데이터 형식이며 의존 패키지와 빌드 결과 폴더 밖)이면 True이다.
+def data_file(path: str) -> bool:
+    real = Path(path)
+    return real.suffix.lower() in IGNORED_SECRET_SUFFIXES and not GENERATED_DIRS & set(real.parts)
+
+
+# path가 그 파일이 속한 저장소에서 무시되는 설정 및 데이터 파일이면 True이다. 파일이 없거나 저장소 밖이면 False이다.
+def ignored_secret(path: str) -> bool:
+    real = Path(os.path.realpath(path))  # git에는 디스크의 대소문자 표기를 전달한다.
+    return data_file(str(real)) and real.is_file() and git_ignored(real)
+
+
+# 파일이나 폴더가 속한 저장소에서 무시되면 True이다. 저장소 밖이거나 git이 실패하면 False이다.
+def git_ignored(real: Path) -> bool:
+    try:
+        done = subprocess.run(["git", "-C", str(real.parent), "check-ignore", "-q", "--", real.name],
+                              capture_output=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return done.returncode == 0
+
+
 # 설정은 매 호출에 읽고 누락 및 오류에는 외부 접근을 허용하지 않는다.
 def archive_root() -> Path | None:
     # 설정 파일을 읽지 못하면 보관 폴더 없음으로 처리한다.
     try:
-        # 설정의 archive_root 값을 읽어 절대 경로 폴더인지 확인한다.
-        value = json.loads(LOCAL_SETTINGS.read_text(encoding="utf-8"))["archive_root"]
-        if not isinstance(value, str) or not value.strip():
+        # 설정 파일의 경로를 읽어 절대 경로 폴더인지 확인한다.
+        value = LOCAL_SETTINGS.read_text(encoding="utf-8-sig").strip()
+        if not value:
             return None
         root = Path(value)
         if not root.is_absolute() or not root.is_dir():
@@ -133,13 +162,13 @@ def matches_pattern(path: str, pattern: str) -> bool:
 
 
 # 경로가 보안 문서 패턴과 맞고 `!` 예외 패턴과 맞지 않으면 True이다.
-# gitignore와 같이 상위 폴더가 패턴과 맞으면 그 안의 파일도 보안 문서이다.
+# 경로 한정 패턴은 gitignore와 같이 상위 폴더가 맞으면 그 안의 파일도 보안 문서이다. 파일 이름 패턴은 파일 이름에만 적용한다.
 # 폴더 전체를 막는 패턴(`/**`로 끝남)이나 상위 폴더로 막힌 파일은 예외 패턴으로 열지 않는다.
 def is_secret(path: str, patterns: list[str]) -> bool:
     rules = [p for p in patterns if not p.startswith("!")]
     parts = path.split("/")
     folders = ["/".join(parts[:end]) for end in range(2, len(parts))]
-    if any(matches_pattern(folder, rule) for folder in folders for rule in rules):
+    if any(matches_pattern(folder, rule) for folder in folders for rule in rules if "/" in rule):
         return True
     denied = [p for p in rules if matches_pattern(path, p)]
     if not denied:
@@ -169,7 +198,7 @@ def secret_text(text: str, patterns: list[str], cwd: Path) -> str | None:
         if not name.strip("*"):
             continue
         body = re.escape(name).replace(r"\*", r"[\w.-]*")
-        for found in re.finditer(r"(?<!\w)" + body + ("/" if folder else r"(?![\w.-])"), text):
+        for found in re.finditer(r"(?<!\w)" + body + ("/" if folder else r"(?![\w./-])"), text):
             if folder or not any(fnmatch.fnmatchcase(found.group(), exempt) for exempt in allowed):
                 return found.group()
 
@@ -344,7 +373,7 @@ def skill_paths() -> list[tuple[Path, Path]]:
     return out
 
 
-REASON_SECRET = "{token}은 보안 문서이므로 읽거나 쓸 수 없습니다. " + RETRY
+REASON_SECRET = "{token}은 보안 문서이므로 읽거나 쓸 수 없습니다."
 REASON_SEARCH = "이 커맨드는 보안 문서 {token}까지 읽습니다. {guide} " + RETRY
 SEARCH_GUIDES = {"grep": "`--include='*.py'`처럼 읽을 파일을 지정하거나 `--exclude`, `--exclude-dir`로 보안 문서를 제외하십시오.",
                  "rg": "`-g '*.py'`처럼 읽을 파일을 지정하거나 `-g '!이름'`으로 보안 문서를 제외하십시오.",
@@ -419,6 +448,11 @@ def move_reason(command: str, data: dict, cwd: Path, project: Path, patterns: li
 
 # 도구 입력의 경로가 보안 문서나 세션 경로 밖이면 deny 사유를 반환한다. 통과면 None이다.
 def check_paths(data: dict, runner: str) -> str | None:
+    # Codex는 Windows에서 PowerShell 커맨드도 `Bash`로 전달하므로 Claude의 PowerShell 판정을 함께 적용한다.
+    if runner == "codex" and os.name == "nt" and data.get("tool_name") == "Bash":
+        reason = check_paths({**data, "tool_name": "PowerShell"}, "claude")
+        if reason:
+            return reason
     # 판정에 쓰는 기준 경로와 설정을 읽는다.
     name = data.get("tool_name")
     if name not in (*SHELLS, "apply_patch", "Edit", "Write", "NotebookEdit", "Read", "Grep", "Glob"):
@@ -442,9 +476,17 @@ def check_paths(data: dict, runner: str) -> str | None:
 
         # 커맨드 전체 문자열에 보안 문서 패턴이 있으면 승인 여부와 관계없이 차단한다.
         # 검색에서 제외하는 이름은 읽는 대상이 아니므로 지우고 판정한다.
-        from sub_search import searched_secret, visible_command
+        from sub_search import ignored_argument, searched_secret, visible_command
         visible = visible_command(command, name == "PowerShell")
         hit = secret_text(visible, patterns, cwd)
+        # 인자로 지정한 이름 목록 밖의 git 무시 파일을 확인한다. heredoc 본문의 따옴표 문자열도 대상이다.
+        workdir = (data.get("tool_input") or {}).get("workdir")
+        hit = hit or ignored_argument(visible, norm(str(workdir), cwd) if workdir else str(cwd), name == "PowerShell")
+        if not hit and "<<" in visible:
+            bodies = re.findall(r"'([^'\r\n]+)'", visible) + re.findall(r'"([^"\r\n]+)"', visible)
+            # 앞선 `cd`로 옮긴 위치도 기준으로 삼는다.
+            bases = [str(cwd), *(norm(d.strip("'\""), cwd) for d in re.findall(r"\bcd\s+('[^']*'|\"[^\"]*\"|[^\s;&|]+)", visible))]
+            hit = next((t for t in bodies if data_file(t) and any(ignored_secret(norm(t, b)) for b in bases)), None)
         if hit:
             return REASON_SECRET.format(token=hit)
         reason = move_reason(command, data, cwd, project, patterns, allowed, worktree)
@@ -496,7 +538,8 @@ def check_paths(data: dict, runner: str) -> str | None:
     wiki = archive_root()
     for path, token, looks in dict.fromkeys(items):
         real = norm(os.path.realpath(path), cwd)
-        if is_secret(path, patterns) or is_secret(real, patterns):
+        # 셸 커맨드의 git 무시 파일은 인자 검사와 검색 검사가 판정한다.
+        if is_secret(path, patterns) or is_secret(real, patterns) or (name not in SHELLS and ignored_secret(path)):
             return REASON_SECRET.format(token=token)
         # 설치된 스킬은 역할과 관계없이 해당 스킬 폴더 안을 읽는다.
         skill = next(((base, target) for base, target in reversed(skills)
@@ -547,8 +590,16 @@ def check_paths(data: dict, runner: str) -> str | None:
             continue
         return REASON_OUTSIDE.format(token=token)
 
-    # 와일드카드와 폴더 전체 검색이 실제로 읽는 보안 문서를 확인한다.
+    # 와일드카드와 폴더 전체 검색이 실제로 읽는 보안 문서를 확인한다. Grep의 glob은 무시 파일도 읽으므로 같은 rg 검색으로 판정한다.
+    glob_filter = str((data.get("tool_input") or {}).get("glob") or "") if name == "Grep" else ""
     found = searched_secret(command, start, patterns, name == "PowerShell") if name in SHELLS else None
+    wanted = [g for g in re.split(r"[\s,]+(?![^{]*\})", glob_filter) if g]
+    # 포함 glob이 있거나 무시된 폴더를 직접 지정한 Grep은 무시 파일을 읽는다.
+    ignored_root = name == "Grep" and os.path.isdir(items[0][0]) and git_ignored(Path(os.path.realpath(items[0][0])))
+    if ignored_root or any(not g.startswith("!") for g in wanted):
+        from sub_search import searched_secret as searched_glob
+        globs = " ".join(f"--glob={shlex.quote(g)}" for g in wanted)
+        found = searched_glob(f"rg --hidden {globs} -- x {shlex.quote(items[0][0])}", str(cwd), patterns)
     if found:
         path, tool = found
         return (REASON_SEARCH_WIDE if path.endswith("/") else REASON_SEARCH).format(token=path, guide=SEARCH_GUIDES[tool])

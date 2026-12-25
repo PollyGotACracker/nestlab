@@ -276,13 +276,16 @@ class SetHooksTest(unittest.TestCase):
                 for h in group["hooks"]:
                     self.assertEqual(h["commandWindows"], "& " + h["command"], h["command"])
 
-    # 예제와 생성 설정 및 임시 홈 설치 결과는 같은 보안 파일 Read와 Edit 패턴을 갖는다.
+    # 예제와 생성 설정 및 임시 홈 설치 결과는 같은 보안 파일 Read 패턴을 갖고, Edit 패턴에는 전역 설정 폴더가 더해진다.
     def test_secret_read_edit_deny_patterns_match_sources_and_install(self):
         expected = {"//**/.env", ".env.*", "//**/.envrc", "!.env.example", "!.env.sample", "!.env.template", "!.env.dist",
                     "!.env.test", "!.env.development", "//**/secrets/**", "//**/*.pem", "//**/*.key", "//**/id_rsa*",
-                    "//**/id_ed25519*", "!id_rsa*.pub", "!id_ed25519*.pub", "~/.claude/.credentials.json", "~/.codex/auth.json*"}
+                    "//**/id_ed25519*", "!id_rsa*.pub", "!id_ed25519*.pub", "~/.claude/.credentials.json", "~/.codex/auth.json*",
+                    "config.json", "config.json.*", "local.json", "settings.json", "settings.local.json", "config.toml",
+                    "reminders.json*", "memory.sqlite3*", "memory_approval.json*", "*.bak", "[0-9]" * 17 + "*.json",
+                    "//**/discord/bot/chat_state/**", "//**/discord/.attachments/**", "//**/discord/bot/*.tmp"}
         real = self.tmp / "real"
-        shutil.copytree(set_hooks.SETTINGS, real, ignore=shutil.ignore_patterns("settings.json", "config.toml"))
+        shutil.copytree(set_hooks.SETTINGS, real, ignore=shutil.ignore_patterns("settings.json", "config.toml", "wiki-root"))
         set_hooks.install(real, self.bashrc, self.home)
         paths = [set_hooks.SETTINGS / "claude/settings.example.json", set_hooks.SETTINGS / "claude/settings.json",
                  real / "claude/settings.json", self.home / ".claude/settings.json"]
@@ -292,7 +295,7 @@ class SetHooksTest(unittest.TestCase):
                 read_patterns = {rule[5:-1] for rule in denied if rule.startswith("Read(") and rule.endswith(")")}
                 edit_patterns = {rule[5:-1] for rule in denied if rule.startswith("Edit(") and rule.endswith(")")}
                 self.assertEqual(read_patterns, expected)
-                self.assertEqual(edit_patterns, expected)
+                self.assertEqual(edit_patterns, expected | {"~/.claude/**", "~/.codex/**"})  # 전역 설정은 편집만 막는다.
 
     # 설치된 PreToolUse matcher는 Chrome과 Codex 화면 조작 도구를 hook 검사 대상에서 뺀다.
     def test_screen_tools_skip_pretooluse(self):
@@ -315,11 +318,13 @@ class SetHooksTest(unittest.TestCase):
         dirs = lambda: json.loads((self.settings / "claude/settings.json").read_text(encoding="utf-8"))[
             "permissions"]["additionalDirectories"]
         temp = Path(tempfile.gettempdir()).resolve().as_posix()
-        (self.settings / "local.json").write_text(json.dumps({"archive_root": "C:/wiki_repo"}), encoding="utf-8")
+        wiki = (self.tmp / "wiki_repo").resolve().as_posix()
+        Path(wiki).mkdir()
+        (self.settings / "wiki-root").write_text(wiki + "\n", encoding="utf-8-sig")
         self.run_install()
-        self.assertEqual(dirs(), ["~/.claude", temp, "C:/wiki_repo"])
-        for content in ("{}", ""):
-            (self.settings / "local.json").write_text(content, encoding="utf-8")
+        self.assertEqual(dirs(), ["~/.claude", temp, wiki])
+        for content in ("\n", "", "<WIKI_REPO_PATH>", wiki + "\nD:/x", Path(wiki).anchor):
+            (self.settings / "wiki-root").write_text(content, encoding="utf-8")
             self.run_install()
             self.assertEqual(dirs(), ["~/.claude", temp])
 

@@ -27,13 +27,10 @@ from sub_write import (APPROVAL_RETRY, RETRY, SHELLS, bash_command, bash_write_r
 from sub_gate import call_reason
 
 
-NO_DETOUR = "막힌 작업은 사유에 맞게 호출을 고쳐 다시 실행하십시오."
-
-
-# 사유 뒤에 대체 경로 금지 문장을 덧붙여 PreToolUse deny 출력 dict로 만든다.
+# 사유를 PreToolUse deny 출력 dict로 만든다.
 def deny(reason: str) -> dict:
     return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
-                                   "permissionDecisionReason": f"{reason} {NO_DETOUR}"}}
+                                   "permissionDecisionReason": reason}}
 
 
 REASON_FORK = 'fork_turns를 "none"으로 지정하지 않은 spawn_agent는 대화 맥락을 복제하므로 허용하지 않습니다. ' + RETRY

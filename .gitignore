@@ -5,20 +5,25 @@
 !.env.example
 
 ## User-specific paths
+shared/settings/wiki-root
 shared/settings/local.json
 shared/settings/claude/settings.json
 shared/settings/codex/config.toml
 
 ## Discord tokens
-config.json
+discord/config.json*
 
 # --- Personal data ---
 
 ## Discord bot files
-chat_state/
-reminders.json*
-memory.sqlite3*
-memory_approval.json*
+discord/bot/chat_state/
+discord/bot/*.tmp
+discord/bot/reminders.json*
+discord/bot/memory.sqlite3*
+discord/bot/memory_approval.json*
+discord/bot/archive_workflow.json*
+discord/.attachments/
+discord/.repositories/
 
 # --- Temporary files ---
 

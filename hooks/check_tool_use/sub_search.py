@@ -30,7 +30,7 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 
-from sub_path import cd_targets, ignored_paths, is_secret, norm
+from sub_path import cd_targets, data_file, git_ignored, ignored_paths, ignored_secret, is_secret, norm
 from sub_write import ARITH
 
 SEARCH_SECONDS = 3
@@ -691,7 +691,8 @@ def git_scope(args: list[Word], base: str) -> Scope | None:
         return no_index_scope(paths, folder)
 
     untracked = bool(keys & {"--untracked", "-o", "--others"})
-    ignored = "--no-exclude-standard" in keys if name == "grep" else "--exclude-standard" not in keys
+    ignored = ("--no-exclude-standard" in keys if name == "grep"
+               else "--exclude-standard" not in keys or bool(keys & {"-i", "--ignored"}))
     listed = ["ls-files", "-z", "-c", *(["-o"] if untracked else []), *(["--exclude-standard"] if untracked and not ignored else [])]
     listing = [["ls-tree", "-r", "-z", "--name-only", revision] for revision in revisions] or [[*listed, "--", *paths]]
     return Scope("git", [], folder=folder, listing=listing)
@@ -721,11 +722,18 @@ def listed_secret(scope: Scope, folder: str, patterns: list[str], candidate: re.
     for arguments in scope.listing:
         done = subprocess.run(["git", "-C", folder, *arguments], capture_output=True, encoding="utf-8", errors="replace",
                               timeout=SEARCH_SECONDS, stdin=subprocess.DEVNULL)
+        data = []
         for path in filter(None, done.stdout.split("\0")):
             full = norm(path, Path(folder))
             if (any(candidate.match(part) for part in full.split("/")) and keeps(scope, path) and is_secret(full, patterns)
                     and (arguments[0] == "ls-tree" or os.path.exists(full))):
                 return path
+            if arguments[0] != "ls-tree" and "-o" in arguments and keeps(scope, path) and data_file(full):
+                data.append(path)
+        # 미추적 목록에 섞인 git 무시 데이터 파일도 읽는 대상이다.
+        ignored = ignored_paths(Path(folder), data) - {""} if data else set()
+        if ignored:
+            return sorted(ignored)[0]
     return None
 
 
@@ -1100,12 +1108,18 @@ class TimeUp(Exception):
 def secrets_in(folder: str, scope: Scope, patterns: list[str], candidate: re.Pattern, check):
     skipped = {".git", "node_modules"} if scope.honors_ignore else {".git"}
     if os.path.isfile(folder):
-        if is_secret(norm(folder, Path(".")), patterns):
+        if is_secret(norm(folder, Path(".")), patterns) or ignored_secret(folder):
             yield folder, ""
         return
     secret_folder = is_secret(folder + "/", patterns)
+    data = {}  # 이름 목록 밖의 데이터 파일은 저장소별로 모아 git 무시 여부를 한 번에 판정한다.
+    repos = [folder]
+    # git 무시 규칙을 따르는 검색은 시작 폴더가 무시 대상일 때만 무시 파일을 읽는다.
+    reads_ignored = not scope.honors_ignore or git_ignored(Path(os.path.realpath(folder)))
     for current, folders, files in os.walk(folder):
         check()
+        if ".git" in folders or ".git" in files:
+            repos.append(current)
         folders[:] = [name for name in folders if name not in skipped and not scope.prunes(name)]
         inside_secret = secret_folder or any(candidate.match(part) for part in norm(current, Path(".")).split("/"))
         for name in files:
@@ -1114,6 +1128,16 @@ def secrets_in(folder: str, scope: Scope, patterns: list[str], candidate: re.Pat
                 path = os.path.join(current, name)
                 if is_secret(norm(path, Path(".")), patterns):
                     yield path, os.path.relpath(path, folder).replace("\\", "/")
+                    continue
+            if reads_ignored and data_file(os.path.join(current, name)):
+                path = os.path.join(current, name)
+                repo = next(r for r in reversed(repos) if path.startswith(os.path.join(r, "")))
+                data.setdefault(repo, []).append(os.path.relpath(path, repo).replace("\\", "/"))
+    for repo, names in data.items():
+        check()
+        for rel in ignored_paths(Path(repo), names) - {""}:
+            path = os.path.join(repo, rel)
+            yield path, os.path.relpath(path, folder).replace("\\", "/")
 
 
 # 기준 폴더에서 본 상대 경로이다. 드라이브가 달라 만들 수 없으면 경로를 그대로 반환한다.
@@ -1123,6 +1147,62 @@ def shown(path: str, base: str) -> str:
     except ValueError:
         pass
     return path.replace("\\", "/")
+
+
+# 첫 인자가 검색어나 스크립트인 커맨드이다.
+TEXT_FIRST = {"grep", "egrep", "fgrep", "rg", "findstr", "select-string", "sls", "sed", "awk"}
+
+
+# 커맨드 인자(인라인 코드 안의 따옴표 문자열 포함)가 가리키는 git 무시 데이터 파일 표기를 반환한다. 없으면 None이다.
+# 상대 경로는 앞선 작업 위치 변경을 반영하고, 검색어와 커밋 메시지는 경로로 보지 않는다.
+def ignored_argument(command: str, start: str, powershell: bool) -> str | None:
+    # 문자열 안의 현재 위치 식은 `$PWD`로 바꿔 해석한다.
+    command = re.sub(r"\$\(\s*(?:\$PWD(?:\.Path)?|Get-Location|gl|pwd)\s*\)", "$PWD", command, flags=re.IGNORECASE)
+    events = parse(command, powershell)
+    base, groups, pushed, previous = start, [], [], start
+    for event in events:
+        if event == "open":
+            groups.append(base)
+            continue
+        if event == "close":
+            base = groups.pop()
+            continue
+        # `$PWD`와 `~+`는 그 시점의 작업 위치이다.
+        here = str(base).replace("\\", "/")
+        before = str(previous).replace("\\", "/")
+        words = [re.sub(r"\$\{?OLDPWD\}?|^~-", lambda _: before, word.text) for word in event.words]
+        words = [re.sub(r"\$\{?PWD\}?|^~\+", lambda _: here, text, flags=re.IGNORECASE if powershell else 0) for text in words]
+        index = program(event.words)
+        name = base_name(event.words[index].text) if index < len(event.words) else ""
+        if name in ("popd", "pop-location"):
+            base = pushed.pop() if pushed else base
+            continue
+        if name in MOVES:
+            moves = cd_targets(event.raw, Path(base), nested=False)
+            if name in ("pushd", "push-location"):
+                pushed.append(base)
+            previous, base = base, (moves[-1][1] if moves else None) or base
+            continue
+        texts = words[index + 1:]
+        # 화면에 출력하는 문자열, 커밋 메시지와 이력 검색어는 파일 경로가 아니다.
+        if name in ("echo", "printf", "write-output", "write-host") or (name == "git" and {"commit", "log", "tag"} & set(texts[:3])):
+            continue
+        if name in TEXT_FIRST or (name == "git" and "grep" in texts):
+            # 값을 받는 옵션과 그 값을 건너뛴 첫 인자, `-Pattern` 값이 검색어이다.
+            valued = {"-a", "-b", "-c", "-m", "-t", "-g", "-e", "--type", "--glob", "-path"}
+            skip = next((i for i, text in enumerate(texts) if not text.startswith("-") and text != "grep"
+                         and not (i and texts[i - 1].lower() in valued)), None)
+            lowered = [text.lower() for text in texts]
+            if "-pattern" in lowered:
+                skip = lowered.index("-pattern") + 1
+            texts = [text for i, text in enumerate(texts) if i != skip]
+        # 괄호 안의 값은 커맨드 이름 자리나 대입문으로 보이는 앞 단어에 온다.
+        for token in [*words[:index + 1], *texts]:
+            quoted = [t for q in "'\"`" for t in re.findall(f"{q}([^{q}\r\n]+){q}", token)]
+            for text in (token, token.partition("=")[2], *quoted):
+                if data_file(text) and any(ignored_secret(norm(text, Path(at))) for at in {str(base), str(start)}):
+                    return text
+    return None
 
 
 # 커맨드 목록을 실행 순서로 따라가며 읽는 보안 문서를 (경로, 도구 종류)로 반환한다. 없으면 None이다.
@@ -1165,17 +1245,30 @@ def find_secret(events: list, start: str, patterns: list[str], powershell: bool,
         # 와일드카드로 지정한 파일을 확인한다.
         for word in files:
             for token in resolved(word.glob, values):
-                if not (word.wild or (token != word.glob and any(c in token for c in "*?[{"))):
-                    continue
-                check()
-                if VARIABLE.search(token):
-                    return token + "/", tool
-                for path in expand(token.replace("*.*", "*") if hidden else token, base, dots, recursive):
+                wild = word.wild or (token != word.glob and any(c in token for c in "*?[{"))
+                if wild:
                     check()
+                if VARIABLE.search(token):
+                    if wild:
+                        return token + "/", tool
+                    continue
+                data = {}  # git 무시 여부는 폴더마다 한 번에 판정한다.
+                for path in expand(token.replace("*.*", "*") if hidden else token, base, dots, recursive):
+                    if wild:
+                        check()
                     full = norm(path, Path(base))
-                    if (any(candidate.match(part) for part in full.split("/")) and is_secret(full, patterns)
-                            and (not accept or accept(full))):
+                    if accept and not accept(full):
+                        continue
+                    if any(candidate.match(part) for part in full.split("/")) and is_secret(full, patterns):
                         return path, tool
+                    real = os.path.realpath(os.path.join(base, path))
+                    if data_file(real) and os.path.isfile(real):
+                        data.setdefault(os.path.dirname(real), {})[os.path.basename(real)] = path
+                for parent, names in data.items():
+                    if wild:
+                        check()
+                    for hit in ignored_paths(Path(parent), list(names)) - {""}:
+                        return names[hit], tool
 
         # 검색 위치마다 읽는 보안 문서를 확인한다. git 무시 여부는 검색마다 한 번에 판정한다.
         for scope in scopes:
@@ -1206,7 +1299,10 @@ def find_secret(events: list, start: str, patterns: list[str], powershell: bool,
             if found:
                 # rg는 직접 지정한 파일과 무시된 폴더를 직접 지정한 검색의 파일을 읽는다.
                 ignored = rg_ignored(folder, list(dict.fromkeys(p for path, rel, root in found if rel for p in (path, root))))
-                path = next((path for path, rel, root in found if not rel or root in ignored or path not in ignored), None)
+                # 저장소 루트(`.`)는 git이 무시 대상으로 답할 수 있어 저장소 밖 기준으로 다시 확인한다.
+                whole = "." in ignored and git_ignored(Path(os.path.realpath(folder)))
+                path = next((path for path, rel, root in found
+                             if not rel or (root in ignored and (root != "." or whole)) or path not in ignored), None)
                 if path:
                     return path, scope.tool
     return None
