@@ -1,4 +1,4 @@
-"""config.json의 chat_channels 형식과 최상위 키 검사를 확인한다."""
+"""config.json의 채널 형식, 최상위 키, 에이전트별 모델과 저장소 설정을 확인한다."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 
 DISCORD_ROOT = Path(__file__).resolve().parents[1]
@@ -107,6 +108,42 @@ class ConfigChannelTests(unittest.TestCase):
         ):
             with self.subTest(item=item), self.assertRaisesRegex(ValueError, pattern):
                 self.load(example_raw(chat_channels=[item]))
+
+    # 에이전트의 모델과 effort가 채널 값보다 먼저 쓰이고, 없으면 채널 값을 따르는지 확인한다.
+    def test_agent_model_and_effort_override_channel(self) -> None:
+        raw = example_raw(request_channels=[{"id": "1", "model": "claude/claude-x", "effort": "low"}])
+        for item in raw["agents"]:
+            item.pop("model", None)
+            item.pop("effort", None)
+        raw["agents"][0].update(model="codex/gpt-x", effort="high")
+        cfg = self.load(raw)
+        channel = SimpleNamespace(id=1)
+        self.assertEqual(cfg.chat_model_for(channel, cfg.agents[0]), ("codex/gpt-x", "high"))
+        self.assertEqual(cfg.chat_model_for(channel, cfg.agents[1]), ("claude/claude-x", "low"))
+
+    # 허용 목록에 없는 에이전트 effort를 거부하는지 확인한다.
+    def test_unknown_agent_effort_is_rejected(self) -> None:
+        raw = example_raw()
+        raw["agents"][0]["effort"] = "ultra"
+        with self.assertRaisesRegex(ValueError, "effort는"):
+            self.load(raw)
+
+    # 서비스나 이름이 없는 모델과 소유자가 없는 저장소 설정을 거부하는지 확인한다.
+    def test_incomplete_model_and_repositories_are_rejected(self) -> None:
+        raw = example_raw()
+        for model in ("codex/", "claude-x", "gpt-x", "other/x"):
+            raw["agents"][0]["model"] = model
+            with self.subTest(model=model), self.assertRaisesRegex(ValueError, "형식으로 적어야"):
+                self.load(raw)
+        with self.assertRaisesRegex(ValueError, "repositories.owner"):
+            self.load(example_raw(repositories={"owner": " "}))
+
+    # 토큰 없는 저장소 설정과 저장소 설정 생략을 허용하는지 확인한다.
+    def test_repositories_token_is_optional(self) -> None:
+        self.assertEqual(self.load(example_raw(repositories={"owner": "me"})).repositories.token, "")
+        raw = example_raw()
+        raw.pop("repositories", None)
+        self.assertIsNone(self.load(raw).repositories)
 
 
 if __name__ == "__main__":

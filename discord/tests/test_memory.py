@@ -1227,7 +1227,7 @@ class TokenLogTests(MemoryTestBase):
             await self.run_summary([{"summary": "요약"}])
         line = next(line for line in captured.output if "token usage" in line)
         self.assertIn("kind=summary", line)
-        self.assertIn("model=claude-haiku-4-5", line)
+        self.assertIn("model=claude/claude-haiku-4-5", line)
         self.assertIn('"output_tokens": 2', line)
         self.assertIn("total_cost_usd=0.002", line)
 

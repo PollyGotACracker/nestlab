@@ -10,45 +10,61 @@ from pathlib import Path
 from typing import Any
 
 import discord
-from claude_agent_sdk import ClaudeAgentOptions, HookMatcher, ResultMessage, query
+from claude_agent_sdk import ClaudeAgentOptions, HookMatcher, ResultMessage
 
-from config import AGENT_ROOT, DISCORD_LIMIT, Config, LinksConfig, log, log_sdk_stderr
+from config import (
+    AGENT_ROOT,
+    ATTACHMENT_ROOT,
+    DISCORD_LIMIT,
+    REPOSITORY_ROOT,
+    Config,
+    LinksConfig,
+    log,
+    log_sdk_stderr,
+)
+from model_query import query
 
-IMAGE_ATTACHMENT_DIRNAME = ".discord_attachments"
 IMAGE_CONTENT_TYPE_PREFIX = "image/"
-ATTACHMENT_ROOT = (AGENT_ROOT / IMAGE_ATTACHMENT_DIRNAME).resolve()
 TEXT_ATTACHMENT_EXTENSIONS = {
     ".md", ".txt", ".log", ".csv", ".json", ".yaml", ".yml", ".toml", ".ini",
     ".py", ".js", ".ts", ".tsx", ".jsx", ".html", ".css", ".sh", ".sql",
 }
 
 
-# Read 도구가 이미지 첨부 폴더 밖을 읽지 못하게 막는 PreToolUse 훅 설정을 만든다.
+FILE_TOOL_NAMES = ("Read", "Grep", "Glob")
+
+
+# 파일 도구가 첨부 폴더와 저장소 복제본 밖을 읽지 못하게 막는 PreToolUse 훅 설정을 만든다.
 # 작업 디렉터리 안의 읽기는 권한 규칙 없이 승인되므로 config.json 같은 설정 파일을 훅으로 차단한다.
 def read_hooks(agent_name: str) -> dict[str, list[HookMatcher]]:
-    # Read 대상이 첨부 폴더 밖이면 거부 결정을 반환한다.
+    # 읽을 경로가 허용 폴더 밖이면 거부 결정을 반환한다.
     async def restrict_read(input_data: dict[str, Any], tool_use_id: str | None, context: Any) -> dict[str, Any]:
-        # 첨부 폴더 안의 경로인지 확인한다.
-        raw = str(input_data.get("tool_input", {}).get("file_path", ""))
+        # Grep과 Glob은 경로를 생략하면 작업 디렉터리 전체를 읽으므로 빈 경로를 거부한다.
+        tool_input = input_data.get("tool_input", {})
+        raw = str(tool_input.get("file_path" if input_data.get("tool_name") == "Read" else "path") or "")
+        # Glob 패턴은 path 밖을 가리킬 수 있으므로 절대 경로와 상위 폴더 표기를 거부한다.
+        pattern = str(tool_input.get("pattern", "")) if input_data.get("tool_name") == "Glob" else ""
+        escapes = ".." in pattern or pattern.startswith(("/", "\\", "~")) or ":" in pattern
         path = Path(raw) if Path(raw).is_absolute() else AGENT_ROOT / raw
         try:
-            if raw and path.resolve().is_relative_to(ATTACHMENT_ROOT):
+            target = path.resolve()
+            if raw and not escapes and any(target.is_relative_to(root) for root in (ATTACHMENT_ROOT, REPOSITORY_ROOT)):
                 return {}
         except (OSError, RuntimeError):
             pass
 
-        # 첨부 폴더 밖 읽기는 deny한다.
+        # 허용 폴더 밖 읽기는 deny한다.
         log.warning("read blocked agent=%s path=%s", agent_name, raw)
         return {
             "hookSpecificOutput": {
                 "hookEventName": "PreToolUse",
                 "permissionDecision": "deny",
-                "permissionDecisionReason": "Read는 첨부 폴더 안에서만 쓸 수 있다.",
+                "permissionDecisionReason": "첨부 폴더와 안내된 저장소 경로 안에서만 읽을 수 있다. path에 그 경로를 지정한다.",
             }
         }
 
-    # Read 도구에 읽기 제한 hook을 연결한다.
-    return {"PreToolUse": [HookMatcher(matcher="Read", hooks=[restrict_read])]}
+    # 파일 도구에 읽기 제한 hook을 연결한다.
+    return {"PreToolUse": [HookMatcher(matcher="|".join(FILE_TOOL_NAMES), hooks=[restrict_read])]}
 
 
 LINK_PATTERN = re.compile(r"https?://\S+")
@@ -118,7 +134,7 @@ async def save_attachments(
         return [], []
 
     # 저장 폴더를 만들고 오래된 첨부를 지운다.
-    dest_dir = base_dir / IMAGE_ATTACHMENT_DIRNAME
+    dest_dir = base_dir / ATTACHMENT_ROOT.name
     dest_dir.mkdir(parents=True, exist_ok=True)
     prune_old_attachments(dest_dir, datetime.now().timestamp(), config.chat.history_hours * 3600)
 

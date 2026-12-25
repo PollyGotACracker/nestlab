@@ -3,7 +3,7 @@ title: Discord 턴 프롬프트
 description: "Discord 대화 턴마다 채널, 서버, 대화 기록을 채워 넣는 프롬프트 템플릿이다."
 type: instruction
 created: 2026-10-03
-modified: 2026-10-14
+modified: 2026-12-25
 ---
 
 현재 채널: $channel_label (서버: $guild_name)
@@ -13,6 +13,8 @@ $now_line
 $history
 
 관련 장기기억: $memory
+
+저장소: $repositories
 
 리액션 대상: $react_target_label
 {{request:이번 캐릭터 발언은 최대 $turn_limit턴 중 $turn_index번째다.}}
