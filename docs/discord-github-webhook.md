@@ -3,7 +3,7 @@ title: Nestlab Discord 커밋 알림 Webhook
 description: "GitHub push 발생 시 Discord 채널로 알림을 보내는 webhook 적용 방법이다."
 type: document
 created: 2026-10-03
-modified: 2026-10-28
+modified: 2026-12-25
 ---
 
 # Discord 커밋 알림 Webhook
@@ -14,8 +14,8 @@ GitHub push 발생 시 Discord 채널로 알림을 보내는 Hugo(휴고) webhoo
 
 - 작업 위치: Discord
 
-1. 알림 받을 채널에서 `채널 설정 → 연동 → 웹후크 → 새 웹후크`를 만든다.
-2. `웹후크 URL 복사`를 누른다. 끝에 `/github`를 붙이지 않는다.
+1. 알림을 수신할 채널에서 `채널 설정 → 연동 → 웹후크 → 새 웹후크`를 생성한다.
+2. `웹후크 URL 복사`를 누른다. 끝에 `/github`를 추가하지 않는다.
 
 ```text
 https://discord.com/api/webhooks/...
@@ -34,27 +34,30 @@ Settings → Secrets and variables → Actions → New repository secret
 
 ## Workflow 배치
 
-`.github/workflows/discord.yml`을 저장소에 둔다(현재 반영됨). 새 저장소에 적용할 때는 이 파일을 그대로 복사한다.
+휴고 안내 문구로 알림을 받을 저장소에 `.github/workflows/discord.yml`을 복사한다.
 
-push 시 동작 순서:
+## 전체 저장소 연결
 
-1. repository, branch, actor는 환경변수에서, commit 목록과 비교 URL은 `$GITHUB_EVENT_PATH`의 push 이벤트 JSON에서 읽는다.
-2. commit 수가 0이면 알림 없이 종료한다.
-3. commit이 1개이면 제목의 `feat`, `fix`, `docs`, `chore` 접두사에 맞는 휴고 안내 문구 중 하나를 무작위로 고른다.
-   그 밖의 접두사는 일반 안내 문구를 쓴다.
-4. commit이 여러 개이면 전체 개수를 알리는 안내 문구 하나를 무작위로 골라 알림 한 건으로 합친다.
-5. jq로 `username: 휴고`와 안내 본문, embed payload를 만든다.
-   제목은 저장소 이름이며 description에는 push의 마지막 commit 한 건의 짧은 SHA, 링크, 타입, 제목만 넣는다.
-   fields는 `Branch`, `Pushed by`, `Commits`이고 비교 URL이 있으면 embed 링크로 붙인다.
-6. curl로 `$DISCORD_WEBHOOK_URL`에 POST한다.
+파일 복사 없이 모든 저장소에 기본 GitHub 알림을 연결한다.
 
-## 확인
+1. [GitHub CLI](https://cli.github.com/)를 설치하고 로그인한다.
 
-커밋을 push해 Discord 채널에 알림이 오는지 본다.
+```bash
+gh auth login
+```
+
+2. 저장소 루트에서 실행하고 질문에 값을 입력한다.
+
+```bash
+python tools/set_github_webhooks.py
+```
+
+- 새 저장소를 생성하면 다시 실행한다. 이미 연결한 저장소는 건너뛴다.
+- 연결을 해제할 때는 저장소의 `Settings → Webhooks`에서 삭제한다.
 
 ## 문제 해결
 
-| 증상            | 원인                                                                                                 |
-| --------------- | ---------------------------------------------------------------------------------------------------- |
-| 알림이 안 옴    | Secret 미등록, URL 오탈자. GitHub repo → Actions 탭 workflow 실행 로그로 확인                        |
-| 알림이 두 번 옴 | 기존 GitHub 기본 Webhook(`Settings → Webhooks`, `/github` suffix)이 남아 있음. 삭제 및 비활성화 필요 |
+- 알림 미수신
+  - Workflow를 배치한 저장소: `Actions` 탭의 실행 로그 확인
+  - 그 밖의 저장소: `Settings → Webhooks → Recent Deliveries` 확인
+- 알림 중복 수신: Workflow를 배치한 저장소의 `Settings → Webhooks`에서 Discord 웹훅 삭제
