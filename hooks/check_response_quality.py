@@ -294,7 +294,7 @@ def unresearched_refusals(data: dict, runner: str, message: str) -> list[str]:
 
 # 인정 표현 정규식에 없는 사과와 지침 미준수 인정 표현
 APOLOGY = re.compile(r"미안(?:해|합니다|하)|안 지(?:켰|킨)|지키지 못했")
-REASON_CAUSE = "사용자가 요청한 작업을 수행하십시오."
+REASON_CAUSE = "사과와 인정 문장을 제거하십시오. 작업물의 문제이면 작업을 다시 수행하고, 이유를 묻는 질문이면 원인을 조사해 답하십시오. 도구는 요청 범위에서만 실행하십시오."
 
 # 응답 미흡 판정에서 제외하는 줄이다. 검색 결과 요약의 [미조사] 줄과 사후 모델 호출 실측 줄이다.
 EXEMPT_LINE = re.compile(r"\[미조사\]|^\s*[-*]?\s*사후 모델 호출 실측:")

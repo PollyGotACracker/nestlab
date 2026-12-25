@@ -51,6 +51,40 @@ class CheckToolUse(unittest.TestCase):
         data = {"tool_name": "Read", "tool_input": {"file_path": str(self.root / name)}, "cwd": str(self.root), "transcript_path": ""}
         return tool_hook.check(data, "claude")
 
+    # git이 무시하는 설정 및 데이터 파일은 이름 목록에 없어도 막고, 추적 파일, 다른 형식과 의존 패키지 폴더는 허용한다.
+    def test_ignored_data_files(self):
+        (self.root / ".gitignore").write_text("private.yaml\nnotes.md\nnode_modules/\n", encoding="utf-8")
+        (self.root / "node_modules").mkdir()
+        for name in ("private.yaml", "notes.md", "node_modules/pkg.yaml", "public.yaml"):
+            (self.root / name).write_text("x", encoding="utf-8")
+        self.assertIn("보안 문서", self.read("private.yaml") or "")
+        for command in ("cat private.yaml", "cat *.yaml", "grep -r x .", "python -c \"open('private.yaml')\"",
+                        "git ls-files -o | xargs cat", "git ls-files -o -i --exclude-standard | xargs cat", "cat $PWD/private.yaml"):
+            self.assertIn("보안 문서", self.bash(command) or "", command)
+        for command in ("grep -n 'private.yaml' public.yaml", "git commit -m 'private.yaml'", "rg x"):
+            self.assertIsNone(self.bash(command), command)
+        for name in ("notes.md", "node_modules/pkg.yaml", "public.yaml"):
+            with self.subTest(name=name):
+                self.assertIsNone(self.read(name))
+
+        # 입력 리다이렉트, 변수, 붙여 쓴 옵션과 작업 위치 이동으로도 읽지 못한다.
+        for command in ("cat < private.yaml", 'F=private.yaml; cat "$F"', "grep -eKEY private.yaml", "dd if=private.yaml",
+                        "node -e 'require(\"fs\").readFileSync(`private.yaml`)'"):
+            with self.subTest(command=command):
+                self.assertIn("보안 문서", self.bash(command) or "")
+        self.assertIsNone(self.bash("grep -A 3 'private.yaml' notes.md"))
+        # 현재 위치의 다른 표기와 실행되지 않는 `cd`로도 읽지 못한다.
+        for command in ("cd hooks; cat $OLDPWD/private.yaml", "cd hooks; cat ~-/private.yaml",
+                        "false && cd hooks; python -c \"print(open('private.yaml').read())\""):
+            with self.subTest(command=command):
+                self.assertIn("보안 문서", self.bash(command) or "")
+        self.assertIn("보안 문서", self.bash('Get-Content "$(Get-Location)\\private.yaml"', tool="PowerShell") or "")
+        # Codex의 `Bash` 입력에 적힌 PowerShell 문법도 Claude와 같이 차단한다.
+        if os.name == "nt":
+            call = {"tool_name": "Bash", "tool_input": {"command": "Get-Content .\\private.yaml"}, "cwd": str(self.root),
+                    "transcript_path": ""}
+            self.assertIn("보안 문서", sub_path.check_paths(call, "codex") or "")
+
     # 사용자 설정 오류에는 설정 원본을 적용하고 명시한 빈 목록은 유지한다.
     def test_secret_settings_fallback(self):
         base = self.root / "base.json"

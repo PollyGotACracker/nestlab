@@ -48,13 +48,17 @@ def install_task_docs(home: Path) -> list[str]:
     return lines
 
 
-# local.json의 archive_root 값을 반환한다. 파일이 없거나 값이 비었으면 None이다.
+# 위키 설정 파일의 저장소 루트 경로를 반환한다. 파일이 없거나 값이 비었으면 None이다.
 def archive_root(settings: Path) -> str | None:
+    path = settings / "wiki-root"
     try:
-        value = json.loads(read(settings / "local.json"))["archive_root"]
-    except (ValueError, KeyError, TypeError):
+        value = path.read_text(encoding="utf-8-sig").strip() if path.exists() else ""
+    except (OSError, UnicodeError):
         return None
-    return Path(value).as_posix() if isinstance(value, str) and value.strip() else None
+    root = Path(value)
+    # hook의 판정과 같이 존재하는 절대 경로 폴더만 인정하고 드라이브 루트는 제외한다.
+    usable = "\n" not in value and root.is_absolute() and root.is_dir() and root.resolve() != Path(root.resolve().anchor)
+    return root.as_posix() if usable else None
 
 
 # 예제 텍스트의 자리표시를 실제 경로로 바꾼다. archive_root가 없으면 `<WIKI_REPO>` 항목을 뺀다.
