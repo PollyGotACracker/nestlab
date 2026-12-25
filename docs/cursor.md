@@ -8,7 +8,7 @@ modified: 2026-10-16
 
 # Cursor 연결
 
-[공통 설치](setup.md)를 마친 뒤 진행한다.
+[공통 설치](setup.md)를 완료한 뒤 진행한다.
 
 ## 에이전트
 
@@ -24,4 +24,4 @@ modified: 2026-10-16
 ## 전역 지침 연결
 
 - `AGENTS.global.md` 내용을 설정의 Rules > User Rules에 붙여 넣는다.
-- `AGENTS.global.md`를 고치면 다시 붙여 넣는다.
+- `AGENTS.global.md`를 수정하면 다시 붙여 넣는다.

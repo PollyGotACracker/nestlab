@@ -32,7 +32,7 @@ Obsidian 기반 지식저장소: [Nodebase](https://github.com/PollyGotACracker/
 - nestlab 하위 경로: buddy
 - nodebase/: pepper
 
-에이전트는 Git bash에서 다음과 같이 호출할 수 있다.
+에이전트는 터미널에서 다음과 같이 호출할 수 있다.
 
 ```bash
 # claude code
@@ -69,13 +69,13 @@ Discord 채널의 에이전트 봇 목록
 | reviewer   | ricky(리키)  | 발언 확인, 인용 대조, 사실 검증               |
 | documenter | pepper(페퍼) | 지식 저장소 조회, 기록, 삭제                  |
 
-- [봇 권한 목록](docs/discord.md#discord-서버-추가)
+- [봇 권한 목록](docs/discord.md#봇-권한)
 
 Discord 채널의 웹훅 봇 목록
 
 | 이름       | 역할                                                    |
 | ---------- | ------------------------------------------------------- |
-| Hugo(휴고) | 디스코드 webhook 봇: 현재 repository의 push 이벤트 알림 |
+| Hugo(휴고) | 디스코드 webhook 봇: 연결한 repository의 push 이벤트 알림 |
 
 - [Github 웹훅 설정 방법](docs/discord-github-webhook.md)
 - [추가: 긱뉴스 디스코드 봇](https://news.hada.io/discordbot)
