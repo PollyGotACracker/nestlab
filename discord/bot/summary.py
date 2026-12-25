@@ -8,9 +8,10 @@ import re
 from datetime import datetime
 from typing import Any
 
-from claude_agent_sdk import ClaudeAgentOptions, ResultMessage, query
+from claude_agent_sdk import ClaudeAgentOptions, ResultMessage
 
 from config import AGENT_ROOT, log, log_sdk_stderr, log_token_usage, summary_settings
+from model_query import query
 from prompts import is_evidence_entry
 
 SUMMARY_OUTPUT_SCHEMA: dict[str, Any] = {

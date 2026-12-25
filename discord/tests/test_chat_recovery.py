@@ -115,8 +115,8 @@ class HandoffAndEvidenceTests(unittest.TestCase):
         )
         self.assertEqual(asyncio.run(bot.AgentBot._chat_target_name(client, message)), "rio")
 
-    # 무작위 선택 전에 마지막 답장 화자를 대체로 쓰는지 확인한다.
-    def test_last_replier_is_fallback_before_random_pick(self) -> None:
+    # 부른 대상이 없으면 직전 답변자를 이어 쓰지 않고 무작위로 고르는지 확인한다.
+    def test_uncalled_message_uses_random_pick(self) -> None:
         history = [(1, 0.0, "user", "a", 1), (2, 0.0, "rio", "b", 2), (3, 0.0, "jelly", "c", 3),
                    (4, 0.0, "user", "d", 4), (5, 0.0, "pepper", "e", 5), (6, 0.0, "rio", "f", 6)]
         runtime = SimpleNamespace(
@@ -128,8 +128,6 @@ class HandoffAndEvidenceTests(unittest.TestCase):
         )
         message = SimpleNamespace(mentions=[], content="확인", channel=SimpleNamespace(id=1), reference=None, id=9)
         client = SimpleNamespace(runtime=runtime)
-        self.assertEqual(asyncio.run(bot.AgentBot._chat_target_name(client, message)), "pepper")
-        runtime.chat_history_for.return_value = []
         self.assertEqual(asyncio.run(bot.AgentBot._chat_target_name(client, message)), "jelly")
 
     # 멘션이 우선하고 그 밖에는 라우터 결과를 쓰는지 확인한다.

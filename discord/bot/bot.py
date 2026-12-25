@@ -7,6 +7,7 @@ import asyncio
 import os
 import random
 import re
+import shutil
 from collections import OrderedDict, deque
 from dataclasses import dataclass, field, fields
 from datetime import datetime
@@ -16,7 +17,7 @@ import aiohttp
 import discord
 from archive_workflow import BASE_BRANCH, ArchiveWorkflowStore, make_branch_name, parse_frontmatter
 from memory_store import MemoryStore
-from claude_agent_sdk import ClaudeAgentOptions, ResultMessage, query, tool
+from claude_agent_sdk import ClaudeAgentOptions, ResultMessage
 
 from config import (
     AGENT_ROOT,
@@ -27,6 +28,7 @@ from config import (
     WEEKDAY_NAMES,
     AgentConfig,
     Config,
+    is_codex_model,
     log,
     log_sdk_stderr,
     log_token_usage,
@@ -34,6 +36,7 @@ from config import (
 )
 from reminders import load_reminders, reminder_now, run_reminder_scheduler
 from attachments import (
+    FILE_TOOL_NAMES,
     LINK_PATTERN,
     build_document_trigger_text,
     build_image_trigger_text,
@@ -56,6 +59,8 @@ from archive_tools import (
     github_find_open_pr,
     github_get_file,
 )
+from model_query import query
+from repositories import RepositoryStore
 from tools import ROLE_TOOL_BUILDERS, build_server_channels_server
 from prompts import (
     CHAT_PROMPT_PATH,
@@ -168,6 +173,8 @@ class Runtime:
     chat_wipe_handled: set[int] = field(default_factory=set)
     # 장기기억 저장소. main이 파일을 열어 연결하며, 없으면 기억 기능을 쓰지 않는다.
     memory: MemoryStore | None = None
+    # 에이전트가 읽을 GitHub 저장소. 설정에 repositories가 없으면 None이다.
+    repositories: RepositoryStore | None = None
     # 최근 삭제 이벤트로 받은 메시지 ID.
     recent_deleted_ids: set[int] = field(default_factory=set)
     recent_deleted_order: deque[int] = field(default_factory=lambda: deque(maxlen=RECENT_DELETED_MAX))
@@ -570,8 +577,7 @@ class Runtime:
                 "채팅 채널에서 사용자의 새 메시지가 누구에게 하는 말인지 고른다.\n"
                 "사용자가 이름, 호칭, 멘션으로 부른 캐릭터를 고른다. 이름이 화제로만 나온 캐릭터는 부른 캐릭터에서 제외한다.\n"
                 "부른 캐릭터가 없고 새 메시지가 특정 캐릭터의 발언을 묻거나 지적하면, 그 발언을 처음 한 캐릭터를 고른다.\n"
-                "부른 캐릭터가 없으면 최근 대화에서 사용자 메시지에 마지막으로 답한 캐릭터를 고른다.\n"
-                "캐릭터의 내부 ID 하나만 출력한다.\n"
+                "캐릭터의 내부 ID 하나만 출력한다. 위 조건에 맞는 캐릭터가 없으면 none을 출력한다.\n"
                 f"캐릭터 명단(내부 ID: 한국어 이름):\n{roster}"
             ),
             tools=[], allowed_tools=[], cwd=str(AGENT_ROOT), permission_mode="default",
@@ -777,7 +783,7 @@ class AgentBot(discord.Client):
         return f"[답장 대상] {author}의 메시지 (메시지 ID {target.id}) 「{snippet}」"
 
     # 멘션된 봇을 우선하고, 없으면 라우터 모델이 대화 맥락으로 고른다.
-    # 라우터가 실패하면 본문 이름, 답장 대상, 무작위 순서로 고른다.
+    # 라우터가 고르지 못하면 본문 이름, 답장 대상, 무작위 순서로 고른다.
     async def _chat_target_name(self, message: discord.Message) -> str:
         # 멘션을 우선하고 없으면 라우터로 대화 대상 이름을 정한다.
         bot_names = self.runtime.bot_id_to_name()
@@ -798,15 +804,6 @@ class AgentBot(discord.Client):
             replied = bot_names.get(author.id)
             if replied is not None:
                 return replied
-        # 마지막 사용자 메시지 다음에 처음 발언한 캐릭터가 이어서 답한다.
-        agent_names = {agent.name for agent in self.runtime.config.agents}
-        last_replier = None
-        for _, _, who, _, _ in reversed(self.runtime.chat_history_for(message.channel.id)):
-            if who not in agent_names:
-                break
-            last_replier = who
-        if last_replier is not None:
-            return last_replier
         return self.runtime.pick_chat_starter(message.id)
 
     # 모든 봇이 같은 이벤트를 받으므로 기억 및 기록 반영은 이름이 가장 앞선 처리 봇 하나만 한다.
@@ -1383,6 +1380,14 @@ class AgentBot(discord.Client):
                 turn_instruction += f"\n웹 검색으로 이 채널의 주제({auto_topic})에 관한 최근 소식을 하나 찾아 가볍게 꺼낸다."
             turn_instruction += f"\n이 채널은 다음 주제를 이야기하는 곳이라 화제는 이 범위 안에서 고른다: {auto_topic}"
 
+        # 사용자와의 대화에 나온 저장소를 최신 커밋으로 준비한다.
+        repositories = getattr(self.runtime, "repositories", None)
+        repository_block = "(없음)"
+        if repositories is not None and not autonomous:
+            repository_block = await repositories.render_prompt([
+                entry[3] for entry in self.runtime.chat_history_for(channel_id) if not is_evidence_entry(entry)
+            ])
+
         # 채널 정보와 반응 대상 정보를 정리한다.
         continuation_rule = ""
         react_target = self.runtime.chat_last_message.get(channel_id)
@@ -1416,6 +1421,7 @@ class AgentBot(discord.Client):
         prompt = fill_template(turn_template, {
             "$channel_label": channel_label, "$guild_name": channel.guild.name,
             "$now_line": now_line.rstrip(), "$summary": summary, "$history": history,
+            "$repositories": repository_block,
             "$memory": render_prompt_memories(self.runtime, guild_id, memory_query),
             "$react_target_label": react_target_label, "$turn_limit": str(turn_limit),
             "$turn_index": str(turn_index), "$turn_instruction": turn_instruction,
@@ -1428,6 +1434,8 @@ class AgentBot(discord.Client):
             tool for tool in self.agent.tools
             if not (autonomous and auto_topic is None and tool in WEB_TOOL_NAMES)
         ]
+        if repositories is not None and not autonomous:
+            base_tools = list(dict.fromkeys([*base_tools, *FILE_TOOL_NAMES]))
         mcp_servers: dict[str, Any] = {}
         if (
             self.agent.role == "documenter"
@@ -1464,8 +1472,7 @@ class AgentBot(discord.Client):
             base_tools = [*base_tools, *tool_names]
             mcp_servers[server_name] = server
 
-        # 모델과 시스템 프롬프트를 정한다.
-        model, effort = self.runtime.config.chat_model_for(channel)
+        # 시스템 프롬프트를 정한다.
         persona_settings = render_persona_settings_block(self.runtime, guild_id, self.agent.name)
         # 채팅 채널은 Claude Code preset 없이 채팅 프롬프트 문자열만 보낸다.
         system_prompt: str | dict[str, str] = (
@@ -1477,6 +1484,7 @@ class AgentBot(discord.Client):
                 "append": self._request_prompt + persona_settings,
             }
         )
+        model, effort = self.runtime.config.chat_model_for(channel, self.agent)
         options = ClaudeAgentOptions(
             system_prompt=system_prompt,
             tools=base_tools,
@@ -1657,8 +1665,16 @@ async def main() -> None:
         seen_roles.add(agent.role)
         seen_names.add(agent.name)
 
+    # 설정에 필요한 실행 파일이 있는지 확인한다.
+    if any(is_codex_model(model) for model in config.models()) and shutil.which("codex") is None:
+        raise SystemExit("codex/ 모델을 쓰려면 Codex CLI를 설치하세요.")
+    if config.repositories is not None and shutil.which("git") is None:
+        raise SystemExit("repositories를 쓰려면 git을 설치하세요.")
+
     # 런타임을 만들고 기억 저장소를 연다.
     runtime = Runtime(config=config)
+    if config.repositories is not None:
+        runtime.repositories = RepositoryStore(config.repositories)
     # 기억 저장소는 채팅 기록을 불러오기 전에 연다.
     runtime.memory = MemoryStore.open(MEMORY_DB_PATH)
     try:

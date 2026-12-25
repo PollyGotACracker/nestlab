@@ -30,10 +30,16 @@ COMMON_RULES_FILE = "AGENTS.global.md"
 ARCHIVE_RULES_FILE = "AGENTS.md"
 DISCORD_LIMIT = 2000
 CHAT_STATE_DIR = HERE / "chat_state"
-# Claude API가 받는 effort 값.
+# 에이전트가 읽을 수 있는 첨부 폴더와 저장소 복제본 폴더.
+ATTACHMENT_ROOT = (AGENT_ROOT / ".attachments").resolve()
+REPOSITORY_ROOT = (AGENT_ROOT / ".repositories").resolve()
+# 설정의 모델 이름은 `서비스/모델` 형식이며, 접두사가 실행할 AI 서비스를 정한다.
+CLAUDE_MODEL_PREFIX = "claude/"
+CODEX_MODEL_PREFIX = "codex/"
+# Claude API와 Codex CLI가 함께 받는 effort 값.
 CHAT_EFFORTS = ("low", "medium", "high", "xhigh", "max")
 # archive 채널(포럼)의 기본 모델. 채널별 override가 없을 때만 chat.model 대신 쓴다.
-ARCHIVE_DEFAULT_MODEL = "claude-opus-5-5"
+ARCHIVE_DEFAULT_MODEL = "claude/claude-opus-5-5"
 # Discord 투표 한도(공식 문서 기준).
 POLL_QUESTION_MAX = 300
 POLL_ANSWER_MAX = 55
@@ -49,6 +55,11 @@ def log_sdk_stderr(line: str) -> None:
     log.warning("claude cli stderr: %s", line.rstrip())
 
 
+# Codex CLI로 실행할 모델 이름인지 확인한다.
+def is_codex_model(model: str | None) -> bool:
+    return bool(model) and model.startswith(CODEX_MODEL_PREFIX)
+
+
 # 모델 호출 1회의 ResultMessage 사용량과 비용을 로그 한 줄로 남긴다.
 def log_token_usage(kind: str, result_message: Any, **context: Any) -> None:
     # 토큰 사용량과 비용을 로그에 남긴다.
@@ -61,7 +72,7 @@ def log_token_usage(kind: str, result_message: Any, **context: Any) -> None:
     )
 
 
-# 설정 파일에 정의된 에이전트 한 명(역할, 내부 이름, 표시 이름, 토큰, 허용 도구)을 나타낸다.
+# 설정 파일에 정의된 에이전트 한 명(역할, 내부 이름, 표시 이름, 토큰, 허용 도구, 선택 모델과 effort)을 나타낸다.
 @dataclass
 class AgentConfig:
     role: str
@@ -69,6 +80,9 @@ class AgentConfig:
     korean_name: str
     token: str
     tools: list[str]
+    # 비어 있으면 채널 설정의 모델과 effort를 쓴다.
+    model: str = ""
+    effort: str = ""
 
 
 # 에이전트 채널 동작에 필요한 설정값을 담는다. sdk_max_turns만 생략할 수 있다.
@@ -76,7 +90,7 @@ class AgentConfig:
 class ChatConfig:
     model: str
     effort: str
-    # 멘션 없는 사용자 메시지의 첫 화자를 고르는 모델. 설정 키를 생략하면 claude-haiku-5-5이다.
+    # 멘션 없는 사용자 메시지의 첫 화자를 고르는 모델. 설정 키를 생략하면 claude/claude-haiku-5-5이다.
     router_model: str
     # Claude Agent SDK가 한 캐릭터의 응답 1회를 만드는 동안 허용하는 내부 도구 호출 턴 수.
     # max_turns(대화가 몇 번 오가는지)와는 다른 값이다.
@@ -170,7 +184,7 @@ def load_settings_sections(raw: dict[str, Any]) -> dict[str, Any]:
                     values[section][item.name] = None
                     continue
                 if section == "chat" and item.name == "router_model":
-                    values[section][item.name] = "claude-haiku-5-5"
+                    values[section][item.name] = "claude/claude-haiku-5-5"
                     continue
                 missing.append(f"{section}.{item.name}")
                 continue
@@ -213,7 +227,7 @@ def load_settings_sections(raw: dict[str, Any]) -> dict[str, Any]:
 class SummaryConfig:
     # 이 시간 안의 대화는 원문으로 보내고, 더 오래된 줄은 요약 대상이 된다.
     raw_hours: int = 2
-    model: str = "claude-haiku-4-5"
+    model: str = "claude/claude-haiku-4-5"
     max_chars: int = 2000
     batch_min_lines: int = 30
     batch_max_lines: int = 150
@@ -278,6 +292,13 @@ class ArchiveRepositoryConfig:
     token: str
 
 
+# 에이전트가 읽을 GitHub 저장소의 소유자와 읽기 전용 토큰. 토큰이 비어 있으면 공개 저장소만 읽는다.
+@dataclass(frozen=True)
+class RepositoriesConfig:
+    owner: str
+    token: str = ""
+
+
 # config.json에 적을 수 있는 최상위 키. 목록 밖 키는 시작할 때 거부한다.
 CONFIG_TOP_LEVEL_KEYS = frozenset({
     "agents",
@@ -291,6 +312,7 @@ CONFIG_TOP_LEVEL_KEYS = frozenset({
     "links",
     "memory",
     "reminders",
+    "repositories",
     "request_channels",
     "summary",
     "tools",
@@ -315,6 +337,8 @@ class Config:
     archive_repository: ArchiveRepositoryConfig | None = None
     # 저장소 도구를 허용할 Thread의 부모 ForumChannel ID다.
     archive_forum_id: int | None = None
+    # 모든 에이전트가 읽을 GitHub 저장소. 없으면 저장소 읽기를 쓰지 않는다.
+    repositories: RepositoriesConfig | None = None
     # 답만 하는 채널별로 chat.model, chat.effort 대신 쓸 값. 적은 항목만 들어 있다.
     channel_models: dict[int, dict[str, str]] = field(default_factory=dict)
     # 채팅 채널별 하루 자율 채팅 횟수.
@@ -420,11 +444,19 @@ class Config:
 
         # 에이전트 목록을 만들고 documenter 필수 조건을 확인한다.
         agents = [AgentConfig(**item) for item in raw["agents"]]
+        for agent in agents:
+            if agent.effort and agent.effort not in CHAT_EFFORTS:
+                raise ValueError(f"{agent.name}의 effort는 {', '.join(CHAT_EFFORTS)} 중 하나여야 합니다.")
         if archive_forum_id is not None and not any(agent.role == "documenter" for agent in agents):
             raise ValueError("archive_forum_id에는 documenter 역할 에이전트가 필요합니다.")
 
-        # 읽은 값으로 설정 객체를 반환한다.
-        return cls(
+        # 읽을 저장소 설정을 확인한다.
+        repositories = RepositoriesConfig(**raw["repositories"]) if raw.get("repositories") else None
+        if repositories is not None and not repositories.owner.strip():
+            raise ValueError("repositories.owner가 비어 있습니다.")
+
+        # 읽은 값으로 설정 객체를 만든다.
+        config = cls(
             request_channels=request_channels,
             chat_channels=chat_channels,
             **settings,
@@ -433,27 +465,45 @@ class Config:
             agents=agents,
             archive_repository=archive_repository,
             archive_forum_id=archive_forum_id,
+            repositories=repositories,
             chat_per_day=chat_per_day,
             chat_topics=chat_topics,
             channel_models=channel_models,
             summary=load_optional_section(raw, "summary", SummaryConfig),
             memory=load_optional_section(raw, "memory", MemoryConfig),
         )
+        for model in config.models():
+            service, _, name = model.partition("/")
+            if f"{service}/" not in (CLAUDE_MODEL_PREFIX, CODEX_MODEL_PREFIX) or not name:
+                raise ValueError(f"모델은 claude/<모델> 또는 codex/<모델> 형식으로 적어야 합니다: {model}")
+        return config
+
+    # 설정에 적힌 모든 모델 이름을 반환한다.
+    def models(self) -> set[str]:
+        return {
+            self.chat.model, self.chat.router_model, self.summary.model,
+            *(agent.model for agent in self.agents if agent.model),
+            *(override["model"] for override in self.channel_models.values() if "model" in override),
+        }
 
     # 채널이 에이전트 채널로 등록됐는지 확인한다. 두 목록 중 어디에 있어도 된다.
     def is_agent_channel(self, channel_id: int) -> bool:
         return channel_id in self.request_channels or channel_id in self.chat_channels
 
-    # 채널에서 쓸 (모델, effort)를 반환한다. 스레드는 부모 채널(포럼 등)의 값을 따른다.
+    # 에이전트가 채널에서 쓸 (모델, effort)를 반환한다. 스레드는 부모 채널(포럼 등)의 값을 따른다.
+    # 에이전트에 지정한 값은 채널의 값보다 먼저 쓴다.
     # archive_forum_id 채널은 override가 없으면 기본 모델 대신 ARCHIVE_DEFAULT_MODEL을 쓴다.
-    def chat_model_for(self, channel: Any) -> tuple[str, str]:
+    def chat_model_for(self, channel: Any, agent: AgentConfig) -> tuple[str, str]:
         # 스레드이면 부모 채널을 기준으로 채널별 모델과 effort를 고른다.
         channel_id = channel.id
         if isinstance(channel, discord.Thread) and channel.parent_id is not None:
             channel_id = channel.parent_id
         override = self.channel_models.get(channel_id, {})
         default_model = ARCHIVE_DEFAULT_MODEL if channel_id == self.archive_forum_id else self.chat.model
-        return override.get("model", default_model), override.get("effort", self.chat.effort)
+        return (
+            agent.model or override.get("model", default_model),
+            agent.effort or override.get("effort", self.chat.effort),
+        )
 
 
 # 문자열을 MCP 도구 결과 형식으로 감싼다.

@@ -182,13 +182,37 @@ def build_director_server(
     )
 
 
+# 채널의 실제 Discord 메시지를 최근 limit개까지 오래된 순의 텍스트로 읽는다.
+async def read_channel_history(
+    channel: discord.abc.Messageable, runtime: "Runtime", agent: AgentConfig, limit: int
+) -> str:
+    # 채널 기록을 읽는다.
+    line_max_chars = runtime.config.chat.line_max_chars
+    id_to_name = runtime.bot_id_to_name()
+    try:
+        messages = [m async for m in channel.history(limit=limit)]
+    except discord.HTTPException as exc:
+        log.warning("channel history failed agent=%s: %s", agent.name, exc)
+        return "채널 기록을 읽지 못했습니다."
+
+    # 오래된 메시지부터 화자와 본문을 한 줄로 만든다.
+    lines = []
+    for m in reversed(messages):
+        name = id_to_name.get(m.author.id)
+        speaker = runtime.chat_display_name(name) if name else m.author.display_name
+        body = m.content.strip()[:line_max_chars] or "(텍스트 없음)"
+        if m.attachments:
+            body += f" (첨부 {len(m.attachments)}개)"
+        lines.append(f"[{m.created_at:%Y-%m-%d %H:%M}] [{speaker}] {body}")
+    return "\n".join(lines) or "메시지가 없습니다."
+
+
 # reviewer 역할 전용 채널 기록 조회 도구를 만든다. 봇이 저장한 기록이 아니라 Discord의 실제 메시지를 읽는다.
 def build_history_server(
     channel: discord.abc.Messageable, runtime: "Runtime", agent: AgentConfig
 ) -> tuple[str, list[str], Any] | None:
     # 채널 기록 한도를 꺼낸다.
     history_max = runtime.config.tools.channel_history_max
-    line_max_chars = runtime.config.chat.line_max_chars
 
     # 현재 채널의 최근 메시지를 읽는다.
     @tool(
@@ -203,25 +227,7 @@ def build_history_server(
         except (TypeError, ValueError):
             limit = history_max
         limit = max(1, min(limit, history_max))
-
-        # 채널 기록을 읽는다.
-        id_to_name = runtime.bot_id_to_name()
-        try:
-            messages = [m async for m in channel.history(limit=limit)]
-        except discord.HTTPException as exc:
-            log.warning("channel history failed agent=%s: %s", agent.name, exc)
-            return tool_text("채널 기록을 읽지 못했습니다.")
-
-        # 오래된 메시지부터 화자와 본문을 한 줄로 만든다.
-        lines = []
-        for m in reversed(messages):
-            name = id_to_name.get(m.author.id)
-            speaker = runtime.chat_display_name(name) if name else m.author.display_name
-            body = m.content.strip()[:line_max_chars] or "(텍스트 없음)"
-            if m.attachments:
-                body += f" (첨부 {len(m.attachments)}개)"
-            lines.append(f"[{m.created_at:%Y-%m-%d %H:%M}] [{speaker}] {body}")
-        return tool_text("\n".join(lines) or "메시지가 없습니다.")
+        return tool_text(await read_channel_history(channel, runtime, agent, limit))
 
     # 도구를 묶어 history 서버를 반환한다.
     return "history", ["mcp__history__channel_history"], create_sdk_mcp_server(
