@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""bashrc 블록 설치, 설정 원본 자리표시 채우기, 전역 설정 병합을 수행한다."""
+"""hook 설치본, bashrc 블록과 전역 설정의 nestlab 항목을 설치하거나 제거한다."""
 from __future__ import annotations
 
 import json
+import os
 import re
+import shutil
+import subprocess
 import sys
 import tempfile
 import tomllib
@@ -23,6 +26,10 @@ BASHRC = Path.home() / ".bashrc"
 # 예제 파일에서 만들 실제 설정 파일이다.
 FILLED = [("claude/settings.example.json", "claude/settings.json"),
           ("codex/config.example.toml", "codex/config.toml")]
+# 홈 폴더 기준 hook 설치 폴더와 그 폴더에 복사하는 저장소 항목이다.
+BUNDLE = Path(".local") / "share" / "nestlab"
+BUNDLE_ITEMS = ("hooks", "tools", "shared/tools", "shared/templates", "shared/settings/claude/settings.example.json",
+                "shared/settings/codex/rules")
 BEGIN, END = "# >>> nestlab >>>", "# <<< nestlab <<<"
 PREFIX_RE = re.compile(r"^prefix_rule[(]", re.M)
 BLOCK_RE = re.compile(re.escape(BEGIN) + ".*?" + re.escape(END), re.S)
@@ -30,11 +37,75 @@ sys.path.insert(0, str(ROOT / "hooks" / "common"))
 from sub_task_launchers import LAUNCHERS, MARKER, launcher_files, trusted_launcher
 
 
-# 관리 표시가 있는 실행 파일만 갱신하고 알 수 없는 기존 파일은 보존한다.
-def install_task_docs(home: Path) -> list[str]:
+# 저장소의 hook 테스트를 실행한다. 실패하면 출력의 마지막 부분을 담은 ValueError를 발생시킨다.
+def run_tests() -> None:
+    done = subprocess.run([sys.executable, "-B", "-m", "unittest", "discover", "-s", "hooks/tests"], cwd=ROOT,
+                          capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if done.returncode:
+        raise ValueError("hook 테스트를 통과하지 못해 기존 설치본을 유지합니다.\n" + done.stderr[-3000:])
+
+
+# code 폴더의 hook을 모두 불러오고 대표 입력을 판정한다. 오류나 예상과 다른 판정이 있으면 ValueError를 발생시킨다.
+def check_bundle(code: Path) -> None:
+    call = {"cwd": str(ROOT), "transcript_path": ""}
+    load = "import runpy, sys; sys.path.insert(0, sys.argv[2]); runpy.run_path(sys.argv[1], run_name='check')"
+    edit = {**call, "tool_name": "Edit", "tool_input": {"file_path": "a.txt", "old_string": "a", "new_string": "b"}}
+    shell = {**call, "tool_name": "Bash", "tool_input": {"command": "ls", "description": "목록 확인"}}
+    checks = [(["-c", load, str(path), str(path.parent)], {}, "") for path in sorted((code / "hooks").glob("*.py"))]
+    checks += [([str(code / "hooks/check_tool_use.py"), "--runner", "claude"], edit, ""),
+               ([str(code / "hooks/allow_approved_request.py"), "--runner", "claude"], shell, '"allow"'),
+               ([str(code / "hooks/load_agent.py"), "--default-role", "buddy"], call, "additionalContext"),
+               ([str(code / "tools/check_doc_rule.py"), "--hook"], edit, "")]
+    env = {**os.environ, "NESTLAB_AGENT": "buddy"}
+    for args, data, expected in checks:
+        done = subprocess.run([sys.executable, "-B", "-X", "utf8", *args], input=json.dumps(data), cwd=ROOT, env=env,
+                              capture_output=True, text=True, encoding="utf-8", errors="replace")
+        if done.returncode or '"deny"' in done.stdout or expected not in done.stdout:
+            raise ValueError(f"hook 설치본 검사를 통과하지 못해 기존 설치본을 유지합니다: {args}\n{(done.stdout + done.stderr)[-2000:]}")
+
+
+# 저장소의 hook 코드를 홈의 설치 폴더에 복사하고 그 경로를 반환한다. 새 복사본이 검사를 통과한 뒤에만 기존 설치본과 교체한다.
+def install_bundle(home: Path) -> Path:
+    bundle = home / BUNDLE
+    stage, old = bundle.with_name("nestlab.new"), bundle.with_name("nestlab.old")
+    if stage.exists():
+        shutil.rmtree(stage)
+    for item in BUNDLE_ITEMS:
+        source, target = ROOT / item, stage / item
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if source.is_dir():
+            shutil.copytree(source, target, ignore=shutil.ignore_patterns("tests", "__pycache__"))
+        else:
+            shutil.copy2(source, target)
+    write(stage / paths.REPO_FILE.name, ROOT.as_posix() + "\n")
+    check_bundle(stage)
+
+    # 교체에 실패하면 기존 설치본을 되돌린다.
+    if old.exists():
+        shutil.rmtree(old)
+    if bundle.exists():
+        bundle.replace(old)
+    try:
+        stage.replace(bundle)
+    except OSError:
+        if old.exists():
+            old.replace(bundle)
+        raise
+    shutil.rmtree(old, ignore_errors=True)
+    return bundle.resolve()
+
+
+# 관리 표시가 없는 기존 파일이나 링크이면 True이다.
+def foreign(path: Path) -> bool:
+    return path.is_symlink() or (path.exists() and (
+        not path.is_file() or MARKER not in path.read_text(encoding="utf-8", errors="replace")))
+
+
+# 관리 표시가 있는 실행 파일만 갱신하고 알 수 없는 기존 파일은 보존한다. code는 실행할 스크립트가 있는 코드 루트이다.
+def install_task_docs(home: Path, code: Path = ROOT) -> list[str]:
     lines = []
-    for path, body in launcher_files(home).items():
-        if path.is_symlink() or (path.exists() and (not path.is_file() or MARKER not in path.read_text(encoding="utf-8", errors="replace"))):
+    for path, body in launcher_files(home, code).items():
+        if foreign(path):
             lines.append(f"- {path.name}: 기존 파일 충돌, 보존")
             continue
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -43,8 +114,20 @@ def install_task_docs(home: Path) -> list[str]:
             path.chmod(path.stat().st_mode | 0o111)
         lines.append(f"- {path.name}: 설치")
     for name in LAUNCHERS:
-        usable = trusted_launcher(name, home)
+        usable = trusted_launcher(name, home, code)
         lines.append(f"- {name} 커맨드 해석: " + ("설치 위치 확인" if usable else "PATH에서 설치 위치 확인 필요"))
+    return lines
+
+
+# 관리 표시가 있는 실행 파일만 삭제하고 결과 줄을 반환한다.
+def remove_task_docs(home: Path) -> list[str]:
+    lines = []
+    for path in launcher_files(home):
+        if foreign(path):
+            lines.append(f"- {path.name}: 기존 파일 충돌, 보존")
+        elif path.exists():
+            path.unlink()
+            lines.append(f"- {path.name}: 제거")
     return lines
 
 
@@ -61,8 +144,8 @@ def archive_root(settings: Path) -> str | None:
     return root.as_posix() if usable else None
 
 
-# 예제 텍스트의 자리표시를 실제 경로로 바꾼다. archive_root가 없으면 `<WIKI_REPO>` 항목을 뺀다.
-def fill(text: str, settings: Path = SETTINGS) -> str:
+# 예제 텍스트의 자리표시를 실제 경로로 바꾼다. code는 hook을 실행할 코드 루트이다. archive_root가 없으면 `<WIKI_REPO>` 항목을 뺀다.
+def fill(text: str, settings: Path = SETTINGS, code: Path = ROOT) -> str:
     # JSON 문자열 안에 들어가도록 경로를 이스케이프한다.
     esc = lambda value: json.dumps(value, ensure_ascii=False)[1:-1]
     wiki_repo = archive_root(settings)
@@ -71,7 +154,7 @@ def fill(text: str, settings: Path = SETTINGS) -> str:
     else:
         text = re.sub(r',\s*"<WIKI_REPO>"', "", text)
     temp = Path(tempfile.gettempdir()).resolve().as_posix()
-    return text.replace("<NESTLAB>", ROOT.as_posix()).replace("<PYTHON>", Path(sys.executable).as_posix()).replace(
+    return text.replace("<NESTLAB>", code.as_posix()).replace("<PYTHON>", Path(sys.executable).as_posix()).replace(
         "<TEMP>", esc(temp))
 
 
@@ -80,6 +163,11 @@ def put_block(text: str, block: str) -> str:
     if BLOCK_RE.search(text):
         return BLOCK_RE.sub(lambda _: block, text, count=1)
     return text + ("\n" if text and not text.endswith("\n") else "") + ("\n" if text else "") + block + "\n"
+
+
+# 텍스트에서 nestlab 블록과 put_block이 블록 앞에 추가한 빈 줄을 지운다.
+def drop_block(text: str) -> str:
+    return re.sub(r"(?:(?<=\n)\n)?" + BLOCK_RE.pattern + r"\n?", "", text, flags=re.S)
 
 
 # 본문을 마커로 감싼다.
@@ -115,10 +203,10 @@ def prune_json(dst: dict, old: dict) -> None:
             del dst[key]
 
 
-# Claude hook 설정에서 이 저장소의 파일을 실행하는 hook을 지운다. 그 hook만 있던 그룹과 이벤트도 지운다.
+# Claude hook 설정에서 이 저장소나 설치본(code)의 파일을 실행하는 hook을 지운다. 그 hook만 있던 그룹과 이벤트도 지운다.
 # 지난 설치 스냅숏에 없는 이전 nestlab 그룹도 지우므로 재설치 후 같은 hook이 중복 등록되지 않는다.
-def drop_nestlab_hooks(hooks: dict) -> None:
-    root = ROOT.as_posix()
+def drop_nestlab_hooks(hooks: dict, code: Path) -> None:
+    roots = (ROOT.as_posix(), code.as_posix())
     for event in list(hooks):
         if not isinstance(hooks[event], list):
             continue
@@ -126,7 +214,7 @@ def drop_nestlab_hooks(hooks: dict) -> None:
         for group in hooks[event]:
             entries = group.get("hooks") if isinstance(group, dict) else None
             if isinstance(entries, list):
-                rest = [h for h in entries if not (isinstance(h, dict) and root in str(h.get("command", "")))]
+                rest = [h for h in entries if not (isinstance(h, dict) and any(root in str(h.get("command", "")) for root in roots))]
                 if not rest and entries:
                     continue
                 group = {**group, "hooks": rest}
@@ -189,6 +277,30 @@ def merge_config(old: str, example: str) -> str:
     return put_block(text, wrap(example[example.index("[[hooks."):]))
 
 
+# config.toml에서 마커 블록과 installed(지난 설치 내용)와 값이 같은 키 줄을 지운다. 대상은 merge_config가 쓰는 최상위 키와 표이다.
+def prune_config(text: str, installed: str) -> str:
+    data = tomllib.loads(installed)
+    text = drop_block(text)
+    for table in ("", "features", "windows", "tui"):
+        values = data.get(table, {}) if table else {k: v for k, v in data.items() if not isinstance(v, dict)}
+        header = re.search(rf"^\[{table}\][^\n]*\n", text, re.M) if table else None
+        if table and not header:
+            continue
+        start = header.end() if header else 0
+        following = re.compile(r"^\[", re.M).search(text, start)
+        end = following.start() if following else len(text)
+        kept = []
+        for line in text[start:end].splitlines(keepends=True):
+            try:
+                pair = tomllib.loads(line)
+            except tomllib.TOMLDecodeError:  # 여러 줄 값의 일부이다.
+                pair = {}
+            if not pair or any(values.get(key) != value for key, value in pair.items()):
+                kept.append(line)
+        text = text[:start] + "".join(kept) + text[end:]
+    return text
+
+
 # 파일을 줄바꿈 LF로 읽는다. 파일이 없으면 빈 문자열이다.
 def read(path: Path) -> str:
     return path.read_text(encoding="utf-8").replace("\r\n", "\n") if path.exists() else ""
@@ -235,14 +347,15 @@ def report(bashrc: Path, claude: Path, config: Path, rules: Path, home: Path) ->
     return lines
 
 
-# bashrc 블록, 설정 원본, 전역 설정을 설치하고 결과 줄 목록을 반환한다.
+# hook 설치본, bashrc 블록, 설정 원본, 전역 설정을 설치하고 결과 줄 목록을 반환한다.
 def install(settings: Path = SETTINGS, bashrc: Path = BASHRC, home: Path | None = None) -> list[str]:
-    # bashrc 블록을 넣고 예제 파일에서 실제 설정 파일을 만든다.
+    # hook 설치본과 bashrc 블록을 넣고 예제 파일에서 실제 설정 파일을 만든다.
     home = home or Path.home()
+    code = install_bundle(home)
     write(bashrc, put_block(read(bashrc), read(settings / "bashrc.sh").strip("\n")))
     old = json.loads(read(settings / "claude/settings.json") or "{}")  # 지난 설치 내용, 덮어쓰기 전에 읽는다.
     for src, dst in FILLED:
-        write(settings / dst, fill(read(settings / src), settings))
+        write(settings / dst, fill(read(settings / src), settings, code))
 
     # 이전 설치 항목을 빼고 Claude 전역 설정에 병합한다.
     claude = home / paths.CLAUDE_HOME_NAME / "settings.json"
@@ -250,7 +363,7 @@ def install(settings: Path = SETTINGS, bashrc: Path = BASHRC, home: Path | None 
         data = json.loads(read(claude) or "{}")
         prune_json(data, old)
         if isinstance(data.get("hooks"), dict):
-            drop_nestlab_hooks(data["hooks"])
+            drop_nestlab_hooks(data["hooks"], code)
         new = json.loads(read(settings / "claude/settings.json"))
         # 네이티브 Windows는 샌드박스가 없으므로 sandbox 블록을 넣지 않고 이전 설치의 블록도 지운다.
         if sys.platform == "win32":
@@ -266,21 +379,58 @@ def install(settings: Path = SETTINGS, bashrc: Path = BASHRC, home: Path | None 
     if codex.is_dir():
         write(codex / "config.toml", merge_config(read(codex / "config.toml"), read(settings / "codex/config.toml")))
         write(rules, put_block(read(rules), wrap(read(settings / "codex/rules/default.rules"))))
-    return report(bashrc, claude, codex / "config.toml", rules, home) + install_task_docs(home)
+    return report(bashrc, claude, codex / "config.toml", rules, home) + install_task_docs(home, code) + [
+        f"- ~/{BUNDLE.as_posix()}: hook 설치본"]
 
 
-# 인자를 확인해 설치하고 결과를 출력한다. 실패하면 사유를 stderr에 쓰고 1을 반환한다.
+# 전역 설정, bashrc 블록, 실행 파일, hook 설치본 순으로 nestlab 항목을 제거하고 결과 줄 목록을 반환한다.
+# 설정 값은 지난 설치 내용과 같은 항목만 지우고, 설치할 때 덮어쓴 이전 값은 되돌리지 않는다.
+def uninstall(settings: Path = SETTINGS, bashrc: Path = BASHRC, home: Path | None = None) -> list[str]:
+    home = home or Path.home()
+    code = (home / BUNDLE).resolve()
+    lines = ["제거 완료"]
+
+    # 설정이 참조하는 hook 파일을 지우기 전에 설정의 hook 등록부터 지운다.
+    claude = home / paths.CLAUDE_HOME_NAME / "settings.json"
+    if claude.exists():
+        data = json.loads(read(claude) or "{}")
+        prune_json(data, json.loads(read(settings / "claude/settings.json") or "{}"))
+        if isinstance(data.get("hooks"), dict):
+            drop_nestlab_hooks(data["hooks"], code)
+            if not data["hooks"]:
+                del data["hooks"]
+        write(claude, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+        lines.append("- Claude 사용자 설정: nestlab 항목 제거")
+    config = home / paths.CODEX_HOME_NAME / "config.toml"
+    if config.exists():
+        write(config, prune_config(read(config), read(settings / "codex/config.toml")))
+        lines.append("- Codex 사용자 설정: nestlab 항목 제거")
+    for path, name in ((config.parent / "rules" / "default.rules", "Codex 커맨드 규칙"), (bashrc, "bashrc")):
+        if BLOCK_RE.search(read(path)):
+            write(path, drop_block(read(path)))
+            lines.append(f"- {name}: nestlab 블록 제거")
+
+    # 실행 파일과 hook 설치본을 지운다.
+    lines += remove_task_docs(home)
+    if code.exists():
+        shutil.rmtree(code)
+        lines.append(f"- ~/{BUNDLE.as_posix()}: hook 설치본 제거")
+    return lines
+
+
+# 인자에 따라 설치하거나 제거하고 결과를 출력한다. 설치는 hook 테스트를 통과한 뒤 시작한다.
+# 실패하면 사유를 stderr에 쓰고 1을, 인자가 잘못되면 사용법을 쓰고 2를 반환한다.
 def main() -> int:
-    # install 인자가 아니면 사용법을 알린다.
-    if sys.argv[1:] != ["install"]:
-        print("사용법: python tools/set_hooks.py install", file=sys.stderr)
+    if sys.argv[1:] not in (["install"], ["uninstall"]):
+        print("사용법: python tools/set_hooks.py install|uninstall", file=sys.stderr)
         return 2
-
-    # 설치하고 결과 줄을 출력한다. 실패하면 사유를 stderr에 쓴다.
+    installing = sys.argv[1] == "install"
     try:
-        print(*install(), sep="\n")
+        if installing:
+            run_tests()
+        print(*(install() if installing else uninstall()), sep="\n")
     except (OSError, ValueError) as e:
-        print(f"설치 실패: {e}", file=sys.stderr)
+        print(f"{'설치' if installing else '제거'} 실패: {e}", file=sys.stderr)
         return 1
     return 0
 

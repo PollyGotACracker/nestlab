@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""임시 HOME에서만 install(bashrc, 자리표시 채우기, 전역 설정 병합)을 검증한다.
+"""임시 HOME에서만 install(hook 설치본, bashrc, 자리표시 채우기, 전역 설정 병합)과 uninstall을 검증한다.
 
 실행: python -B tools/tests/test_set_hooks.py
 """
@@ -27,6 +27,8 @@ CLAUDE = {"agent": "x", "permissions": {"deny": ["Read(a)"]},
 CODEX = ('sandbox_mode = "workspace-write"\napproval_policy = "on-request"\n\n[features]\nhooks = true\n\n'
          "[[hooks.Stop]]\n\n[[hooks.Stop.hooks]]\ncommand = '<PYTHON> <NESTLAB>'\n")
 BEGIN = "# >>> nestlab >>>"
+# Claude 사용자 설정 파일 이름
+FILLED_CLAUDE = Path(set_hooks.FILLED[0][1]).name
 
 
 class SetHooksTest(unittest.TestCase):
@@ -66,6 +68,83 @@ class SetHooksTest(unittest.TestCase):
         (self.settings / "codex/config.example.toml").write_text(CODEX, encoding="utf-8")
         (self.settings / "codex/rules/default.rules").write_text('prefix_rule(pattern=["rm"], decision="prompt")\n', encoding="utf-8")
 
+        # 설치본 검사는 전용 시험에서만 실행한다.
+        self.check_bundle = set_hooks.check_bundle
+        patcher = mock.patch.object(set_hooks, "check_bundle")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    # 임시 홈의 hook 설치 폴더이다.
+    @property
+    def bundle(self) -> Path:
+        return (self.home / set_hooks.BUNDLE).resolve()
+
+    # 설치본의 hook은 저장소 코드가 깨져도 동작하고, 에이전트 문서 경로는 저장소를 가리킨다.
+    def test_bundle_runs_apart_from_repository(self):
+        repo = (self.tmp / "repo").resolve()
+        shutil.copytree(set_hooks.ROOT, repo, ignore=shutil.ignore_patterns(
+            ".git", "__pycache__", "assets", "reports", ".agent-logs", "worktrees", "node_modules"))
+        with mock.patch.object(set_hooks, "ROOT", repo):
+            code = set_hooks.install_bundle(self.home)
+            for path in (repo / "hooks").rglob("*.py"):
+                path.write_text("raise RuntimeError('broken')\n", encoding="utf-8")
+            self.check_bundle(code)
+            with self.assertRaisesRegex(ValueError, "기존 설치본을 유지"):
+                self.check_bundle(repo)
+        script = (f"import sys; sys.path.insert(0, {str(code / 'hooks/common')!r}); import sub_paths as p; "
+                  "print(p.AGENT_DIR, p.TEMPLATE_DIR, sep='|')")
+        shown = subprocess.run([sys.executable, "-B", "-X", "utf8", "-c", script], check=True, capture_output=True,
+                               text=True, encoding="utf-8").stdout
+        self.assertEqual([Path(part) for part in shown.strip().split("|")],
+                         [repo / ".claude/agents", self.bundle / "shared/templates/workflow"])
+
+    # 새 복사본이 검사를 통과하지 못하면 기존 설치본과 전역 설정을 유지한다.
+    def test_failed_check_keeps_previous_bundle(self):
+        self.run_install()
+        marker = self.bundle / "hooks/marker.txt"
+        marker.write_text("old", encoding="utf-8")
+        before = (self.home / ".codex/config.toml").read_bytes()
+        with mock.patch.object(set_hooks, "check_bundle", side_effect=ValueError("x")), self.assertRaises(ValueError):
+            self.run_install()
+        self.assertTrue(marker.exists())
+        self.assertEqual((self.home / ".codex/config.toml").read_bytes(), before)
+        self.run_install()
+        self.assertFalse(marker.exists())
+
+    # hook 테스트가 실패하면 설치를 시작하지 않는다.
+    def test_main_stops_when_tests_fail(self):
+        err = io.StringIO()
+        with (mock.patch.object(sys, "argv", ["set_hooks.py", "install"]), mock.patch.object(set_hooks, "install") as install,
+              mock.patch.object(set_hooks, "run_tests", side_effect=ValueError("x")), contextlib.redirect_stderr(err)):
+            self.assertEqual(set_hooks.main(), 1)
+        install.assert_not_called()
+
+    # 제거는 nestlab 항목만 지우고 사용자 항목과 사용자가 만든 실행 파일을 보존한다.
+    def test_uninstall_removes_only_nestlab_items(self):
+        claude, config = self.home / ".claude" / FILLED_CLAUDE, self.home / ".codex/config.toml"
+        rules = self.home / ".codex/rules/default.rules"
+        rules.parent.mkdir()
+        user = {"model": "m", "permissions": {"deny": ["Read(u)"]}, "hooks": {"Stop": [{"hooks": [{"command": "user"}]}]}}
+        claude.write_text(json.dumps(user), encoding="utf-8")
+        config.write_text('model = "m"\n\n[features]\nfoo = true\n', encoding="utf-8")
+        rules.write_text('prefix_rule(pattern=["rg"], decision="allow")\n', encoding="utf-8")
+        self.bashrc.write_text("export X=1\n", encoding="utf-8")
+        self.run_install()
+        custom = self.home / ".local/bin/nestlab-task-docs"
+        custom.write_text("custom", encoding="utf-8")
+        set_hooks.uninstall(self.settings, self.bashrc, self.home)
+        self.assertEqual(json.loads(claude.read_text(encoding="utf-8")), user)
+        self.assertEqual(tomllib.loads(config.read_text(encoding="utf-8")), {"model": "m", "features": {"foo": True}})
+        self.assertEqual(rules.read_text(encoding="utf-8"), 'prefix_rule(pattern=["rg"], decision="allow")\n')
+        self.assertEqual(self.bashrc.read_text(encoding="utf-8"), "export X=1\n")
+        self.assertEqual([path.name for path in custom.parent.iterdir()], ["nestlab-task-docs"])
+        self.assertFalse(self.bundle.exists())
+
+    # 설치하지 않은 홈에서 제거해도 파일을 만들지 않는다.
+    def test_uninstall_without_install_changes_nothing(self):
+        set_hooks.uninstall(self.settings, self.bashrc, self.home)
+        self.assertEqual([path.name for path in self.home.rglob("*") if path.is_file()], [])
+
     # 임시 홈 기준으로 설치를 실행하는 보조 함수이다.
     def run_install(self):
         set_hooks.install(self.settings, self.bashrc, self.home)
@@ -77,7 +156,7 @@ class SetHooksTest(unittest.TestCase):
             text = (self.settings / rel).read_text(encoding="utf-8")
             self.assertNotIn("<NESTLAB>", text)
             self.assertNotIn("<PYTHON>", text)
-            self.assertIn(set_hooks.ROOT.as_posix(), text)
+            self.assertIn(self.bundle.as_posix(), text)
 
     # bashrc 블록이 추가와 교체되고 사용자 줄이 보존되는지 확인한다.
     def test_bashrc_block_is_appended_replaced_and_user_lines_kept(self):
@@ -179,7 +258,7 @@ class SetHooksTest(unittest.TestCase):
         self.run_install()
         hooks = json.loads(path.read_text(encoding="utf-8"))["hooks"]
         commands = [h["command"] for groups in hooks.values() for g in groups for h in g["hooks"]]
-        self.assertEqual(commands, ["user", nestlab])
+        self.assertEqual(commands, ["user", set_hooks.fill("<PYTHON> <NESTLAB>", code=self.bundle)])
         self.assertNotIn("PreToolUse", hooks)
 
     # Codex 설정 병합이 사용자 항목을 보존하고 반복 실행해도 같은지 확인한다.
@@ -384,8 +463,9 @@ class SetHooksTest(unittest.TestCase):
                                        "- nestlab-task-select: 설치", "- nestlab-task-select.cmd: 설치"])
         self.assertEqual(lines[11:], ["- nestlab-task-docs 커맨드 해석: PATH에서 설치 위치 확인 필요",
                                       "- nestlab-task-responses 커맨드 해석: PATH에서 설치 위치 확인 필요",
-                                      "- nestlab-task-select 커맨드 해석: PATH에서 설치 위치 확인 필요"])
-        for path, expected in set_hooks.launcher_files(self.home).items():
+                                      "- nestlab-task-select 커맨드 해석: PATH에서 설치 위치 확인 필요",
+                                      "- ~/.local/share/nestlab: hook 설치본"])
+        for path, expected in set_hooks.launcher_files(self.home, self.bundle).items():
             self.assertEqual(path.read_bytes(), expected.encode("utf-8"))
         self.assertIn(f"~/.codex/config.toml: nestlab hook 커맨드 {n}개", lines[3])
         self.assertIn(f'sandbox_mode = "{cfg["sandbox_mode"]}"', lines[3])
@@ -420,6 +500,7 @@ class SetHooksTest(unittest.TestCase):
         orig = set_hooks.install
         with (
             mock.patch.object(sys, "argv", ["set_hooks.py", "install"]),
+            mock.patch.object(set_hooks, "run_tests"),
             mock.patch.object(set_hooks, "install", lambda: orig(self.settings, self.bashrc, self.home)),
             contextlib.redirect_stderr(err),
         ):

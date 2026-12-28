@@ -10,7 +10,7 @@ from pathlib import Path
 # 공용 모듈 폴더를 불러온다.
 sys.path.insert(0, str(Path(__file__).resolve().parent / "common"))
 
-from sub_paths import AGENT_REL
+from sub_paths import AGENT_REL, ROOT
 from sub_agents import discover_agents
 from sub_role import main_session, resolve_role
 
@@ -30,9 +30,9 @@ def strip_frontmatter(text: str) -> str:
 ERR_CORE_MISSING = "{root}에 원본 AGENTS.md가 없습니다."
 ERR_AGENTS_MISSING = "{root}에 에이전트 원본 폴더가 없습니다."
 
-# 스크립트 위치를 기준으로 에이전트 구성 원본을 찾는다.
+# 에이전트 구성 원본이 있는 저장소 루트를 반환한다. 원본이 없으면 FileNotFoundError를 발생시킨다.
 def find_bundle_root() -> Path:
-    root = Path(__file__).resolve().parent.parent
+    root = ROOT
     if not (root / "AGENTS.md").is_file():
         raise FileNotFoundError(ERR_CORE_MISSING.format(root=root))
     if not (root / AGENT_REL).is_dir():

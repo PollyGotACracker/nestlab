@@ -28,9 +28,8 @@ import re
 import subprocess
 from pathlib import Path
 
-from sub_paths import SKILL_DIR, TASK_REL, TEMPLATE_DIR
+from sub_paths import ROOT, SKILL_DIR, TASK_REL, TEMPLATE_DIR
 
-ROOT = Path(__file__).resolve().parents[2]
 # 문서 종류별 작업 폴더 안 파일 이름이다.
 FILE = {"state": "status", "input": "spec", "research": "research", "refute": "refute"}
 TASK_ID = re.compile(

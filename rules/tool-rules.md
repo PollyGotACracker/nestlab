@@ -3,7 +3,7 @@ title: Tool 설계 규칙
 description: "tools 폴더 도구별 목적과 최소 구조를 정의하고, 결함 판정과 개정의 기준을 제공한다."
 type: instruction
 created: 2026-11-23
-modified: 2026-12-25
+modified: 2026-12-28
 ---
 
 # 도구 규칙
@@ -59,14 +59,17 @@ modified: 2026-12-25
 
 #### set_hooks
 
-- 목적: bashrc 블록 설치, 설정 원본 자리표시 채우기, 전역 설정 병합을 한다.
+- 목적: hook 설치본, bashrc 블록과 전역 설정의 nestlab 항목을 설치하거나 제거한다.
 - 최소 구조:
-  - 재설치 시 관리 대상만 갱신하고 사용자 설정과 관리 대상 밖의 실행 파일을 보존한다.
+  - 전역 설정은 저장소 밖 설치 폴더의 hook 복사본을 실행한다. 저장소의 hook 수정은 재설치한 뒤에만 적용된다.
+  - hook 테스트와 복사본 검사를 통과한 때만 기존 설치본을 교체한다.
+  - 재설치와 제거는 관리 대상만 바꾸고 사용자 설정과 관리 대상 밖의 실행 파일을 보존한다.
   - 같은 설정은 한 번만 등록한다.
-- 입력: 인자 `install`
+- 입력: 인자 `install`, `uninstall` 중 하나
 - 출력:
-  - 결과 줄(bashrc 블록, Claude 설정 hook 커맨드 수, Codex 설정과 규칙 수, `nestlab-task-docs`, `nestlab-task-responses`, `nestlab-task-select` 실행 파일 설치 결과)을 stdout에 출력한다.
-  - 실패하면 stderr에 사유를 쓰고 종료 코드 1을 반환한다. `install` 외 인자는 사용법을 출력하고 종료 코드 2를 반환한다.
+  - install은 결과 줄(bashrc 블록, Claude 설정 hook 커맨드 수, Codex 설정과 규칙 수, `nestlab-task-docs`, `nestlab-task-responses`, `nestlab-task-select` 실행 파일 설치 결과, hook 설치본 위치)을 stdout에 출력한다.
+  - uninstall은 제거한 항목과 보존한 실행 파일을 stdout에 출력한다.
+  - 실패하면 stderr에 사유를 쓰고 종료 코드 1을 반환한다. 잘못된 인자는 사용법을 출력하고 종료 코드 2를 반환한다.
 
 #### set_skills
 
@@ -162,6 +165,7 @@ modified: 2026-12-25
 
 ## 변경 이력
 
+- 2026-12-28: set_hooks가 테스트를 통과한 hook 복사본을 저장소 밖에 설치하도록 수정하고 uninstall 추가
 - 2026-12-25: 질문형 설정 도구 set_discord_config와 set_github_webhooks 추가
 - 2026-12-24: 호출하는 곳이 없는 run_incident_analysis 삭제
 - 2026-12-22: 터미널 테마 선택을 사용자 설정에 저장하면서 set_terminal이 그 선택을 보존하도록 수정

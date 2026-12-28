@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "common"))
 sys.path.insert(0, str(Path(__file__).resolve().parent / "check_tool_use"))
 
 from sub_docs import RESPONSE_FORMS, RESPONSE_TEMPLATES, project_root
+from sub_paths import CODE_ROOT, ROOT
 from sub_role import main_session
 from sub_session import QUESTION_TOOLS
 from sub_write import SHELLS, SUBCOMMAND, bash_command, command_parts, git_calls, git_write_reason, needs_prompt, plain
@@ -65,7 +66,7 @@ def task_docs_command(command: str, cwd: str | Path | None = None) -> bool:
             if args[:2] == ["-X", "utf8"]:
                 del args[:2]
             script = (base / args.pop(0)).resolve() if args else None
-            name = next((key for key, path in LAUNCHERS.items() if path.resolve() == script), None)
+            name = next((key for key, path in LAUNCHERS.items() if (ROOT / path.relative_to(CODE_ROOT)).resolve() == script), None)
             if not name or not script.is_relative_to(project_root(base).resolve()):
                 return False
         if args in (["--help"], ["-h"]):

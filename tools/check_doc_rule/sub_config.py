@@ -10,7 +10,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "common"))
 from sub_repo_paths import paths
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = paths.ROOT
 
 # 검사 대상 파일의 저장소 기준 glob 패턴.
 TARGET_PATTERNS = [
