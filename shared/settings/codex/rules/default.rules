@@ -4,9 +4,10 @@
 # 규칙이 없는 커맨드: 권한 프로필 안에서 실행
 # 규칙에 맞는 커맨드는 권한 프로필과 무관하게 이 결정을 따른다.
 # 여러 규칙이 맞으면 가장 엄격한 결정(forbidden > prompt > allow)을 적용한다.
-# 이력 변경, 변경 폐기, 푸시 등 git 커맨드는 `prompt`로 승인받는다.
+# 이력 변경, 변경 폐기(`git restore` 제외), 푸시 등 git 커맨드는 `prompt`로 승인받는다.
 
 prefix_rule(pattern=["git", ["status", "diff", "log", "show", "ls-files", "ls-tree"]], decision="allow")
+prefix_rule(pattern=["git", "restore"], decision="allow")
 prefix_rule(pattern=["rg"], decision="allow")
 prefix_rule(pattern=[["cat", "ls", "grep", "head", "tail", "find", "wc", "date"]], decision="allow")
 prefix_rule(pattern=["sed", "-n"], decision="allow")
@@ -22,7 +23,6 @@ prefix_rule(pattern=["git", "cherry-pick"], decision="prompt")
 prefix_rule(pattern=["git", "commit", "--amend"], decision="prompt")
 prefix_rule(pattern=["git", "reset", "--hard"], decision="prompt")
 prefix_rule(pattern=["git", "clean"], decision="prompt")
-prefix_rule(pattern=["git", "restore"], decision="prompt")
 prefix_rule(pattern=["git", "checkout", "-f"], decision="prompt")
 prefix_rule(pattern=["git", "checkout", "--force"], decision="prompt")
 prefix_rule(pattern=["git", "checkout", "--"], decision="prompt")

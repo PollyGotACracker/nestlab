@@ -156,7 +156,7 @@ modified: 2026-12-28
   - git 설정 변경(`git -c`), 이력 변경, 변경 폐기, 복구 자료 삭제, 브랜치 강제 삭제,
     모든 `git push`와 PR 생성, 병합, 닫기 커맨드는 다른 커맨드로 감싼 형태도 승인 창에서 사용자가 결정하게 한다.
     - git이 승인 대상 옵션으로 해석하는 긴 옵션의 접두어도 같은 옵션으로 판정한다.
-    - 병합된 브랜치 삭제(`git branch -d`)는 대상이 아니다.
+    - 파일을 복원하는 `git restore`와 병합된 브랜치 삭제(`git branch -d`)는 대상이 아니다.
     - Claude는 ask를 출력한다.
     - Codex는 규칙이 승인 창을 표시하는 형식만 통과시키고, 그 밖의 형식은 고칠 형식과 함께 차단한다.
       이유: Codex PreToolUse는 ask를 지원하지 않는다.
@@ -164,7 +164,7 @@ modified: 2026-12-28
     - 파일을 복원하는 `git checkout`은 변경 폐기로 판정한다. 확장자가 없는 이름이나 `v1.2` 같은 버전 태그 하나만 지정하면 브랜치 전환으로 판정한다.
   - 구현 담당의 원본 checkout `git rm`, `git mv`, `git checkout --`는 다른 커맨드와 결합하거나 감싼 형태도 거부한다.
     `GIT_DIR`, `GIT_INDEX_FILE` 같은 git 환경 변수를 대입한 커맨드는 자동 허용에서 제외한다.
-  - director 메인의 `git restore`, `git reset --hard`와 파일을 복원하는 `git checkout`은 작업 단계와 무관하게 승인 창에서 결정하게 한다.
+  - director 메인의 `git restore`는 작업 단계와 무관하게 통과시키고, `git reset --hard`와 파일을 복원하는 `git checkout`은 승인 창에서 결정하게 한다.
 
 #### allow_approved_request
 
@@ -282,6 +282,7 @@ modified: 2026-12-28
 
 ## 변경 이력
 
+- 2026-12-28: check_tool_use의 승인 창 대상에서 `git restore`를 제외하고, Claude와 Codex 설정 원본의 승인 규칙을 삭제
 - 2026-12-28: check_tool_use가 임시 폴더로의 작업 위치 변경과 `git -C`를 허용하고, 이동 경로의 변수, `/tmp`와 mktemp 치환을 실제 경로로 판정하도록 수정
 - 2026-12-25: check_tool_use가 git이 무시하는 설정 및 데이터 파일의 직접 접근을 차단하도록 수정
 - 2026-12-25: check_tool_use의 차단 메시지에서 반복 안내 문장 제거

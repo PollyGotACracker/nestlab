@@ -371,13 +371,13 @@ def git_write_reason(command: str, discard: bool = True) -> str | None:
                                    for c in git_calls(command)) else None
 
 
-# 사용자가 승인 창에서 결정하는 커맨드이다. 설정 원본의 ask, prompt 규칙과 대응하며 도움말 조회는 제외한다.
+# 사용자가 승인 창에서 결정하는 커맨드이다. 설정 원본의 ask, prompt 규칙과 대응하며 `git restore`와 도움말 조회는 제외한다.
 FORCE = r"(?:--force|-[a-zA-Z]*f[a-zA-Z]*)(?= |$)"
 # 브랜치 강제 삭제(`-D`, 삭제와 강제 옵션 조합)이다.
 BRANCH_DELETE = (r"branch\b(?=.* (?:-[a-zA-Z]*D[a-zA-Z]*(?= |$)|(?:-[a-zA-Z]*d[a-zA-Z]*|--delete)(?= |$)))"
                  r"(?=.* (?:-[a-zA-Z]*[Df][a-zA-Z]*|--force)(?= |$))")
 PROMPT = re.compile(
-    r"(?!(?:git [\w-]+|gh pr \w+) (?:--help|-h)$)(?:^git -c(?= |$)|" + GIT_DISCARD.pattern + "|" + GIT
+    r"(?!(?:git [\w-]+|gh pr \w+) (?:--help|-h)$)(?!git restore(?= |$))(?:^git -c(?= |$)|" + GIT_DISCARD.pattern + "|" + GIT
     + r"(?:(?:push|rebase|revert|cherry-pick|clean|prune|filter-branch|filter-repo|reflog (?:expire|delete)|stash (?:drop|clear))(?= |$)"
     r"|commit\b.* --amend(?= |$)|(?:checkout|switch|rm|worktree remove)\b.* " + FORCE + r"|switch\b.* --discard-changes(?= |$)"
     r"|gc\b.* --prune|" + BRANCH_DELETE + r")|^gh pr (?:create|new|merge|close)(?= |$))")

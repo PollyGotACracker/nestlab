@@ -555,7 +555,7 @@ class CheckToolUse(unittest.TestCase):
                         "gh pr new", "gh pr merge", "gh pr merge 1 --squash", "gh -R o/r pr close 1", "ls && gh pr merge 1",
                         "gh -R o/r pr create", "gh pr -R o/r create", "git push origin +main", "git push -f>/dev/null",
                         '& "C:/Program Files/Git/cmd/git.exe" rebase x', "unknown-wrapper git -c a.b=c status",
-                        "unknown-wrapper git restore a.txt", 'bash -c "echo $(git push "a" --force)"',
+                        "unknown-wrapper git clean -f", "git -c a.b=c restore a.txt", "git restore a.txt && git clean -f", 'bash -c "echo $(git push "a" --force)"',
                         "git bisect run git reset --hard", "git -C . bisect run git clean -fd", "cat <<EOF\n$(git push --force)\nEOF",
                         "cat <<EOF\n# `git reset --hard`\nEOF", "git reset --har", "git commit --am", "git push --forc",
                         'g""it reset --hard', "g''it reset --hard"):
@@ -601,6 +601,16 @@ class CheckToolUse(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertEqual(self.pre(command), (None, ""))
 
+    # git restore는 옵션과 감싼 형태를 포함해 모든 메인 세션과 구현 담당에게 승인 창 없이 허용한다.
+    def test_restore_without_prompt(self):
+        for event in ({}, {"agent_id": "a1", "agent_type": "jelly"}):
+            for command in ("git restore a.txt", "git restore .", "git restore --staged a.txt", "git restore --source=HEAD -- a.txt",
+                            "git --no-pager restore a.txt", "git restore [ab].py", "bash -c 'git restore a.txt'", "git status && git restore a.txt"):
+                for runner in ("claude", "codex"):
+                    with self.subTest(event=event, command=command, runner=runner):
+                        self.assertEqual(self.pre(command, runner, **event), (None, ""))
+                        self.assertEqual(self.permit(command, runner, **event), "allow")
+
     # Codex는 규칙이 승인 창을 띄우는 형식만 통과시키고 다른 형식은 고칠 형식과 함께 차단한다.
     def test_codex_prompt_forms(self):
         for command in ("git push --force origin main", "git rebase x", "git -c a.b=c status", "ls && git clean -fd", "gh pr new",
@@ -614,7 +624,7 @@ class CheckToolUse(unittest.TestCase):
         for command in ("git -C . rebase x", "git --no-pager rebase x",
                         "(git clean -f)", "bash -c 'git clean -f'", "git clean -f > /dev/null", "A=1 git clean -f",
                         "git reset --hard HEAD~1", "git reset --hard HEAD^", 'git commit --amend -m "a $b"',
-                        r'git commit --amend -m "a \"b\" c"', "git clean -fd # note", "git restore [ab].py",
+                        r'git commit --amend -m "a \"b\" c"', "git clean -fd # note", "git checkout [ab].py",
                         "git commit --amend -F - <<EOF\na\nEOF", "git checkout HEAD -- a.txt", "git checkout 'a.txt'",
                         "git reset 'HEAD~1' '--hard'", "git commit -m x '--amend'"):
             with self.subTest(command=command):
@@ -646,10 +656,13 @@ class CheckToolUse(unittest.TestCase):
                 with self.subTest(command=command):
                     self.assertIn("승인 전", self.bash(command) or "")
 
-    # director 메인의 변경 폐기 커맨드는 승인 전에도 승인 창에서 결정하고, 함께 실행하는 파일 쓰기는 막는다.
+    # director 메인은 승인 전에도 git restore를 승인 창 없이 실행하고, 그 밖의 변경 폐기 커맨드는 승인 창에서 결정한다.
+    # 함께 실행하는 파일 쓰기는 막는다.
     def test_director_discard_prompts(self):
         with patch.dict(os.environ, {"NESTLAB_AGENT": "director"}):
-            for command in ("git restore a.txt", "git reset --hard", "git checkout -- a.txt", "git -c a.b=c restore a.txt"):
+            self.assertEqual(self.pre("git restore a.txt"), (None, ""))
+            self.assertEqual(self.permit("git restore a.txt"), "allow")
+            for command in ("git reset --hard", "git checkout -- a.txt", "git -c a.b=c restore a.txt"):
                 with self.subTest(command=command):
                     self.assertEqual(self.pre(command)[0], "ask")
                     self.assertIsNone(self.permit(command))
@@ -674,7 +687,7 @@ class CheckToolUse(unittest.TestCase):
                     with self.subTest(agent=agent, command=command, runner=runner):
                         self.assertEqual(self.pre(command, runner, **event), (None, ""))
                         self.assertEqual(self.permit(command, runner, **event), "allow")
-            for command in ("git restore a.txt", "(git rm -f a.txt)", 'git rm -f "$(git push --force)"'):
+            for command in ("(git rm -f a.txt)", 'git rm -f "$(git push --force)"'):
                 with self.subTest(agent=agent, command=command):
                     self.assertEqual(self.pre(command, **event)[0], "ask")
                     self.assertIsNone(self.permit(command, **event))

@@ -86,7 +86,6 @@
       "Bash(git commit --amend *)",
       "Bash(git reset --hard *)",
       "Bash(git clean *)",
-      "Bash(git restore *)",
       "Bash(git checkout -f *)",
       "Bash(git checkout --force *)",
       "Bash(git checkout -- *)",
