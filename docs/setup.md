@@ -126,5 +126,7 @@ python tools/set_hooks.py uninstall
 
 - `~/.local/bin/`을 PATH에 포함하고 설치 출력의 커맨드 해석 결과를 확인한다.
 - 같은 저장소 폴더에서 다시 실행하면 결과가 같다.
+- hook 복사본을 설치하지 않던 이전 버전을 다른 폴더에서 설치했다면 그 폴더의 hook 항목이 `~/.claude/settings.json`에 남는다. 남은 항목은 직접 삭제한다.
+- `~/.local/share/nestlab/`에 직접 만든 폴더나 링크가 있으면 설치를 중단한다.
 - 설치 원본에 없는 키와 목록 항목은 그대로 두고, 원본과 같은 키는 원본 값으로 덮어쓴다.
   `~/.codex/config.toml`의 `approvals_reviewer` 줄은 삭제한다.

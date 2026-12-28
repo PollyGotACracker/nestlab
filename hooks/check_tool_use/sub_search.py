@@ -24,6 +24,7 @@ import glob
 import os
 import re
 import subprocess
+import tempfile
 import threading
 import time
 from collections.abc import Callable
@@ -124,8 +125,11 @@ FIND_EXTENSION = re.compile(r"\.\*" + EXTENSION)
 ASSIGNMENT = re.compile(r"\$?(\w+)=(.*)", re.S)
 # 절대 경로, 홈 경로나 변수의 시작이다.
 PATH_START = re.compile(r"[A-Za-z]:[\\/]|[/~$]")
-# 임시 폴더 안에 새 경로를 생성하는 mktemp 치환이다.
-MKTEMP = re.compile(r"\$\(\s*mktemp(?:\s+(?:-[dqu]+|/tmp/[\w.-]+))*\s*\)|`mktemp(?:\s+(?:-[dqu]+|/tmp/[\w.-]+))*\s*`")
+# 변수 값을 지우거나 새로 읽는 커맨드이다.
+VARIABLE_CHANGERS = {"unset", "read", "mapfile", "readarray"}
+# 임시 폴더 안에 새 경로를 생성하는 mktemp 치환이다. 템플릿은 임시 폴더 바로 아래 경로만 해당한다.
+MKTEMP_ARGS = r"(?:\s+(?:-[dqu]+|(?:/tmp|" + re.escape(tempfile.gettempdir().replace("\\", "/")) + r")/[\w.-]+))*\s*"
+MKTEMP = re.compile(r"\$\(\s*mktemp" + MKTEMP_ARGS + r"\)|`mktemp" + MKTEMP_ARGS + "`")
 # 검색에서 제외하는 값으로 지워도 다른 커맨드가 가려지지 않는 문자열이다.
 BLANKABLE = re.compile(r"[^\s;&|<>()`$]+")
 FIND_RUNS = {"-exec", "-execdir", "-ok", "-okdir"}
@@ -1091,10 +1095,24 @@ def resolved(token: str, values: dict[str, list], depth: int = 3):
         yield from resolved(token[:found.start()] + value + token[found.end():], values, depth - 1)
 
 
+# 대입한 값이 뒤의 커맨드에서 유효하지 않은 변수 이름을 반환한다.
+# 커맨드 앞에 붙여 그 커맨드에만 적용한 대입과 값을 지우거나 새로 읽는 커맨드의 인자이다.
+def changed_names(commands: list[Command]) -> set[str]:
+    names = set()
+    for command in commands:
+        words = command.words
+        index = program(words)
+        if index < len(words):
+            names |= {found[1] for word in words[:index] if (found := ASSIGNMENT.fullmatch(word.text))}
+            if base_name(words[index].text) in VARIABLE_CHANGERS:
+                names |= {word.text for word in words[index + 1:]}
+    return names
+
+
 # 작업 위치 변경 커맨드의 변수를 앞에서 대입한 값이나 환경 변수 값으로 바꾼 커맨드를 반환한다.
 # 값이 하나로 정해지지 않는 변수와 이동할 때마다 바뀌는 `$PWD`, `$OLDPWD`는 그대로 둔다.
 def with_known_moves(command: str, powershell: bool = False) -> str:
-    command = MKTEMP.sub("/tmp/mktemp", command)
+    command = MKTEMP.sub(lambda _: tempfile.gettempdir().replace("\\", "/") + "/mktemp", command)
     before, spans = [], {}
     for item in parse(command, powershell):
         if not isinstance(item, Command):
@@ -1104,7 +1122,8 @@ def with_known_moves(command: str, powershell: bool = False) -> str:
             for word in item.words[index + 1:]:
                 if word.start is None or not VARIABLE.search(word.text):
                     continue
-                paths = list(resolved(word.text, {**variables(before), "PWD": [None], "OLDPWD": [None]}))
+                unknown = dict.fromkeys({"PWD", "OLDPWD", *changed_names(before)}, [None])
+                paths = list(resolved(word.text, {**variables(before), **unknown}))
                 if len(paths) == 1 and not re.search(r"[$%`\"\n]", paths[0]):
                     path = paths[0].replace("\\", "/")
                     spans[word.start, word.end] = path if re.fullmatch(r"[\w./:~-]+", path) else f'"{path}"'

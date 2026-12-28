@@ -478,11 +478,13 @@ class CheckToolUse(unittest.TestCase):
         self.assertIsNone(self.bash("ls", workdir=temp))
         if os.name == "nt":
             self.assertIsNone(self.bash("cd /tmp && cat /tmp/a.log"))
+            # `/tmp`를 임시 폴더로 연결하지 않는 PowerShell에서는 드라이브 루트의 폴더이다.
+            self.assertIn("저장소 밖", self.bash("cd /tmp", tool="PowerShell") or "")
 
     # 변수로 이동해도 임시 폴더 밖 위치, 값을 알 수 없는 변수와 이동한 위치의 보안 문서는 막는다.
     def test_move_by_variable_denied(self):
         for command in ("S=C:/Windows; cd $S", "cd $NESTLAB_TEST_UNKNOWN", "cd $S; S=/tmp", "S=/tmp; S=C:/Windows; cd $S",
-                        "S=$(cat a.txt); cd $S"):
+                        "S=$(cat a.txt); cd $S", "S=/tmp; unset S; cd $S", "S=/tmp true; cd $S", "S=/tmp; read S; cd $S"):
             with self.subTest(command=command):
                 self.assertRegex(self.bash(command) or "", "저장소 밖이거나 정할 수 없는 작업 위치")
         self.assertIn("보안 문서", self.bash("S=secrets; cd $S && ls") or "")
@@ -610,6 +612,17 @@ class CheckToolUse(unittest.TestCase):
                     with self.subTest(event=event, command=command, runner=runner):
                         self.assertEqual(self.pre(command, runner, **event), (None, ""))
                         self.assertEqual(self.permit(command, runner, **event), "allow")
+
+    # 대상 폴더를 알 수 없는 git restore는 승인 창을 띄우고, 저장소 밖 폴더의 git restore는 셸 -c 안에서도 막는다.
+    def test_restore_in_other_folder(self):
+        for command in ("git -C $NESTLAB_TEST_UNKNOWN restore .", 'git -C "$HOME/other" restore .', "git --work-tree=$X restore ."):
+            with self.subTest(command=command):
+                self.assertEqual(self.pre(command)[0], "ask")
+                self.assertIsNone(self.permit(command))
+        for command in ("git -C C:/Windows restore .", "bash -c 'git -C C:/Windows restore .'"):
+            with self.subTest(command=command):
+                self.assertEqual(self.pre(command)[0], "deny")
+        self.assertEqual(self.pre("git -C hooks restore ."), (None, ""))
 
     # Codex는 규칙이 승인 창을 띄우는 형식만 통과시키고 다른 형식은 고칠 형식과 함께 차단한다.
     def test_codex_prompt_forms(self):

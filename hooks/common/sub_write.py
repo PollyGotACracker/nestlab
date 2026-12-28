@@ -17,8 +17,10 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shlex
+import tempfile
 from functools import lru_cache
 from itertools import groupby
 from pathlib import Path
@@ -384,9 +386,15 @@ PROMPT = re.compile(
 REASON_CD = "{token}은 저장소 밖이거나 정할 수 없는 작업 위치입니다. 저장소나 임시 폴더 안 경로를 지정하십시오. " + RETRY
 
 
-# 승인 창에서 결정할 호출이 있으면 True를 반환한다.
+# 대상 폴더를 변수나 치환으로 지정한 git 옵션과 환경 변수이다.
+UNKNOWN_GIT_DIR = re.compile(r"(?:(?<!\S)-C[ \t]*|--(?:git-dir|work-tree)[= \t]+|\bGIT_(?:DIR|WORK_TREE)=)[^\s;&|]*[$%`]")
+
+
+# 승인 창에서 결정할 호출이 있으면 True를 반환한다. 대상 폴더를 알 수 없는 git restore도 포함한다.
 def needs_prompt(command: str) -> bool:
-    return any(PROMPT.match(c) for c in git_calls(command))
+    calls = git_calls(command)
+    return any(PROMPT.match(c) for c in calls) or bool(
+        UNKNOWN_GIT_DIR.search(command) and any(re.match(r"git restore(?= |$)", c) for c in calls))
 
 
 # Codex가 그대로 읽는 따옴표 문자열과, 그 밖의 위치에 있으면 커맨드를 나누지 않는 셸 문법이다.
@@ -458,10 +466,17 @@ def read(path: Path) -> str:
     return path.read_text(encoding="utf-8") if path.is_file() else ""
 
 
-# Bash 입력의 커맨드를 한 문자열로 반환한다.
+# Git Bash가 OS 임시 폴더로 연결하는 경로이다.
+GIT_BASH_TEMP = re.compile(r"(?<![^\s\"'=;&|(<>,])/tmp(?=[/\s\"';&|)<>,]|$)")
+
+
+# 셸 입력의 커맨드를 한 문자열로 반환한다. Windows의 Bash 커맨드는 `/tmp`를 OS 임시 폴더 경로로 바꾼다.
 def bash_command(data: dict) -> str:
     cmd = (data.get("tool_input") or {}).get("command")
-    return " ".join(cmd) if isinstance(cmd, list) else cmd or ""
+    cmd = " ".join(cmd) if isinstance(cmd, list) else cmd or ""
+    if os.name == "nt" and data.get("tool_name") == "Bash":
+        cmd = GIT_BASH_TEMP.sub(lambda _: Path(tempfile.gettempdir()).as_posix(), cmd)
+    return cmd
 
 
 # 쓰기 대상 경로를 반환한다. 쓰기가 아니면 None, 대상을 모르는 쓰기면 빈 목록이다.

@@ -165,6 +165,7 @@ modified: 2026-12-28
 
 ## 변경 이력
 
+- 2026-12-28: set_hooks가 이름이 비슷한 폴더의 사용자 hook과 설치 폴더 자리의 다른 폴더, 링크를 보존하고, 설치 기록 없이도 설정을 제거하도록 수정
 - 2026-12-28: set_hooks가 테스트를 통과한 hook 복사본을 저장소 밖에 설치하도록 수정하고 uninstall 추가
 - 2026-12-25: 질문형 설정 도구 set_discord_config와 set_github_webhooks 추가
 - 2026-12-24: 호출하는 곳이 없는 run_incident_analysis 삭제

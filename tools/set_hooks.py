@@ -64,9 +64,17 @@ def check_bundle(code: Path) -> None:
             raise ValueError(f"hook 설치본 검사를 통과하지 못해 기존 설치본을 유지합니다: {args}\n{(done.stdout + done.stderr)[-2000:]}")
 
 
+# 설치 폴더 자리에 이 도구가 설치하지 않은 폴더나 링크가 있으면 True이다.
+def foreign_bundle(bundle: Path) -> bool:
+    linked = bundle.resolve() != bundle.parent.resolve() / bundle.name
+    return linked or (bundle.exists() and not (bundle / paths.REPO_FILE.name).is_file())
+
+
 # 저장소의 hook 코드를 홈의 설치 폴더에 복사하고 그 경로를 반환한다. 새 복사본이 검사를 통과한 뒤에만 기존 설치본과 교체한다.
 def install_bundle(home: Path) -> Path:
     bundle = home / BUNDLE
+    if foreign_bundle(bundle):
+        raise ValueError(f"~/{BUNDLE.as_posix()}에 다른 폴더나 링크가 있어 설치를 중단합니다.")
     stage, old = bundle.with_name("nestlab.new"), bundle.with_name("nestlab.old")
     if stage.exists():
         shutil.rmtree(stage)
@@ -78,7 +86,11 @@ def install_bundle(home: Path) -> Path:
         else:
             shutil.copy2(source, target)
     write(stage / paths.REPO_FILE.name, ROOT.as_posix() + "\n")
-    check_bundle(stage)
+    try:
+        check_bundle(stage)
+    except (OSError, ValueError):
+        shutil.rmtree(stage, ignore_errors=True)
+        raise
 
     # 교체에 실패하면 기존 설치본을 되돌린다.
     if old.exists():
@@ -206,7 +218,7 @@ def prune_json(dst: dict, old: dict) -> None:
 # Claude hook 설정에서 이 저장소나 설치본(code)의 파일을 실행하는 hook을 지운다. 그 hook만 있던 그룹과 이벤트도 지운다.
 # 지난 설치 스냅숏에 없는 이전 nestlab 그룹도 지우므로 재설치 후 같은 hook이 중복 등록되지 않는다.
 def drop_nestlab_hooks(hooks: dict, code: Path) -> None:
-    roots = (ROOT.as_posix(), code.as_posix())
+    roots = (ROOT.as_posix() + "/", code.as_posix() + "/")
     for event in list(hooks):
         if not isinstance(hooks[event], list):
             continue
@@ -385,16 +397,21 @@ def install(settings: Path = SETTINGS, bashrc: Path = BASHRC, home: Path | None 
 
 # 전역 설정, bashrc 블록, 실행 파일, hook 설치본 순으로 nestlab 항목을 제거하고 결과 줄 목록을 반환한다.
 # 설정 값은 지난 설치 내용과 같은 항목만 지우고, 설치할 때 덮어쓴 이전 값은 되돌리지 않는다.
+# 설치본이 있는데 저장소에 지난 설치 내용이 없으면 예제 파일로 설치 내용을 구한다.
 def uninstall(settings: Path = SETTINGS, bashrc: Path = BASHRC, home: Path | None = None) -> list[str]:
     home = home or Path.home()
-    code = (home / BUNDLE).resolve()
+    code = home / BUNDLE
+    foreign_code = foreign_bundle(code)
+    owned = code.exists() and not foreign_code
+    code = code.resolve()
+    installed = {dst: read(settings / dst) or (fill(read(settings / src), settings, code) if owned else "") for src, dst in FILLED}
     lines = ["제거 완료"]
 
     # 설정이 참조하는 hook 파일을 지우기 전에 설정의 hook 등록부터 지운다.
     claude = home / paths.CLAUDE_HOME_NAME / "settings.json"
     if claude.exists():
         data = json.loads(read(claude) or "{}")
-        prune_json(data, json.loads(read(settings / "claude/settings.json") or "{}"))
+        prune_json(data, json.loads(installed["claude/settings.json"] or "{}"))
         if isinstance(data.get("hooks"), dict):
             drop_nestlab_hooks(data["hooks"], code)
             if not data["hooks"]:
@@ -403,7 +420,7 @@ def uninstall(settings: Path = SETTINGS, bashrc: Path = BASHRC, home: Path | Non
         lines.append("- Claude 사용자 설정: nestlab 항목 제거")
     config = home / paths.CODEX_HOME_NAME / "config.toml"
     if config.exists():
-        write(config, prune_config(read(config), read(settings / "codex/config.toml")))
+        write(config, prune_config(read(config), installed["codex/config.toml"]))
         lines.append("- Codex 사용자 설정: nestlab 항목 제거")
     for path, name in ((config.parent / "rules" / "default.rules", "Codex 커맨드 규칙"), (bashrc, "bashrc")):
         if BLOCK_RE.search(read(path)):
@@ -412,9 +429,11 @@ def uninstall(settings: Path = SETTINGS, bashrc: Path = BASHRC, home: Path | Non
 
     # 실행 파일과 hook 설치본을 지운다.
     lines += remove_task_docs(home)
-    if code.exists():
+    if owned:
         shutil.rmtree(code)
         lines.append(f"- ~/{BUNDLE.as_posix()}: hook 설치본 제거")
+    elif foreign_code:
+        lines.append(f"- ~/{BUNDLE.as_posix()}: 다른 폴더나 링크, 보존")
     return lines
 
 

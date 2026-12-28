@@ -44,8 +44,6 @@ INCIDENT = INCIDENT_DIR
 READ_RULE = re.compile(r"^Read\((.+)\)$")
 SPLIT = re.compile(r"[\s;&|<>()=]+")
 GIT_BASH = re.compile(r"^/([a-zA-Z])/")
-# Git Bash가 OS 임시 폴더로 연결하는 경로이다.
-GIT_BASH_TEMP = re.compile(r"^/tmp(?=/|$)")
 DRIVE = re.compile(r"^[a-zA-Z]:")
 ESCAPE = re.compile(r"\\[ntr0abfv\\]")
 REGEX_ESCAPE = re.compile(r"\\[.^$*+?()\[\]{}|]")
@@ -122,7 +120,6 @@ def norm(path: str, cwd: Path) -> str:
         path = str(HOME) + path[1:]
     if os.name == "nt":
         path = GIT_BASH.sub(lambda m: m.group(1).upper() + ":/", path)
-        path = GIT_BASH_TEMP.sub(lambda _: TEMP.as_posix(), path)
     return os.path.normcase(os.path.normpath(os.path.join(cwd, path))).replace("\\", "/")
 
 
@@ -240,10 +237,10 @@ def work_place(real: str, project: Path, worktree: str | None, wiki: Path | None
     return bool(inside(real, project) or (worktree and inside(real, Path(worktree))) or (wiki and inside(real, wiki)) or in_temp(real))
 
 
-# git -C가 가리키는 폴더가 작업 위치로 허용하는 폴더 밖이면 그 경로 토큰을 반환한다. 없으면 None이다.
+# git -C가 가리키는 폴더가 작업 위치로 허용하는 폴더 밖이면 그 경로 토큰을 반환한다. 없으면 None이다. 셸 -c 스크립트 안도 검사한다.
 def git_dir_outside(command: str, cwd: Path, project: Path, worktree: str | None = None) -> str | None:
     wiki = archive_root()
-    for target in GIT_DIR.findall(without_bodies(command)):
+    for target in GIT_DIR.findall("\n".join(scripts(without_bodies(command)))):
         target = target.strip("\"'")
         if not work_place(norm(os.path.realpath(norm(target, cwd)), cwd), project, worktree, wiki):
             return target

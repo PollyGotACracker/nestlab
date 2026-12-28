@@ -23,9 +23,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import set_hooks
 
 CLAUDE = {"agent": "x", "permissions": {"deny": ["Read(a)"]},
-          "hooks": {"Stop": [{"hooks": [{"command": "<PYTHON> <NESTLAB>"}]}]}}
+          "hooks": {"Stop": [{"hooks": [{"command": "<PYTHON> <NESTLAB>/hooks/a.py"}]}]}}
 CODEX = ('sandbox_mode = "workspace-write"\napproval_policy = "on-request"\n\n[features]\nhooks = true\n\n'
-         "[[hooks.Stop]]\n\n[[hooks.Stop.hooks]]\ncommand = '<PYTHON> <NESTLAB>'\n")
+         "[[hooks.Stop]]\n\n[[hooks.Stop.hooks]]\ncommand = '<PYTHON> <NESTLAB>/hooks/a.py'\n")
 BEGIN = "# >>> nestlab >>>"
 # Claude 사용자 설정 파일 이름
 FILLED_CLAUDE = Path(set_hooks.FILLED[0][1]).name
@@ -107,6 +107,7 @@ class SetHooksTest(unittest.TestCase):
         with mock.patch.object(set_hooks, "check_bundle", side_effect=ValueError("x")), self.assertRaises(ValueError):
             self.run_install()
         self.assertTrue(marker.exists())
+        self.assertEqual([path.name for path in self.bundle.parent.iterdir()], [self.bundle.name])
         self.assertEqual((self.home / ".codex/config.toml").read_bytes(), before)
         self.run_install()
         self.assertFalse(marker.exists())
@@ -139,6 +140,46 @@ class SetHooksTest(unittest.TestCase):
         self.assertEqual(self.bashrc.read_text(encoding="utf-8"), "export X=1\n")
         self.assertEqual([path.name for path in custom.parent.iterdir()], ["nestlab-task-docs"])
         self.assertFalse(self.bundle.exists())
+
+    # 저장소 경로로 시작하는 다른 폴더의 사용자 hook은 설치와 제거 뒤에도 보존한다.
+    def test_hook_in_similar_folder_is_kept(self):
+        claude = self.home / ".claude" / FILLED_CLAUDE
+        user = {"hooks": {"Stop": [{"hooks": [{"command": f"python {set_hooks.ROOT.as_posix()}-other/my_hook.py"}]}]}}
+        claude.write_text(json.dumps(user), encoding="utf-8")
+        self.run_install()
+        set_hooks.uninstall(self.settings, self.bashrc, self.home)
+        self.assertEqual(json.loads(claude.read_text(encoding="utf-8")), user)
+
+    # 저장소에 지난 설치 내용이 없어도 설치한 설정을 제거한다.
+    def test_uninstall_without_install_record(self):
+        self.run_install()
+        for _, filled in set_hooks.FILLED:
+            (self.settings / filled).unlink()
+        set_hooks.uninstall(self.settings, self.bashrc, self.home)
+        self.assertEqual(json.loads((self.home / ".claude" / FILLED_CLAUDE).read_text(encoding="utf-8")), {})
+        config = tomllib.loads((self.home / ".codex/config.toml").read_text(encoding="utf-8"))
+        self.assertEqual({key: value for key, value in config.items() if value}, {})
+
+    # 설치 폴더 자리에 있는 다른 폴더와 링크 대상은 설치와 제거에서 보존한다.
+    def test_foreign_bundle_folder_is_kept(self):
+        target = self.home / set_hooks.BUNDLE
+        target.mkdir(parents=True)
+        (target / "user.txt").write_text("user", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "설치를 중단"):
+            self.run_install()
+        set_hooks.uninstall(self.settings, self.bashrc, self.home)
+        self.assertEqual([path.name for path in target.iterdir()], ["user.txt"])
+
+        # 관리 파일이 있는 폴더도 링크로 연결된 대상이면 지우지 않는다.
+        linked = self.tmp / "linked"
+        target.replace(linked)
+        (linked / "repo-root").write_text("x", encoding="utf-8")
+        if sys.platform == "win32":
+            subprocess.run(["cmd", "/d", "/c", "mklink", "/J", str(target), str(linked)], check=True, capture_output=True)
+        else:
+            target.symlink_to(linked)
+        set_hooks.uninstall(self.settings, self.bashrc, self.home)
+        self.assertTrue((linked / "user.txt").exists())
 
     # 설치하지 않은 홈에서 제거해도 파일을 만들지 않는다.
     def test_uninstall_without_install_changes_nothing(self):
@@ -250,7 +291,7 @@ class SetHooksTest(unittest.TestCase):
     # 지난 설치 스냅숏에 없는 이전 nestlab hook 그룹은 재설치로 지우고 사용자 hook은 보존한다.
     def test_previous_nestlab_groups_removed_without_snapshot(self):
         path = self.home / ".claude/settings.json"
-        nestlab = set_hooks.fill("<PYTHON> <NESTLAB>")
+        nestlab = set_hooks.fill("<PYTHON> <NESTLAB>/hooks/a.py")
         user = {"hooks": {"Stop": [{"hooks": [{"command": nestlab}, {"command": nestlab + " --old"}]},
                                    {"hooks": [{"command": "user"}, {"command": nestlab + " --mixed"}]}],
                           "PreToolUse": [{"matcher": ".*", "hooks": [{"command": nestlab + " --old"}]}]}}
@@ -258,7 +299,7 @@ class SetHooksTest(unittest.TestCase):
         self.run_install()
         hooks = json.loads(path.read_text(encoding="utf-8"))["hooks"]
         commands = [h["command"] for groups in hooks.values() for g in groups for h in g["hooks"]]
-        self.assertEqual(commands, ["user", set_hooks.fill("<PYTHON> <NESTLAB>", code=self.bundle)])
+        self.assertEqual(commands, ["user", set_hooks.fill("<PYTHON> <NESTLAB>/hooks/a.py", code=self.bundle)])
         self.assertNotIn("PreToolUse", hooks)
 
     # Codex 설정 병합이 사용자 항목을 보존하고 반복 실행해도 같은지 확인한다.
