@@ -3,7 +3,7 @@ title: Nestlab 설정 Codex 연결
 description: "공통 설치 뒤 Codex에 nestlab 지침, 스킬, hook을 연결하는 절차이다."
 type: document
 created: 2026-10-03
-modified: 2026-12-25
+modified: 2026-12-28
 ---
 
 # Codex 연결
@@ -13,7 +13,7 @@ modified: 2026-12-25
 ## 전역 지침 연결
 
 ```bash
-# 전역 지침 symlink를 생성한다
+# 전역 지침 symlink 생성
 MSYS=winsymlinks:nativestrict ln -s "$(pwd -W 2>/dev/null || pwd)/AGENTS.global.md" ~/.codex/AGENTS.md
 ```
 

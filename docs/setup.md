@@ -3,7 +3,7 @@ title: Nestlab 설정 공통 설치
 description: "도구별 연결 전 모든 환경에서 수행하는 nestlab 설정 공통 설치 절차이다."
 type: document
 created: 2026-10-10
-modified: 2026-12-25
+modified: 2026-12-28
 ---
 
 # 공통 설치
@@ -19,22 +19,29 @@ modified: 2026-12-25
 ## 저장소 받기
 
 ```bash
-# 저장소를 nestlab 폴더에 다운로드한다. 이후 커맨드는 이 폴더에서 실행한다
+# 저장소 다운로드
 git clone https://github.com/PollyGotACracker/nestlab.git nestlab
+# 저장소 폴더로 이동
 cd nestlab
 ```
 
+이후 커맨드는 `nestlab` 폴더에서 실행한다.
+
 ## 전역 설정 설치
 
+Claude Code와 Codex의 설정과 hook, bashrc 실행 함수, Codex 커맨드 규칙을 설치한다. 설치되는 파일은 [전역 설정 설치 내용](#전역-설정-설치-내용)을 참고한다.
+
+위키를 사용하면 `shared/settings/wiki-root`에 위키 저장소의 절대경로 한 줄을 저장한 뒤 설치한다.
+
 ```bash
-# 위키를 사용하면 shared/settings/wiki-root에 위키 저장소의 절대경로 한 줄을 저장한 뒤 설치한다
-# bashrc 실행 함수, Claude Code 설정과 hook, Codex 설정과 hook, Codex 커맨드 규칙을 설치한다
+# 전역 설정 설치
 python tools/set_hooks.py install
-# 실행 함수를 현재 셸에 적용한다
+# 현재 셸에 적용
 source ~/.bashrc
 ```
 
-설치되는 파일은 [전역 설정 설치 내용](#전역-설정-설치-내용)을 참고한다.
+hook은 링크가 아닌 복사본으로 설치된다. 저장소의 hook을 수정하면 설치 커맨드를 다시 실행해야 적용된다.
+설치 커맨드는 hook 테스트를 먼저 실행하고, 실패하면 기존 설치본을 그대로 유지한다.
 
 ### Codex 작업 상태표시줄 선택
 
@@ -44,8 +51,10 @@ source ~/.bashrc
 
 ## 에이전트 연결
 
+저장소의 에이전트 폴더를 `~/.claude/agents`와 `~/.codex/agents`에 링크로 연결한다.
+
 ```bash
-# ~/.claude/agents, ~/.codex/agents에 저장소 에이전트 폴더를 연결한다
+# 에이전트 연결
 python tools/set_agents.py link
 ```
 
@@ -54,12 +63,12 @@ python tools/set_agents.py link
 
 ## 스킬 연결
 
+공용 스킬을 `~/.claude/skills`와 `~/.agents/skills`에 링크로 연결한다. `~/.agents/skills`는 Codex, Cursor, OpenClaw가 공통으로 읽는다.
+
 ```bash
-# ~/.claude/skills, ~/.agents/skills에 공용 스킬을 연결한다
+# 스킬 연결
 python tools/set_skills.py link
 ```
-
-- `~/.agents/skills`는 Codex, Cursor, OpenClaw가 공통으로 읽는다.
 
 ## 도구별 연결
 
@@ -72,20 +81,37 @@ python tools/set_skills.py link
 
 ## 연결 확인
 
+스킬 확인은 연결 상태와 함께 스킬 중복, Hermes 설정 상태도 출력한다.
+
 ```bash
-# 에이전트 연결 상태를 출력한다
+# 에이전트 연결 확인
 python tools/set_agents.py check
-# 스킬 연결, 중복, Hermes 설정 상태를 출력한다
+# 스킬 연결 확인
 python tools/set_skills.py check
 ```
 
 ## 연결 해제
 
+이 저장소를 가리키는 링크만 삭제하고, 같은 경로의 다른 파일과 폴더는 유지한다.
+
 ```bash
-# 이 저장소를 가리키는 링크만 삭제한다
+# 에이전트 연결 해제
 python tools/set_agents.py unlink
+# 스킬 연결 해제
 python tools/set_skills.py unlink
 ```
+
+## 전역 설정 제거
+
+설치한 hook, 설정, 실행 함수와 에이전트용 커맨드를 제거하고, 직접 추가한 설정은 유지한다.
+
+```bash
+# 전역 설정 제거
+python tools/set_hooks.py uninstall
+```
+
+- 설치 값과 같은 설정은 직접 입력한 값이어도 삭제한다.
+- 설치할 때 덮어쓴 이전 값은 복원하지 않는다.
 
 ## 전역 설정 설치 내용
 
@@ -96,9 +122,9 @@ python tools/set_skills.py unlink
 | `~/.codex/config.toml`         | 샌드박스와 승인 정책, hook, hooks 기능 활성화, 작업 상태표시줄  |
 | `~/.codex/rules/default.rules` | 커맨드 허용 규칙(읽기 커맨드 포함)                              |
 | `~/.local/bin/`                | 에이전트용 커맨드(작업 지정, 작업 문서 및 응답 템플릿 생성)     |
+| `~/.local/share/nestlab/`      | hook 복사본                                                     |
 
 - `~/.local/bin/`을 PATH에 포함하고 설치 출력의 커맨드 해석 결과를 확인한다.
 - 같은 저장소 폴더에서 다시 실행하면 결과가 같다.
 - 설치 원본에 없는 키와 목록 항목은 그대로 두고, 원본과 같은 키는 원본 값으로 덮어쓴다.
   `~/.codex/config.toml`의 `approvals_reviewer` 줄은 삭제한다.
-- 다른 폴더에 새로 clone해 설치하면 이전 폴더의 hook 항목이 `~/.claude/settings.json`에 남는다.

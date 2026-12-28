@@ -3,7 +3,7 @@ title: Nestlab 터미널 테마 설치
 description: "VS Code와 Cursor에 nestlab 테마를 적용하는 절차이다."
 type: document
 created: 2026-12-22
-modified: 2026-12-25
+modified: 2026-12-28
 ---
 
 # 터미널 테마 설치
@@ -49,9 +49,9 @@ nestlab 저장소를 VS Code 또는 Cursor로 열면 터미널에 nestlab 프롬
 `open_terminal.cmd`는 Windows에서만 실행된다. `code` 또는 `cursor` 커맨드가 PATH에 있어야 한다.
 
 ```bash
-# VS Code 새 창으로 전체 창 터미널을 연다
+# VS Code 전체 창 터미널 실행
 shared/terminal/open_terminal.cmd
-# Cursor 새 창으로 연다
+# Cursor 전체 창 터미널 실행
 shared/terminal/open_terminal.cmd cursor
 ```
 
@@ -59,11 +59,11 @@ shared/terminal/open_terminal.cmd cursor
 
 ## 다른 프로젝트 적용
 
-[전역 설정 설치](setup.md#전역-설정-설치)를 완료한 뒤 nestlab 저장소 폴더에서 실행한다.
+저장소의 터미널 설정을 VS Code와 Cursor 사용자 설정에 병합한다. [전역 설정 설치](setup.md#전역-설정-설치)를 완료한 뒤 nestlab 저장소 폴더에서 실행한다.
+macOS에서 `python` 커맨드가 없으면 `python3`로 실행한다.
 
 ```bash
-# 저장소의 터미널 설정을 VS Code와 Cursor 사용자 설정에 병합한다
-# macOS에서 python 커맨드가 없으면 python3로 실행한다
+# 터미널 설정 병합
 python tools/set_terminal.py install
 ```
 

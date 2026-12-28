@@ -3,7 +3,7 @@ title: Nestlab 설정 Hermes 연결
 description: "공통 설치 뒤 Hermes에 nestlab 스킬을 연결하는 절차이다."
 type: document
 created: 2026-10-03
-modified: 2026-12-25
+modified: 2026-12-28
 ---
 
 # Hermes 연결
@@ -22,18 +22,22 @@ skills:
 
 ## 에이전트 profile
 
+기본 profile의 `config.yaml`과 `.env`를 복사해 에이전트 profile을 생성한다.
+
 ```bash
-# 기본 profile의 config.yaml과 .env를 복사해 에이전트 profile을 생성한다
+# 에이전트 profile 생성
 hermes profile create <역할> --clone
 ```
 
+persona, 에이전트 지침, 전역 지침을 합쳐 에이전트 profile의 `SOUL.md`로 저장한다.
+
 ```bash
-# persona, 에이전트 지침, 전역 지침을 합쳐 에이전트 profile의 SOUL.md로 생성한다
+# SOUL.md 생성
 cat ".claude/agents/<역할>/SOUL.md" ".claude/agents/<역할>/AGENTS.md" AGENTS.global.md > ~/.hermes/profiles/<역할>/SOUL.md
 ```
 
 ```bash
-# profile 목록을 확인한다
+# profile 목록 확인
 hermes profile list
 ```
 

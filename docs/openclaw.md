@@ -3,7 +3,7 @@ title: Nestlab 설정 OpenClaw 연결
 description: "공통 설치 뒤 OpenClaw에 nestlab 스킬을 연결하는 절차이다."
 type: document
 created: 2026-10-03
-modified: 2026-12-25
+modified: 2026-12-28
 ---
 
 # OpenClaw 연결
@@ -12,31 +12,37 @@ modified: 2026-12-25
 
 ## 에이전트 등록
 
+`~/.openclaw/workspace-<역할>`을 workspace로 지정해 에이전트를 등록한다.
+
 ```bash
-# 에이전트를 ~/.openclaw/workspace-<역할> workspace로 등록한다
+# 에이전트 등록
 openclaw agents add <역할> --workspace "$(cygpath -m ~/.openclaw/workspace-<역할> 2>/dev/null || echo ~/.openclaw/workspace-<역할>)"
 ```
 
+전역 지침과 에이전트 지침을 합친 `AGENTS.md`와 persona 파일 `SOUL.md`를 에이전트 workspace에 저장한다.
+
 ```bash
-# 전역 지침과 에이전트 지침을 합친 AGENTS.md와 persona를 에이전트 workspace에 저장한다
+# workspace 폴더 생성
 mkdir -p ~/.openclaw/workspace-<역할>
+# AGENTS.md 생성
 cat AGENTS.global.md ".claude/agents/<역할>/AGENTS.md" > ~/.openclaw/workspace-<역할>/AGENTS.md
+# SOUL.md 복사
 cp ".claude/agents/<역할>/SOUL.md" ~/.openclaw/workspace-<역할>/SOUL.md
 ```
 
 ```bash
-# 등록한 에이전트를 확인한다
+# 등록한 에이전트 확인
 openclaw agents list --bindings
 ```
 
 - `<역할>`은 `.claude/agents/` 아래 폴더 이름이다.
-- `AGENTS.global.md`, 에이전트 `AGENTS.md`, `SOUL.md`를 수정하면 두 번째 커맨드를 다시 실행한다.
+- `AGENTS.global.md`, 에이전트 `AGENTS.md`, `SOUL.md`를 수정하면 두 번째 코드 블록을 다시 실행한다.
   cf. [OpenClaw multi-agent](https://docs.openclaw.ai/concepts/multi-agent), [OpenClaw agent workspace](https://docs.openclaw.ai/concepts/agent-workspace)
 
 ## 전역 지침 연결
 
 ```bash
-# 기본 에이전트 workspace에 전역 지침 symlink를 생성한다
+# 전역 지침 symlink 생성
 MSYS=winsymlinks:nativestrict ln -s "$(pwd -W 2>/dev/null || pwd)/AGENTS.global.md" ~/.openclaw/workspace/AGENTS.md
 ```
 
