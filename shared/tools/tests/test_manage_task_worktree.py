@@ -173,7 +173,7 @@ class TaskWorktree(unittest.TestCase):
     def test_origin_and_cli(self):
         script = Path(transfer.__file__).resolve().parents[2] / "shared/tools/manage_task_worktree.py"
         self.assertEqual(transfer.origin(self.tree), self.source)
-        with self.assertRaisesRegex(ValueError, "지원 범위"):
+        with self.assertRaisesRegex(ValueError, "linked worktree가 아닙니다"):
             transfer.origin(self.source)
         run = lambda *a: subprocess.run([sys.executable, "-B", str(script), *a], capture_output=True, text=True, encoding="utf-8")
         self.write(self.tree, "src/a.py", "result\n")
