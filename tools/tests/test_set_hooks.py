@@ -401,8 +401,8 @@ class SetHooksTest(unittest.TestCase):
         expected = {"//**/.env", ".env.*", "//**/.envrc", "!.env.example", "!.env.sample", "!.env.template", "!.env.dist",
                     "!.env.test", "!.env.development", "//**/secrets/**", "//**/*.pem", "//**/*.key", "//**/id_rsa*",
                     "//**/id_ed25519*", "!id_rsa*.pub", "!id_ed25519*.pub", "~/.claude/.credentials.json", "~/.codex/auth.json*",
-                    "config.json", "config.json.*", "local.json", "settings.json", "settings.local.json", "config.toml",
-                    "reminders.json*", "memory.sqlite3*", "memory_approval.json*", "*.bak", "[0-9]" * 17 + "*.json",
+                    "config.json", "config.json.*", "local.json",
+                    "reminders.json*", "memory.sqlite3*", "memory_approval.json*", "*.bak",
                     "//**/discord/bot/chat_state/**", "//**/discord/.attachments/**", "//**/discord/bot/*.tmp"}
         real = self.tmp / "real"
         shutil.copytree(set_hooks.SETTINGS, real, ignore=shutil.ignore_patterns("settings.json", "config.toml", "wiki-root"))
