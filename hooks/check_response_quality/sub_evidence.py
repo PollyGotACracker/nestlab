@@ -8,7 +8,10 @@ PASS = re.compile(r"(?:테스트|검증|pytest|unittest)[^.!?\n|]{0,32}(?:통과
 REQUEST = re.compile(r"수정|변경|구현|고쳐|삭제|실행|테스트|검증")
 PLAN = re.compile(r"(?:수정|변경|구현|삭제|실행|테스트|검증|확인)(?:하겠습니다|할게요|해 보겠습니다)[.!~]*$")
 # 테스트 실행 커맨드와 결과
-TEST = re.compile(r"(?:^|[;&|\n]\s*)(?:python[\d.]*\s+(?:-\S+\s+)*-m\s+)?(?:pytest|unittest|npm (?:run )?test|cargo test|go test|dotnet test|jest|vitest)\b", re.I)
+TEST = re.compile(r"(?:^|[;&|\n]\s*)(?:(?:python[\d.]*\s+(?:-\S+\s+)*-m\s+)?(?:pytest|unittest|npm (?:run )?test|cargo test|go test|dotnet test|jest|vitest)\b"
+                  # 폴더명이나 파일명에 test가 있는 스크립트의 직접 실행
+                  r"""|(?:python[\d.]*|py|node)(?:\s+-[XW]\s+\S+|\s+-\S+)*\s+["']?(?=[^\s"';&|]*(?<![a-z])test)[^\s"';&|]+\.(?:py|[cm]?js)\b)""",
+                  re.I)
 EXIT = re.compile(r'(?:Exit code:?\s*|Process exited with code |"exit_code"\s*:\s*)(-?\d+)', re.I)
 FAILED = re.compile(r"^FAILED\b|\b[1-9]\d* (?:failed|errors?)\b|FAILED \((?:failures|errors)=|Script (?:error|failed)|Failed to apply patch", re.I | re.M)
 PENDING = re.compile(r"running with (?:session|cell) ID|\"session_id\"\s*:\s*\d+", re.I)

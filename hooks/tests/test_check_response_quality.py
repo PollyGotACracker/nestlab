@@ -68,6 +68,20 @@ class ResponseQuality(unittest.TestCase):
                     {"type": "tool_result", "tool_use_id": "a", "content": output}]}}
                 self.assertEqual(self.check([task, call, result], "테스트를 통과했습니다."), expected)
 
+    # 폴더명이나 파일명에 test가 있는 스크립트의 직접 실행만 테스트 실행으로 읽는다.
+    def test_direct_script_run(self):
+        task = {"type": "user", "message": {"content": "테스트해."}}
+        result = {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "a", "content": "OK"}]}}
+        for command, expected in (("python -B tools/tests/test_set_hooks.py", None), ("python testing.py", None),
+                                  ("python -X utf8 tests/check.py", None), ("cd a && py hooks\\test\\run.py", None),
+                                  ("node shared/terminal/tests/palette.js", None), ("python smoke_test.py", None),
+                                  ("python tools/set_hooks.py", hook.NO_TEST), ("python latest.py", hook.NO_TEST),
+                                  ("cat tests/test_a.py", hook.NO_TEST)):
+            with self.subTest(command=command):
+                call = {"type": "assistant", "message": {"content": [
+                    {"type": "tool_use", "id": "a", "name": "Bash", "input": {"command": command}}]}}
+                self.assertEqual(self.check([task, call, result], "테스트를 통과했습니다."), expected)
+
     # Codex의 셸 종료 코드와 테스트 결과를 도구 호출 자체의 성공과 구분한다.
     def test_codex_execution_evidence(self):
         def item(kind, **data):

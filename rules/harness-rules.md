@@ -283,6 +283,7 @@ modified: 2026-12-28
 
 ## 변경 이력
 
+- 2026-12-28: check_response_quality가 폴더명이나 파일명에 `test`가 있는 Python, JavaScript 스크립트의 직접 실행을 테스트 실행으로 판정하도록 수정
 - 2026-12-28: check_tool_use가 대상 폴더를 알 수 없는 `git restore`에 승인 창을 표시하고, 셸 -c 안의 `git -C`를 검사하며, `/tmp`를 Bash 커맨드에서만 임시 폴더로 판정하도록 수정
 - 2026-12-28: check_tool_use의 승인 창 대상에서 `git restore`를 제외하고, Claude와 Codex 설정 원본의 승인 규칙을 삭제
 - 2026-12-28: check_tool_use가 임시 폴더로의 작업 위치 변경과 `git -C`를 허용하고, 이동 경로의 변수, `/tmp`와 mktemp 치환을 실제 경로로 판정하도록 수정
