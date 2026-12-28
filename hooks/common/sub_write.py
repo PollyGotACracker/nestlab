@@ -381,7 +381,7 @@ PROMPT = re.compile(
     + r"(?:(?:push|rebase|revert|cherry-pick|clean|prune|filter-branch|filter-repo|reflog (?:expire|delete)|stash (?:drop|clear))(?= |$)"
     r"|commit\b.* --amend(?= |$)|(?:checkout|switch|rm|worktree remove)\b.* " + FORCE + r"|switch\b.* --discard-changes(?= |$)"
     r"|gc\b.* --prune|" + BRANCH_DELETE + r")|^gh pr (?:create|new|merge|close)(?= |$))")
-REASON_CD = "{token}은 저장소 밖이거나 정할 수 없는 작업 위치입니다. 저장소 안 경로를 지정하십시오. " + RETRY
+REASON_CD = "{token}은 저장소 밖이거나 정할 수 없는 작업 위치입니다. 저장소나 임시 폴더 안 경로를 지정하십시오. " + RETRY
 
 
 # 승인 창에서 결정할 호출이 있으면 True를 반환한다.

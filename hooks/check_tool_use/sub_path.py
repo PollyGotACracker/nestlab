@@ -37,7 +37,6 @@ HOME = Path.home()
 GLOBAL = (HOME / CLAUDE_HOME_NAME, HOME / CODEX_HOME_NAME)
 SETTINGS = HOME / CLAUDE_HOME_NAME / "settings.json"
 TEMP = Path(tempfile.gettempdir())
-ROOT = Path(__file__).resolve().parents[2]
 LOCAL_SETTINGS = LOCAL_SETTINGS_FILE
 WIKI_SKILL = WIKI_SKILL_FILE
 SKILLS = SKILL_DIR
@@ -45,6 +44,8 @@ INCIDENT = INCIDENT_DIR
 READ_RULE = re.compile(r"^Read\((.+)\)$")
 SPLIT = re.compile(r"[\s;&|<>()=]+")
 GIT_BASH = re.compile(r"^/([a-zA-Z])/")
+# Git Bash가 OS 임시 폴더로 연결하는 경로이다.
+GIT_BASH_TEMP = re.compile(r"^/tmp(?=/|$)")
 DRIVE = re.compile(r"^[a-zA-Z]:")
 ESCAPE = re.compile(r"\\[ntr0abfv\\]")
 REGEX_ESCAPE = re.compile(r"\\[.^$*+?()\[\]{}|]")
@@ -121,6 +122,7 @@ def norm(path: str, cwd: Path) -> str:
         path = str(HOME) + path[1:]
     if os.name == "nt":
         path = GIT_BASH.sub(lambda m: m.group(1).upper() + ":/", path)
+        path = GIT_BASH_TEMP.sub(lambda _: TEMP.as_posix(), path)
     return os.path.normcase(os.path.normpath(os.path.join(cwd, path))).replace("\\", "/")
 
 
@@ -233,13 +235,17 @@ GIT_DIR = re.compile(r"(?:^|[;&|(\n])[ \t]*git[ \t]+(?:(?:(?:-c|--git-dir|--work
                      + r"|--[\w-]+(?:=" + GIT_VALUE + r")?|-[pP])[ \t]+)*?-C[ \t]+(\"[^\"]*\"|'[^']*'|\S+)")
 
 
-# git -C가 가리키는 폴더가 저장소, 배정된 worktree와 위키 저장소 밖이면 그 경로 토큰을 반환한다. 없으면 None이다.
+# 링크를 푼 정규화 경로가 작업 위치로 허용하는 저장소, 배정된 worktree, 위키 저장소와 OS 임시 폴더 안이면 True이다.
+def work_place(real: str, project: Path, worktree: str | None, wiki: Path | None) -> bool:
+    return bool(inside(real, project) or (worktree and inside(real, Path(worktree))) or (wiki and inside(real, wiki)) or in_temp(real))
+
+
+# git -C가 가리키는 폴더가 작업 위치로 허용하는 폴더 밖이면 그 경로 토큰을 반환한다. 없으면 None이다.
 def git_dir_outside(command: str, cwd: Path, project: Path, worktree: str | None = None) -> str | None:
     wiki = archive_root()
     for target in GIT_DIR.findall(without_bodies(command)):
         target = target.strip("\"'")
-        real = norm(os.path.realpath(norm(target, cwd)), cwd)
-        if not (inside(real, project) or (worktree and inside(real, Path(worktree))) or (wiki and inside(real, wiki))):
+        if not work_place(norm(os.path.realpath(norm(target, cwd)), cwd), project, worktree, wiki):
             return target
     return None
 
@@ -425,8 +431,8 @@ def source_doc(project: Path, doc: str, cwd: Path) -> str | None:
         return None
 
 
-# 작업 위치 변경(cd류 커맨드, Codex workdir)의 이동 경로가 저장소 밖, 값을 알 수 없는 경로, 보안 폴더이거나
-# 서브에이전트 입력 문서의 작업 폴더 경계이면 deny 사유를 반환한다. 배정 요청의 worktree와 위키 저장소 안은 저장소 밖이어도 허용한다.
+# 작업 위치 변경(cd류 커맨드, Codex workdir)의 이동 경로가 작업 위치로 허용하는 폴더 밖, 값을 알 수 없는 경로, 보안 폴더이거나
+# 서브에이전트 입력 문서의 작업 폴더 경계이면 deny 사유를 반환한다.
 def move_reason(command: str, data: dict, cwd: Path, project: Path, patterns: list[str], allowed: str | None,
                 worktree: str | None = None) -> str | None:
     moves = [(token, real) for token, real, _ in cd_targets(command, cwd)]
@@ -436,8 +442,7 @@ def move_reason(command: str, data: dict, cwd: Path, project: Path, patterns: li
     log = norm(str((project / allowed).parent), cwd) if allowed else None
     wiki = archive_root()
     for token, real in moves:
-        if real is None or not (inside(real, project) or (worktree and inside(real, Path(worktree)))
-                                or (wiki and inside(real, wiki))):
+        if real is None or not work_place(real, project, worktree, wiki):
             return REASON_CD.format(token=token)
         if is_secret(real + "/", patterns):
             return REASON_SECRET.format(token=token)
@@ -472,11 +477,11 @@ def check_paths(data: dict, runner: str) -> str | None:
 
     # 도구별로 검사할 경로 항목과 쓰기 여부를 구한다.
     if name in SHELLS:
-        command = bash_command(data)
+        from sub_search import ignored_argument, searched_secret, visible_command, with_known_moves
+        command = with_known_moves(bash_command(data), name == "PowerShell")
 
         # 커맨드 전체 문자열에 보안 문서 패턴이 있으면 승인 여부와 관계없이 차단한다.
         # 검색에서 제외하는 이름은 읽는 대상이 아니므로 지우고 판정한다.
-        from sub_search import ignored_argument, searched_secret, visible_command
         visible = visible_command(command, name == "PowerShell")
         hit = secret_text(visible, patterns, cwd)
         # 인자로 지정한 이름 목록 밖의 git 무시 파일을 확인한다. heredoc 본문의 따옴표 문자열도 대상이다.

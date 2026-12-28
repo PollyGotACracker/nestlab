@@ -5,6 +5,7 @@
 반환:
 - searched_secret은 (보안 문서 경로, 검색 도구 종류) 또는 None이다. 제한 시간을 넘기거나 변수 값을 알 수 없으면 경로가 `/`로 끝난다.
 - visible_command는 검색에서 제외하는 이름을 공백으로 바꾼 커맨드이다.
+- with_known_moves는 작업 위치 변경 커맨드의 변수를 값으로 바꾼 커맨드이다.
 한계:
 - 실제로 존재하는 파일만 찾는다. `.git` 폴더 안은 찾지 않고, git 무시 규칙을 따르는 rg 검색은 `node_modules` 폴더 안도 찾지 않는다.
 - 스크립트가 이름을 조합하거나 커맨드 치환으로 만든 파일 이름은 찾지 못한다.
@@ -121,6 +122,10 @@ EXTENSION = r"(?:\\\.|\[\.\])(?:(\w+)|\\?\((\w+(?:\\?\|\w+)*)\\?\))"
 GREP_EXTENSION = re.compile(EXTENSION + r"\$")
 FIND_EXTENSION = re.compile(r"\.\*" + EXTENSION)
 ASSIGNMENT = re.compile(r"\$?(\w+)=(.*)", re.S)
+# 절대 경로, 홈 경로나 변수의 시작이다.
+PATH_START = re.compile(r"[A-Za-z]:[\\/]|[/~$]")
+# 임시 폴더 안에 새 경로를 생성하는 mktemp 치환이다.
+MKTEMP = re.compile(r"\$\(\s*mktemp(?:\s+(?:-[dqu]+|/tmp/[\w.-]+))*\s*\)|`mktemp(?:\s+(?:-[dqu]+|/tmp/[\w.-]+))*\s*`")
 # 검색에서 제외하는 값으로 지워도 다른 커맨드가 가려지지 않는 문자열이다.
 BLANKABLE = re.compile(r"[^\s;&|<>()`$]+")
 FIND_RUNS = {"-exec", "-execdir", "-ok", "-okdir"}
@@ -1040,6 +1045,11 @@ def read_targets(command: Command, last_reader: int, powershell: bool, base: str
     return scopes, files, accept, hidden, tool
 
 
+# PowerShell 대입값이 절대 경로나 변수로 시작하고 치환 결과를 포함하지 않으면 True를 반환한다.
+def path_value(text: str) -> bool:
+    return bool(PATH_START.match(text)) and "$" not in VARIABLE.sub("", text)
+
+
 # 커맨드에서 대입한 변수와 for 반복 변수의 값 목록을 이름별로 반환한다. 식으로 대입한 값은 None이다.
 def variables(commands: list[Command]) -> dict[str, list]:
     values: dict[str, list] = {}
@@ -1053,14 +1063,14 @@ def variables(commands: list[Command]) -> dict[str, list]:
         if first == "for" and len(words) > 2 and words[2].text == "in":
             values.setdefault(words[1].text, []).extend(w.text for w in words[3:])
         elif first.startswith("$") and len(words) > 1 and words[1].text == "=":
-            known = len(words) == 3 and words[2].quoted and "$" not in words[2].text
+            known = len(words) == 3 and (words[2].quoted and "$" not in words[2].text or path_value(words[2].text))
             values.setdefault(first[1:], []).append(words[2].text if known else None)
         else:
             for word in words:
                 found = ASSIGNMENT.fullmatch(word.text)
                 if found:
-                    # `$d=...`는 PowerShell 식이므로 따옴표가 있는 값만 안다.
-                    known = not word.text.startswith("$") or (word.glob != word.text and len(words) == 1)
+                    # `$d=...`는 PowerShell 식이므로 따옴표 안에 와일드카드가 있는 값과 경로 값만 안다.
+                    known = not word.text.startswith("$") or (len(words) == 1 and (word.glob != word.text or path_value(found[2])))
                     values.setdefault(found[1], []).append(found[2] if known else None)
                 elif word.text not in ("export", "declare", "local", "readonly", "set"):
                     break
@@ -1079,6 +1089,31 @@ def resolved(token: str, values: dict[str, list], depth: int = 3):
         return
     for value in options:
         yield from resolved(token[:found.start()] + value + token[found.end():], values, depth - 1)
+
+
+# 작업 위치 변경 커맨드의 변수를 앞에서 대입한 값이나 환경 변수 값으로 바꾼 커맨드를 반환한다.
+# 값이 하나로 정해지지 않는 변수와 이동할 때마다 바뀌는 `$PWD`, `$OLDPWD`는 그대로 둔다.
+def with_known_moves(command: str, powershell: bool = False) -> str:
+    command = MKTEMP.sub("/tmp/mktemp", command)
+    before, spans = [], {}
+    for item in parse(command, powershell):
+        if not isinstance(item, Command):
+            continue
+        index = program(item.words)
+        if index < len(item.words) and base_name(item.words[index].text) in MOVES:
+            for word in item.words[index + 1:]:
+                if word.start is None or not VARIABLE.search(word.text):
+                    continue
+                paths = list(resolved(word.text, {**variables(before), "PWD": [None], "OLDPWD": [None]}))
+                if len(paths) == 1 and not re.search(r"[$%`\"\n]", paths[0]):
+                    path = paths[0].replace("\\", "/")
+                    spans[word.start, word.end] = path if re.fullmatch(r"[\w./:~-]+", path) else f'"{path}"'
+        before.append(item)
+
+    # 앞 위치가 바뀌지 않도록 뒤에서부터 바꾼다.
+    for (start, end), path in sorted(spans.items(), reverse=True):
+        command = command[:start] + path + command[end:]
+    return command
 
 
 # 패턴과 맞는 경로를 내보낸다. 기준 폴더와 폴더 이름의 대괄호는 글자 그대로인 경우도 포함한다.

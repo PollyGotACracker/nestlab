@@ -462,7 +462,39 @@ class CheckToolUse(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertRegex(self.bash(command) or "", reason)
 
+    # 임시 폴더로의 이동, git -C와 Codex workdir는 변수, `/tmp`와 mktemp 표기도 허용한다.
+    def test_move_to_temp_allowed(self):
+        outside = tempfile.TemporaryDirectory()
+        self.addCleanup(outside.cleanup)
+        temp = Path(outside.name).as_posix()
+        for command in (f"cd {temp} && ls", f'S="{temp}"; cd "$S" && ls', f"export S={temp}\ncd $S/sub", f"git -C {temp} status",
+                        'cd "$NESTLAB_TEST_TEMP" && ls', 'D=$(mktemp -d); cd "$D"', "cd $(mktemp -d) && ls",
+                        f"bash -c 'S={temp}; cd $S && ls'"):
+            with self.subTest(command=command), patch.dict(os.environ, {"NESTLAB_TEST_TEMP": temp}):
+                self.assertIsNone(self.bash(command))
+        for command in (f'$S = "{temp}"; Set-Location $S', f'$S="{temp}"; cd $S', '$S = "$env:NESTLAB_TEST_TEMP/a"; cd $S'):
+            with self.subTest(command=command), patch.dict(os.environ, {"NESTLAB_TEST_TEMP": temp}):
+                self.assertIsNone(self.bash(command, tool="PowerShell"))
+        self.assertIsNone(self.bash("ls", workdir=temp))
+        if os.name == "nt":
+            self.assertIsNone(self.bash("cd /tmp && cat /tmp/a.log"))
+
+    # 변수로 이동해도 임시 폴더 밖 위치, 값을 알 수 없는 변수와 이동한 위치의 보안 문서는 막는다.
+    def test_move_by_variable_denied(self):
+        for command in ("S=C:/Windows; cd $S", "cd $NESTLAB_TEST_UNKNOWN", "cd $S; S=/tmp", "S=/tmp; S=C:/Windows; cd $S",
+                        "S=$(cat a.txt); cd $S"):
+            with self.subTest(command=command):
+                self.assertRegex(self.bash(command) or "", "저장소 밖이거나 정할 수 없는 작업 위치")
+        self.assertIn("보안 문서", self.bash("S=secrets; cd $S && ls") or "")
+        (self.root / ".gitignore").write_text("private.yaml\n", encoding="utf-8")
+        (self.root / "hooks" / "private.yaml").write_text("x", encoding="utf-8")
+        for command in ("S=hooks; cd $S && cat private.yaml", "S=hooks; cd $S && cat *.yaml"):
+            with self.subTest(command=command):
+                self.assertIn("보안 문서", self.bash(command) or "")
+
     # 저장소 밖, 홈, 이전 위치, 변수 경로로의 이동은 셸 예약어 뒤에서도 막고 보안 폴더로의 이동은 보안 문서 사유로 막는다.
+    # 시험 저장소가 임시 폴더 안이므로 임시 폴더 허용을 끄고 저장소 경계만 판정한다.
+    @patch.object(sub_path, "in_temp", new=lambda path: False)
     def test_move_outside_project_denied(self):
         for command in ("cd ..", "cd C:/Windows", "cd", "cd ~", "cd -", "cd $HOME", "sl ..", "bash -c 'cd .. && ls'",
                         "if true; then cd ..; fi", "{ cd ..; }", "while false; do cd ..; done"):
@@ -590,7 +622,8 @@ class CheckToolUse(unittest.TestCase):
                 self.assertEqual(decision, "deny")
                 self.assertIn("순서의 단독 커맨드", reason)
 
-    # git 전역 옵션을 붙여도 역할별 쓰기 제한과 저장소 밖 git -C 차단을 유지한다.
+    # git 전역 옵션을 붙여도 역할별 쓰기 제한과 저장소 밖 git -C 차단을 유지한다. 임시 폴더 허용은 끄고 판정한다.
+    @patch.object(sub_path, "in_temp", new=lambda path: False)
     def test_git_options_keep_checks(self):
         for command in (r"git -c a.b=c\ d -C .. status", "git --no-pager -C .. status"):
             with self.subTest(command=command):
@@ -668,7 +701,8 @@ class CheckToolUse(unittest.TestCase):
                 git_calls(unit * 4000)
                 self.assertLess(time.perf_counter() - start, 3)
 
-    # 위키 저장소로의 이동과 git -C는 저장소 밖이어도 허용하고, 위키 설정이 없으면 막는다.
+    # 위키 저장소로의 이동과 git -C는 저장소 밖이어도 허용하고, 위키 설정이 없으면 막는다. 임시 폴더 허용은 끄고 판정한다.
+    @patch.object(sub_path, "in_temp", new=lambda path: False)
     def test_move_to_wiki_repo(self):
         outside = tempfile.TemporaryDirectory()
         self.addCleanup(outside.cleanup)
@@ -683,12 +717,15 @@ class CheckToolUse(unittest.TestCase):
                 with self.subTest(command=command, wiki=None):
                     self.assertIsNotNone(self.bash(command))
 
-    # Codex workdir는 저장소 안이면 허용하고 밖이면 막는다.
+    # Codex workdir는 저장소 안이면 허용하고 밖이면 막는다. 임시 폴더 허용은 끄고 판정한다.
+    @patch.object(sub_path, "in_temp", new=lambda path: False)
     def test_workdir(self):
         self.assertIsNone(self.bash("ls", workdir=str(self.root / "hooks")))
         self.assertRegex(self.bash("ls", workdir=str(self.root.parent)) or "", "저장소 밖이거나 정할 수 없는 작업 위치")
 
     # 검증 배정의 worktree 줄이 같은 저장소의 linked worktree이면 그 경로로의 이동과 git -C를 허용하고, 일반 폴더나 줄이 없으면 막는다.
+    # 임시 폴더 허용은 끄고 판정한다.
+    @patch.object(sub_path, "in_temp", new=lambda path: False)
     def test_reviewer_assigned_worktree(self):
         (self.root / "a.txt").write_text("a", encoding="utf-8")
         subprocess.run(["git", "-C", str(self.root), "add", "a.txt"], check=True)
@@ -708,7 +745,9 @@ class CheckToolUse(unittest.TestCase):
             data = {"tool_name": "Bash", "cwd": str(self.root), "agent_id": "a1", "agent_type": "ricky",
                     "agent_transcript_path": str(transcript), "transcript_path": "",
                     "tool_input": {"command": command, "description": "판정 시험"}}
-            return tool_hook.check(data, "claude")
+            worktree = sub_path.assigned_worktree(data, self.root, self.root)
+            return (sub_path.move_reason(command, data, self.root, self.root, [], None, worktree)
+                    or sub_path.git_dir_outside(command, self.root, self.root, worktree))
 
         for folder, line, allowed in ((tree, f"\nworktree: {tree.as_posix()}", True), (plain, f"\nworktree: {plain.as_posix()}", False),
                                       (tree, "", False)):
