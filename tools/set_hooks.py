@@ -27,19 +27,19 @@ BASHRC = Path.home() / ".bashrc"
 FILLED = [("claude/settings.example.json", "claude/settings.json"),
           ("codex/config.example.toml", "codex/config.toml")]
 # 홈 폴더 기준 hook 설치 폴더와 그 폴더에 복사하는 저장소 항목이다.
-BUNDLE = Path(".local") / "share" / "nestlab"
-BUNDLE_ITEMS = ("hooks", "tools", "shared/tools", "shared/templates", "shared/settings/claude/settings.example.json",
-                "shared/settings/codex/rules")
+BUNDLE = paths.BUNDLE
+BUNDLE_ITEMS = (paths.HOOK_REL, "tools", paths.TOOL_REL, f"{paths.SHARED_NAME}/templates",
+                f"{paths.SHARED_NAME}/settings/claude/settings.example.json", f"{paths.SHARED_NAME}/settings/codex/rules")
 BEGIN, END = "# >>> nestlab >>>", "# <<< nestlab <<<"
 PREFIX_RE = re.compile(r"^prefix_rule[(]", re.M)
 BLOCK_RE = re.compile(re.escape(BEGIN) + ".*?" + re.escape(END), re.S)
-sys.path.insert(0, str(ROOT / "hooks" / "common"))
+sys.path.insert(0, str(ROOT / paths.HOOK_REL / "common"))
 from sub_task_launchers import LAUNCHERS, MARKER, launcher_files, trusted_launcher
 
 
 # 저장소의 hook 테스트를 실행한다. 실패하면 출력의 마지막 부분을 담은 ValueError를 발생시킨다.
 def run_tests() -> None:
-    done = subprocess.run([sys.executable, "-B", "-m", "unittest", "discover", "-s", "hooks/tests"], cwd=ROOT,
+    done = subprocess.run([sys.executable, "-B", "-m", "unittest", "discover", "-s", f"{paths.HOOK_REL}/tests"], cwd=ROOT,
                           capture_output=True, text=True, encoding="utf-8", errors="replace")
     if done.returncode:
         raise ValueError("hook 테스트를 통과하지 못해 기존 설치본을 유지합니다.\n" + done.stderr[-3000:])
@@ -51,10 +51,11 @@ def check_bundle(code: Path) -> None:
     load = "import runpy, sys; sys.path.insert(0, sys.argv[2]); runpy.run_path(sys.argv[1], run_name='check')"
     edit = {**call, "tool_name": "Edit", "tool_input": {"file_path": "a.txt", "old_string": "a", "new_string": "b"}}
     shell = {**call, "tool_name": "Bash", "tool_input": {"command": "ls", "description": "목록 확인"}}
-    checks = [(["-c", load, str(path), str(path.parent)], {}, "") for path in sorted((code / "hooks").glob("*.py"))]
-    checks += [([str(code / "hooks/check_tool_use.py"), "--runner", "claude"], edit, ""),
-               ([str(code / "hooks/allow_approved_request.py"), "--runner", "claude"], shell, '"allow"'),
-               ([str(code / "hooks/load_agent.py"), "--default-role", "buddy"], call, "additionalContext"),
+    hooks = code / paths.HOOK_REL
+    checks = [(["-c", load, str(path), str(path.parent)], {}, "") for path in sorted(hooks.glob("*.py"))]
+    checks += [([str(hooks / "check_tool_use.py"), "--runner", "claude"], edit, ""),
+               ([str(hooks / "allow_approved_request.py"), "--runner", "claude"], shell, '"allow"'),
+               ([str(hooks / "load_agent.py"), "--default-role", "buddy"], call, "additionalContext"),
                ([str(code / "tools/check_doc_rule.py"), "--hook"], edit, "")]
     env = {**os.environ, "NESTLAB_AGENT": "buddy"}
     for args, data, expected in checks:
@@ -326,7 +327,7 @@ def write(path: Path, text: str) -> None:
 
 # hook 설정에서 nestlab hook 커맨드 개수를 센다.
 def count_hooks(hooks: dict) -> int:
-    return sum("nestlab/hooks/" in h.get("command", "")
+    return sum(f"nestlab/{paths.HOOK_REL}/" in h.get("command", "")
                for groups in hooks.values() if isinstance(groups, list) for g in groups for h in g.get("hooks", []))
 
 

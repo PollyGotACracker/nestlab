@@ -20,8 +20,9 @@ TARGET_PATTERNS = [
     "discord/prompts/*.md",
     paths.SKILL_GLOB,
     "hooks/**/*.py",
+    f"{paths.HOOK_REL}/**/*.py",
     "tools/**/*.py",
-    "shared/tools/**/*.py",
+    f"{paths.TOOL_REL}/**/*.py",
     "discord/**/*.py",
 ]
 

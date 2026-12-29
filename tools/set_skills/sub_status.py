@@ -38,14 +38,15 @@ def entry_state(entry: Path, skill: Path) -> str:
             not target.exists()
             and target.name == skill.name
             and target.parent.name == "skills"
-            and target.parent.parent.name == paths.SHARED_NAME
+            and (target.parent.parent.name == paths.SHARED_NAME
+                 or target.parent.resolve() == SOURCE.parents[1] / "shared" / "skills")
         ):
             return f"끊어진 링크 (예전 경로: {target})"
         return f"충돌 (다른 곳을 가리키는 링크: {target})"
 
     # 링크가 아닌 실제 폴더는 중복, 아무것도 없으면 없음이다.
     if entry.exists():
-        same = "shared와 내용 같음" if entry.is_dir() and same_tree(entry, skill) else "shared와 내용 다름"
+        same = "공용 원본과 내용 같음" if entry.is_dir() and same_tree(entry, skill) else "공용 원본과 내용 다름"
         return f"중복 (실제 폴더, {same})"
     return "없음"
 

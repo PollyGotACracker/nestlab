@@ -21,19 +21,19 @@ class ReferencePathTest(unittest.TestCase):
     def test_existing_assets_missing_paths_and_placeholders(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
-            assets = ("shared/settings/wiki-root", "shared/templates/workflow/approval.md",
-                      "shared/templates/workflow/approval-plan.md")
+            assets = (".agents-shared/settings/wiki-root", ".agents-shared/templates/workflow/approval.md",
+                      ".agents-shared/templates/workflow/approval-plan.md")
             for asset in assets:
                 path = root / asset
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text("# 원본\n", encoding="utf-8")
             source = root / "AGENTS.md"
             source.write_text("## 규칙\n" + "\n".join(f"- `{asset}`" for asset in assets)
-                              + "\n- `shared/missing.md`\n- `<archive_root>/note.md`\n", encoding="utf-8")
+                              + "\n- `.agents-shared/missing.md`\n- `<archive_root>/note.md`\n", encoding="utf-8")
             with mock.patch.object(sub_rules, "ROOT", root), mock.patch.object(sub_paths, "ROOT", root):
-                found = sub_rules.check_file("AGENTS.md", {"shared"}, {})
+                found = sub_rules.check_file("AGENTS.md", {".agents-shared"}, {})
             self.assertEqual([(kind, value) for _, _, kind, value in found],
-                             [(sub_rules.KIND_PATH, "shared/missing.md")])
+                             [(sub_rules.KIND_PATH, ".agents-shared/missing.md")])
 
 
 class SkillAgentNameTest(unittest.TestCase):
@@ -42,7 +42,7 @@ class SkillAgentNameTest(unittest.TestCase):
         body = ("# 스킬\n- director가 배정한다.\n- Nico에게 묻는다.\n```text\nworker 호출\n```\n"
                 "- 작업 20261110-005442-director-misstep-hooks를 읽는다.\n- `.claude/agents/reviewer/AGENTS.md` 참조\n"
                 "- 조사 담당이 확인한다.\n")
-        found = sub_rules.check_file("shared/skills/demo/SKILL.md", set(), {}, body)
+        found = sub_rules.check_file(".agents-shared/skills/demo/SKILL.md", set(), {}, body)
         self.assertEqual([(line, value) for _, line, kind, value in found if kind == sub_rules.KIND_AGENT],
                          [(2, "director"), (3, "Nico"), (5, "worker")])
         self.assertFalse([v for v in sub_rules.check_file("AGENTS.md", set(), {}, body) if v[2] == sub_rules.KIND_AGENT])

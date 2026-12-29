@@ -8,7 +8,7 @@ import importlib.util
 import sys
 from pathlib import Path
 
-_FILE = Path(__file__).resolve().parents[2] / "hooks" / "common" / "sub_paths.py"
+_FILE = Path(__file__).resolve().parents[2] / ".agents-shared" / "hooks" / "common" / "sub_paths.py"
 
 
 # 경로 상수 파일을 `repo_paths` 이름으로 불러와 반환한다. 이미 불러왔으면 같은 모듈을 반환한다.

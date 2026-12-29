@@ -53,7 +53,7 @@ def unlink() -> int:
             else:
                 conflicts += 1
                 print(f"  {skill.name:<20} {state}. 그대로 둠")
-        # skill 목록에 없는 이름이나 원본이 없어진 shared 링크를 지운다.
+        # skill 목록에 없는 이름이나 원본이 없어진 공용 스킬 링크를 지운다.
         # 위에서 제거에 실패한 링크는 다시 시도하지 않는다.
         for entry in list(folder.iterdir()):
             if entry in failed or not is_shared_link(entry):
@@ -64,7 +64,7 @@ def unlink() -> int:
                 failures += 1
                 print(f"  {entry.name:<20} 제거 실패: {exc}")
                 continue
-            print(f"  {entry.name:<20} 제거 (shared 링크)")
+            print(f"  {entry.name:<20} 제거 (공용 스킬 링크)")
 
     # 충돌과 실패 건수를 출력한다.
     print(f"\n충돌 {conflicts}건. 충돌 항목은 직접 확인 후 정리한다." if conflicts else "\n완료")

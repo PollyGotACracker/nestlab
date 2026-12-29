@@ -349,7 +349,7 @@ nestlab-task-responses implement-complete
 
 ```shell
 # director의 작업 디렉터리에서 별도로 격리한 결과 반영
-python shared/tools/manage_task_worktree.py apply --source . --worktree <worktree 절대 경로>
+python .agents-shared/tools/manage_task_worktree.py apply --source . --worktree <worktree 절대 경로>
 # 반영을 마친 worktree 제거
 git worktree remove <worktree 절대 경로>
 ```

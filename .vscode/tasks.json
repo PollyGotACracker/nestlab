@@ -6,7 +6,7 @@
       "type": "process",
       "command": "node",
       "args": [
-        "${workspaceFolder}/shared/terminal/select_theme.js",
+        "${workspaceFolder}/.agents-shared/terminal/select_theme.js",
         "${input:terminalTheme}"
       ],
       "problemMatcher": [],

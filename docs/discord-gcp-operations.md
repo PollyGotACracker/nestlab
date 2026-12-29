@@ -62,8 +62,6 @@ sudo systemctl restart discord-bot
 sudo journalctl -u discord-bot -n 50 --no-pager
 ```
 
-`shared/rules`가 없으면 `git pull` 전에 `git sparse-checkout add shared/rules`를 한 번 실행한다.
-
 ### Claude Agent SDK 버전 업데이트
 
 ```shell

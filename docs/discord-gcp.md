@@ -110,7 +110,7 @@ sudo apt install -y git
 cd ~
 git clone --filter=blob:none --sparse https://github.com/PollyGotACracker/nestlab.git
 cd ~/nestlab
-git sparse-checkout set .claude discord shared/rules
+git sparse-checkout set .claude discord
 ```
 
 ## 가상환경 생성

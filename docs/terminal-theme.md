@@ -50,9 +50,9 @@ nestlab 저장소를 VS Code 또는 Cursor로 열면 터미널에 nestlab 프롬
 
 ```bash
 # VS Code 전체 창 터미널 실행
-shared/terminal/open_terminal.cmd
+.agents-shared/terminal/open_terminal.cmd
 # Cursor 전체 창 터미널 실행
-shared/terminal/open_terminal.cmd cursor
+.agents-shared/terminal/open_terminal.cmd cursor
 ```
 
 화면 디자인 참고: [Retroma](https://github.com/emarpiee/Retroma) (emarpiee, MIT 라이선스)

@@ -19,6 +19,7 @@ sys.path.insert(0, str(TOOLS / "common"))
 sys.path.insert(0, str(TOOLS / "set_skills"))
 import sub_link
 import sub_status
+from sub_symlink import make_link
 
 
 class Set스킬sTest(unittest.TestCase):
@@ -26,7 +27,7 @@ class Set스킬sTest(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp, True)
-        self.source = (self.tmp / "shared" / "skills").resolve()
+        self.source = (self.tmp / ".agents-shared" / "skills").resolve()
         (self.source / "demo").mkdir(parents=True)
         (self.source / "demo" / "SKILL.md").write_text("x", encoding="utf-8")
         self.home = self.tmp / "home"
@@ -54,6 +55,20 @@ class Set스킬sTest(unittest.TestCase):
         (self.home / ".cursor").mkdir()
         self.assertEqual(self.link(), 0)
         self.assertTrue((self.skills / "demo").exists())
+
+    # 같은 저장소의 이전 원본이 사라졌을 때만 새 공용 폴더로 다시 연결한다.
+    def test_moved_source(self):
+        (self.home / ".codex").mkdir()
+        self.skills.mkdir(parents=True)
+        old = self.tmp / "shared" / "skills" / "demo"
+        old.mkdir(parents=True)
+        entry = self.skills / "demo"
+        make_link(old, entry)
+        self.assertEqual(self.link(), 1)
+        self.assertEqual(entry.resolve(), old.resolve())
+        old.rmdir()
+        self.assertEqual(self.link(), 0)
+        self.assertEqual(entry.resolve(), self.source / "demo")
 
 
 if __name__ == "__main__":

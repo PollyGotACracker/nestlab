@@ -15,7 +15,7 @@ from sub_config import KINDS
 from sub_paths import build_name_index
 from sub_config import ROOT
 
-HOOKS = Path(__file__).resolve().parent.parent / "hooks" / "common"
+HOOKS = Path(__file__).resolve().parent.parent / ".agents-shared" / "hooks" / "common"
 
 
 # PreToolUse hook 입력(Edit, Write, apply_patch)의 쓰기 뒤 파일 내용 중 검사 대상만 검사한다.

@@ -3,7 +3,7 @@ title: Nestlab 설정 공통 설치
 description: "도구별 연결 전 모든 환경에서 수행하는 nestlab 설정 공통 설치 절차이다."
 type: document
 created: 2026-10-10
-modified: 2026-12-28
+modified: 2026-12-29
 ---
 
 # 공통 설치
@@ -31,7 +31,7 @@ cd nestlab
 
 Claude Code와 Codex의 설정과 hook, bashrc 실행 함수, Codex 커맨드 규칙을 설치한다. 설치되는 파일은 [전역 설정 설치 내용](#전역-설정-설치-내용)을 참고한다.
 
-위키를 사용하면 `shared/settings/wiki-root`에 위키 저장소의 절대경로 한 줄을 저장한 뒤 설치한다.
+위키를 사용하면 `.agents-shared/settings/wiki-root`에 위키 저장소의 절대경로 한 줄을 저장한 뒤 설치한다.
 
 ```bash
 # 전역 설정 설치
@@ -40,7 +40,8 @@ python tools/set_hooks.py install
 source ~/.bashrc
 ```
 
-hook은 링크가 아닌 복사본으로 설치된다. 저장소의 hook을 수정하면 설치 커맨드를 다시 실행해야 적용된다.
+전역 설치 대상은 `.agents-shared/hooks/`의 공용 훅이다. 공용 훅을 수정하면 설치 커맨드를 다시 실행해야 적용된다.
+저장소 전용 `hooks/`는 전역 설치에서 제외한다. nestlab에서 에이전트의 전역 설치를 차단하므로 사용자가 터미널에서 직접 설치한다.
 설치 커맨드는 hook 테스트를 먼저 실행하고, 실패하면 기존 설치본을 그대로 유지한다.
 
 ### Codex 작업 상태표시줄 선택
@@ -63,12 +64,14 @@ python tools/set_agents.py link
 
 ## 스킬 연결
 
-공용 스킬을 `~/.claude/skills`와 `~/.agents/skills`에 링크로 연결한다. `~/.agents/skills`는 Codex, Cursor, OpenClaw가 공통으로 읽는다.
+공용 스킬 원본(`.agents-shared/skills/`)을 `~/.claude/skills`와 `~/.agents/skills`에 링크로 연결한다. `~/.agents/skills`는 Codex, Cursor, OpenClaw가 공통으로 읽는다.
 
 ```bash
-# 스킬 연결
+# 스킬 연결 및 이전 경로의 끊어진 링크 갱신
 python tools/set_skills.py link
 ```
+
+같은 저장소의 이전 스킬 경로가 사라졌을 때만 해당 링크를 새 원본에 다시 연결한다. 실제 폴더와 다른 원본을 가리키는 링크는 유지한다.
 
 ## 도구별 연결
 

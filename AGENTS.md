@@ -3,7 +3,7 @@ title: 저장소 공통 지침
 description: "nestlab 저장소에서 작업할 때 준수해야 할 규칙을 정의한다."
 type: instruction
 created: 2026-11-17
-modified: 2026-12-21
+modified: 2026-12-29
 ---
 
 # 저장소 공통 지침
@@ -17,35 +17,36 @@ modified: 2026-12-21
 | --------------------- | --------------------------- | ----------------------------------------- |
 | Git 규칙              | `rules/git-rules.md`        | git 커밋, 푸시, PR                        |
 | 지침과 스킬 작성 규칙 | `rules/instrument-rules.md` | 지침과 스킬 파일 작업                     |
-| 하네스 규칙           | `rules/harness-rules.md`    | 하네스 파일 작업(`/hooks`)                |
-| 도구 규칙             | `rules/tool-rules.md`       | 도구 파일 작업(`/tools`, `/shared/tools`) |
+| 하네스 규칙           | `rules/harness-rules.md`    | 저장소 전용 및 공용 훅 작업               |
+| 도구 규칙             | `rules/tool-rules.md`       | 저장소 전용 및 공용 도구 작업             |
 | 실측 규칙             | `rules/measure-rules.md`    | 저장소 실측                               |
 
 ## 경로 규칙
 
 아래 목록의 경로는 지정된 명칭으로 언급 및 작성한다.
 
-| **명칭**              | **경로**                          |
-| --------------------- | --------------------------------- |
-| Claude 사용자 설정    | `~/.claude/settings.json`         |
-| Codex 사용자 설정     | `~/.codex/config.toml`            |
-| 전역 지침             | `AGENTS.global.md`                |
-| 에이전트 지침         | `.claude/agents/<role>/AGENTS.md` |
-| 스킬 원본             | `shared/skills/<name>/SKILL.md`   |
-| 작업 문서 템플릿 원본 | `shared/templates/workflow/`      |
-| 설정 원본             | `shared/settings/`                |
-| 경로 상수 파일        | `hooks/common/sub_paths.py`       |
-| Hooks 설치 도구       | `tools/set_hooks.py`              |
-| 스킬 연결 도구        | `tools/set_skills.py`             |
-| Agents 연결 도구      | `tools/set_agents.py`             |
-| 지침 검사 도구        | `tools/check_doc_rule.py`         |
+| **명칭**              | **경로**                                   |
+| --------------------- | ------------------------------------------ |
+| Claude 사용자 설정    | `~/.claude/settings.json`                  |
+| Codex 사용자 설정     | `~/.codex/config.toml`                     |
+| 전역 지침             | `AGENTS.global.md`                         |
+| 에이전트 지침         | `.claude/agents/<role>/AGENTS.md`          |
+| 스킬 원본             | `.agents-shared/skills/<name>/SKILL.md`    |
+| 작업 문서 템플릿 원본 | `.agents-shared/templates/workflow/`       |
+| 설정 원본             | `.agents-shared/settings/`                 |
+| 경로 상수 파일        | `.agents-shared/hooks/common/sub_paths.py` |
+| Hooks 설치 도구       | `tools/set_hooks.py`                       |
+| 스킬 연결 도구        | `tools/set_skills.py`                      |
+| Agents 연결 도구      | `tools/set_agents.py`                      |
+| 지침 검사 도구        | `tools/check_doc_rule.py`                  |
 
 ## 설계 규칙
 
 - 외부 저장소에 영향을 주지 않는 nestlab 저장소 고유 지침은 이 문서에 둔다.
+- 저장소 전용 훅은 `hooks/`에 두고, 전역 설치 대상인 공용 훅은 `.agents-shared/hooks/`에 둔다.
 - 핵심 기능은 hook과 공용 모듈, 작업 절차 스킬과 템플릿, 설치와 연결 도구 및 설정, Discord 봇과 그 테스트이다.
 - 기능을 제안하거나 구현하기 전에 관련 상세 규칙 문서를 먼저 읽고, 대상 항목의 목적과 고정 구조를 확인한다.
-  `hooks/` 아래 파일은 하네스 규칙, `tools/`와 `shared/tools/` 아래 파일은 도구 규칙을 수정 전에 읽는다.
+  훅을 수정하기 전에 하네스 규칙을 읽고, 도구를 수정하기 전에 도구 규칙을 읽는다.
 - 제안과 구현을 마친 뒤에는 결과를 관련 상세 규칙 문서의 해당 항목과 대조하고, 일치 여부와 불일치 위치를 보고한다.
 
 ## 파일 작성 규칙

@@ -23,9 +23,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import set_hooks
 
 CLAUDE = {"agent": "x", "permissions": {"deny": ["Read(a)"]},
-          "hooks": {"Stop": [{"hooks": [{"command": "<PYTHON> <NESTLAB>/hooks/a.py"}]}]}}
+          "hooks": {"Stop": [{"hooks": [{"command": "<PYTHON> <NESTLAB>/.agents-shared/hooks/a.py"}]}]}}
 CODEX = ('sandbox_mode = "workspace-write"\napproval_policy = "on-request"\n\n[features]\nhooks = true\n\n'
-         "[[hooks.Stop]]\n\n[[hooks.Stop.hooks]]\ncommand = '<PYTHON> <NESTLAB>/hooks/a.py'\n")
+         "[[hooks.Stop]]\n\n[[hooks.Stop.hooks]]\ncommand = '<PYTHON> <NESTLAB>/.agents-shared/hooks/a.py'\n")
 BEGIN = "# >>> nestlab >>>"
 # Claude 사용자 설정 파일 이름
 FILLED_CLAUDE = Path(set_hooks.FILLED[0][1]).name
@@ -83,25 +83,27 @@ class SetHooksTest(unittest.TestCase):
     def test_bundle_runs_apart_from_repository(self):
         repo = (self.tmp / "repo").resolve()
         shutil.copytree(set_hooks.ROOT, repo, ignore=shutil.ignore_patterns(
-            ".git", "__pycache__", "assets", "reports", ".agent-logs", "worktrees", "node_modules"))
+            ".git", "__pycache__", "assets", "reports", ".agent-logs", "worktrees", "node_modules",
+            "settings.json", "config.toml", "wiki-root", "local.json"))
         with mock.patch.object(set_hooks, "ROOT", repo):
             code = set_hooks.install_bundle(self.home)
-            for path in (repo / "hooks").rglob("*.py"):
+            self.assertFalse((code / "hooks").exists())
+            for path in (repo / ".agents-shared/hooks").rglob("*.py"):
                 path.write_text("raise RuntimeError('broken')\n", encoding="utf-8")
             self.check_bundle(code)
             with self.assertRaisesRegex(ValueError, "기존 설치본을 유지"):
                 self.check_bundle(repo)
-        script = (f"import sys; sys.path.insert(0, {str(code / 'hooks/common')!r}); import sub_paths as p; "
+        script = (f"import sys; sys.path.insert(0, {str(code / '.agents-shared/hooks/common')!r}); import sub_paths as p; "
                   "print(p.AGENT_DIR, p.TEMPLATE_DIR, sep='|')")
         shown = subprocess.run([sys.executable, "-B", "-X", "utf8", "-c", script], check=True, capture_output=True,
                                text=True, encoding="utf-8").stdout
         self.assertEqual([Path(part) for part in shown.strip().split("|")],
-                         [repo / ".claude/agents", self.bundle / "shared/templates/workflow"])
+                         [repo / ".claude/agents", self.bundle / ".agents-shared/templates/workflow"])
 
     # 새 복사본이 검사를 통과하지 못하면 기존 설치본과 전역 설정을 유지한다.
     def test_failed_check_keeps_previous_bundle(self):
         self.run_install()
-        marker = self.bundle / "hooks/marker.txt"
+        marker = self.bundle / ".agents-shared/hooks/marker.txt"
         marker.write_text("old", encoding="utf-8")
         before = (self.home / ".codex/config.toml").read_bytes()
         with mock.patch.object(set_hooks, "check_bundle", side_effect=ValueError("x")), self.assertRaises(ValueError):
@@ -223,8 +225,8 @@ class SetHooksTest(unittest.TestCase):
             (stubs / cli).chmod(0o755)
         script = ('PATH="$(cygpath -u "$STUBS" 2>/dev/null || echo "$STUBS"):$PATH"; source "$BASHRC"; '
                   "claude agent rio -p x; claude -v; codex agent nico exec")
-        env = {key: value for key, value in os.environ.items() if key != "CLAUDE_CODE_DISABLE_TERMINAL_TITLE"}
-        env |= {"STUBS": str(stubs), "BASHRC": (set_hooks.ROOT / "shared/settings/bashrc.sh").as_posix()}
+        env = {key: value for key, value in os.environ.items() if key not in ("CLAUDE_CODE_DISABLE_TERMINAL_TITLE", "NESTLAB_AGENT")}
+        env |= {"STUBS": str(stubs), "BASHRC": (set_hooks.ROOT / ".agents-shared/settings/bashrc.sh").as_posix()}
         output = subprocess.run([str(bash), "--noprofile", "--norc", "-c", script], cwd=self.tmp, env=env,
                                 check=True, capture_output=True, text=True, encoding="utf-8").stdout
         idle = "\x1b]0;bash\x07"
@@ -242,7 +244,7 @@ class SetHooksTest(unittest.TestCase):
         script = ('source "$BASHRC"; source "$BASHRC"; echo "[$PROMPT_COMMAND]"; '
                   '(exit 3); nestlab_prompt >/dev/null; echo "$NESTLAB_PATH|$NESTLAB_BRANCH|$PS1"')
         env = {key: value for key, value in os.environ.items() if key != "PROMPT_COMMAND"}
-        env["BASHRC"] = (set_hooks.ROOT / "shared/settings/bashrc.sh").as_posix()
+        env["BASHRC"] = (set_hooks.ROOT / ".agents-shared/settings/bashrc.sh").as_posix()
         for option, connected in (("-ic", "[nestlab_prompt]"), ("-c", "[]")):
             output = subprocess.run([str(bash), "--noprofile", "--norc", option, script], cwd=self.tmp, env=env,
                                     capture_output=True, text=True, encoding="utf-8").stdout
@@ -263,7 +265,7 @@ class SetHooksTest(unittest.TestCase):
         script = ('source "$START_SHELL"; command() { :; }; '
                   "claude agent rio; claude; codex agent nico; codex")
         env = os.environ | {"HOME": str(home), "CHERE_INVOKING": "1", "NESTLAB_START": "",
-                            "START_SHELL": (set_hooks.ROOT / "shared/terminal/start_shell.sh").as_posix()}
+                            "START_SHELL": (set_hooks.ROOT / ".agents-shared/terminal/start_shell.sh").as_posix()}
         output = subprocess.run([str(bash), "--noprofile", "--norc", "-c", script], cwd=self.tmp, env=env,
                                 check=True, capture_output=True, text=True, encoding="utf-8").stdout
         idle = "\x1b]0;bash\x07"
@@ -299,7 +301,7 @@ class SetHooksTest(unittest.TestCase):
         self.run_install()
         hooks = json.loads(path.read_text(encoding="utf-8"))["hooks"]
         commands = [h["command"] for groups in hooks.values() for g in groups for h in g["hooks"]]
-        self.assertEqual(commands, ["user", set_hooks.fill("<PYTHON> <NESTLAB>/hooks/a.py", code=self.bundle)])
+        self.assertEqual(commands, ["user", set_hooks.fill("<PYTHON> <NESTLAB>/.agents-shared/hooks/a.py", code=self.bundle)])
         self.assertNotIn("PreToolUse", hooks)
 
     # Codex 설정 병합이 사용자 항목을 보존하고 반복 실행해도 같은지 확인한다.
@@ -390,6 +392,7 @@ class SetHooksTest(unittest.TestCase):
         self.assertEqual(data["tui"]["theme"], "custom")
         server = data["tui"]["status_line_provider"]["server"]
         self.assertEqual(data["mcp_servers"][server]["args"][-1], "--codex")
+        self.assertTrue(Path(data["mcp_servers"][server]["args"][-2]).is_file())
         self.assertTrue(data["features"]["default_mode_request_user_input"])
         for groups in data["hooks"].values():
             for group in groups:
@@ -407,8 +410,8 @@ class SetHooksTest(unittest.TestCase):
         real = self.tmp / "real"
         shutil.copytree(set_hooks.SETTINGS, real, ignore=shutil.ignore_patterns("settings.json", "config.toml", "wiki-root"))
         set_hooks.install(real, self.bashrc, self.home)
-        paths = [set_hooks.SETTINGS / "claude/settings.example.json", set_hooks.SETTINGS / "claude/settings.json",
-                 real / "claude/settings.json", self.home / ".claude/settings.json"]
+        paths = [set_hooks.SETTINGS / "claude/settings.example.json", real / "claude/settings.json",
+                 self.home / ".claude/settings.json"]
         for path in paths:
             denied = json.loads(path.read_text(encoding="utf-8"))["permissions"]["deny"]
             with self.subTest(path=path):
@@ -515,7 +518,7 @@ class SetHooksTest(unittest.TestCase):
     # hooks 항목이 없는 빈 그룹이 있어도 nestlab hook 커맨드만 세는지 확인한다.
     def test_count_hooks_ignores_group_without_hooks(self):
         hooks = {"UserPromptSubmit": [{}],
-                 "Stop": [{"hooks": [{"command": "py nestlab/hooks/a.py"}, {"command": "other"}]}]}
+                 "Stop": [{"hooks": [{"command": "py nestlab/.agents-shared/hooks/a.py"}, {"command": "other"}]}]}
         self.assertEqual(set_hooks.count_hooks(hooks), 1)
 
     # Codex 폴더가 없으면 건너뛰는지 확인한다.

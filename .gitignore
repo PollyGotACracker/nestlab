@@ -5,10 +5,10 @@
 !.env.example
 
 ## User-specific paths
-shared/settings/wiki-root
-shared/settings/local.json
-shared/settings/claude/settings.json
-shared/settings/codex/config.toml
+.agents-shared/settings/wiki-root
+.agents-shared/settings/local.json
+.agents-shared/settings/claude/settings.json
+.agents-shared/settings/codex/config.toml
 
 ## Discord tokens
 discord/config.json*

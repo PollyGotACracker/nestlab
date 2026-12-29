@@ -1,5 +1,5 @@
 """link 커맨드이다.
-빈 자리에 링크를 만들고 원본이 없어진 shared 링크를 지운다.
+빈 자리에 링크를 만들고 원본이 없어진 공용 스킬 링크를 지운다.
 """
 from __future__ import annotations
 
@@ -58,7 +58,7 @@ def link() -> int:
                 conflicts += 1
                 print(f"  {skill.name:<20} {state}. 그대로 둠")
 
-        # 원본이 없어진 shared 링크를 지운다.
+        # 원본이 없어진 공용 스킬 링크를 지운다.
         for entry in stale_links(folder):
             try:
                 remove_link(entry)

@@ -82,12 +82,22 @@ Discord 채널의 웹훅 봇 목록
 
 ## 사용 설정
 
+- [저장소 전용 훅과 공용 훅](#저장소-전용-훅과-공용-훅)
 - [전역 설정 설치](docs/setup.md#전역-설정-설치)
 - [에이전트 연결](docs/setup.md#에이전트-연결)
 - [스킬 연결](docs/setup.md#스킬-연결)
 - [작업 선택과 단계 진행](docs/workflow.md)
 - [터미널 테마 설치](docs/terminal-theme.md)
 - [작업 상태표시줄 보기](docs/statusline.md)
+
+### 저장소 전용 훅과 공용 훅
+
+- `hooks/`: nestlab에서 Claude Code와 Codex가 전역 훅을 설치하거나 설치본을 직접 변경하는 요청을 차단한다.
+  Codex에서는 `/hooks`에서 저장소 전용 훅을 확인하고 신뢰한다.
+- `.agents-shared/hooks/`: 여러 저장소에서 사용할 공용 훅이다. [전역 설정 설치](docs/setup.md#전역-설정-설치) 시 복사본을 설치한다.
+  공용 훅을 변경한 뒤에는 사용자가 터미널에서 직접 설치해야 전역에 반영된다.
+
+기존 `shared/` 경로로 연결한 스킬은 [스킬 연결](docs/setup.md#스킬-연결) 절차로 새 원본에 다시 연결한다.
 
 ## 환경별 연결
 
@@ -119,14 +129,21 @@ Discord 채널의 웹훅 봇 목록
 │   ├── incident/                  # 사건 로그
 │   ├── task/index.md              # 작업 색인
 │   └── task/<작업-id>/             # 작업 문서(경과, 조사, 반증, 명세)
+├── .agents-shared/                # 여러 저장소에서 사용하는 공용 파일
+│   ├── hooks/                     # 전역 설치 대상 훅과 테스트
+│   ├── settings/                  # Claude Code와 Codex 설정 원본
+│   ├── skills/<skill>/SKILL.md    # 공용 스킬 원본
+│   ├── templates/workflow/        # 작업 문서와 질문, 보고, 승인 요청 템플릿 원본
+│   ├── terminal/                  # 터미널 테마와 실행 스크립트
+│   └── tools/                     # 공용 실행 도구
 ├── .claude/                       # Claude Code 설정
 │   ├── agents/<role>/
 │   │   ├── AGENTS.md              # 에이전트별 지침
 │   │   └── SOUL.md                # 에이전트별 성향
-│   └── settings.json              # Claude settings
+│   └── settings.json              # 기본 에이전트와 저장소 전용 훅
 ├── .codex/                        # Codex 설정
 │   ├── agents/<name>.toml         # 에이전트별 설정
-│   └── config.toml                # 승인 및 hooks 활성화 설정
+│   └── config.toml                # 승인 설정과 저장소 전용 훅
 ├── .github/                       # Github 저장소 설정 및 workflow
 ├── assets/                        # 저장소 에셋
 ├── discord/                       # Discord 봇
@@ -135,14 +152,8 @@ Discord 채널의 웹훅 봇 목록
 │   ├── tests/                     # 봇 스크립트 테스트
 │   └── config.example.json        # config.json 예시
 ├── docs/                          # 외부 공개 문서
-├── hooks/                         # 훅 스크립트
+├── hooks/                         # nestlab 전용 훅과 테스트
 ├── rules/                         # 현재 저장소의 상세 규칙 및 작업 명세
-├── shared/
-│   ├── rules/                     # 공통 상세 규칙
-│   ├── settings/                  # 공통 설정(권한 등)
-│   ├── skills/<skill>/SKILL.md    # 공통 skill
-│   ├── templates/workflow/        # 작업 문서와 질문, 보고, 승인 요청 템플릿 원본
-│   └── tools/                     # 공통 실행 스크립트 도구
 ├── tools/                         # 현재 저장소의 실행 스크립트 도구
 ├── AGENTS.global.md               # 전역 지침
 ├── AGENTS.md                      # 현재 저장소 지침
