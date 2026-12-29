@@ -3,17 +3,14 @@ title: Nestlab Discord Agent 시스템 명세
 description: "에이전트별 Discord Bot의 채널 동작, 설정 항목, 자율 채팅과 오류 처리를 정의한 명세이다."
 type: document
 created: 2026-10-03
-modified: 2026-12-25
+modified: 2026-12-29
 ---
 
 # Discord Agent 시스템 명세
 
 ## 목적
 
-에이전트별 AI Agent를 Discord Bot으로 운영한다.
-Bot은 하나의 프로세스에서 실행한다. 등록된 에이전트 채널에서 캐릭터들이 사용자와 대화하고, 역할마다 정해진 요청을 전용 도구로 처리한다.
-모델은 이름에 따라 Claude Agent SDK나 Codex CLI로 실행한다.
-기준 런타임은 Python 3.14.0, `aiohttp 3.14.3`, `claude-agent-sdk 0.2.159`, `discord.py 2.7.1`이다.
+에이전트별 AI Agent를 Discord Bot으로 운영한다. Bot은 하나의 프로세스에서 실행한다. 등록된 에이전트 채널에서 캐릭터들이 사용자와 대화하고, 역할마다 정해진 요청을 전용 도구로 처리한다. 모델은 이름에 따라 Claude Agent SDK나 Codex CLI로 실행한다. 기준 런타임은 Python 3.14.0, `aiohttp 3.14.3`, `claude-agent-sdk 0.2.159`, `discord.py 2.7.1`이다.
 
 ## 에이전트
 
@@ -139,8 +136,7 @@ Discord 담당은 `prompts.py`의 `ROLE_DUTIES`에 정의한다. `.claude/agents
 
 스레드와 포럼 게시글은 부모 채널의 `model`, `effort`를 따른다.
 
-`chat_channels`의 항목은 채널 ID이거나 객체다.
-같은 ID를 여러 번 등록하면 기재된 값을 합친다.
+`chat_channels`의 항목은 채널 ID이거나 객체다. 같은 ID를 여러 번 등록하면 기재된 값을 합친다.
 
 | 키        | 필수 | 의미                                   |
 | --------- | ---- | -------------------------------------- |
@@ -150,8 +146,7 @@ Discord 담당은 `prompts.py`의 `ROLE_DUTIES`에 정의한다. `.claude/agents
 
 텍스트 채널과 포럼 채널을 등록할 수 있다. 스레드와 포럼 게시글은 부모 채널이 등록되어 있으면 에이전트 채널로 처리하고, 요청 및 채팅 구분도 부모 채널을 따른다.
 
-`archive_forum_id`는 `request_channels`에 등록된 ForumChannel이어야 한다. `chat_channels`에는 등록할 수 없다.
-`archive_repository`와 documenter 에이전트가 없으면 설정 오류로 처리한다.
+`archive_forum_id`는 `request_channels`에 등록된 ForumChannel이어야 한다. `chat_channels`에는 등록할 수 없다. `archive_repository`와 documenter 에이전트가 없으면 설정 오류로 처리한다.
 
 등록되지 않은 채널, 허용 목록 밖의 서버와 사용자의 메시지는 처리하지 않는다. 다른 Bot과 웹훅의 메시지도 처리하지 않는다.
 
@@ -167,10 +162,7 @@ Discord 담당은 `prompts.py`의 `ROLE_DUTIES`에 정의한다. `.claude/agents
 4. 이미 조회된 답장 대상 메시지의 작성자가 등록된 Bot이면 그 캐릭터
 5. 위 조건에 맞는 대상이 없으면 무작위로 선택한 캐릭터
 
-사용자 메시지로 시작한 대화의 첫 화자는 차례를 넘길 수 있다.
-본문 없는 응답은 채널에 보내지 않고, 그 응답의 다음 화자에게 발언 순서를 전달한다.
-발언 순서를 전달하는 발언도 `chat.max_turns`의 발언 수에 포함된다.
-`chat.max_turns`가 1이면 첫 화자가 발언 순서를 전달할 때 응답 없이 대화가 종료되므로 2 이상으로 지정한다.
+사용자 메시지로 시작한 대화의 첫 화자는 차례를 넘길 수 있다. 본문 없는 응답은 채널에 보내지 않고, 그 응답의 다음 화자에게 발언 순서를 전달한다. 발언 순서를 전달하는 발언도 `chat.max_turns`의 발언 수에 포함된다. `chat.max_turns`가 1이면 첫 화자가 발언 순서를 전달할 때 응답 없이 대화가 종료되므로 2 이상으로 지정한다.
 
 자율 채팅은 사용자 메시지 없이 시작한다. 하루의 시작 시각은 Python 런타임이 채널과 날짜로 계산하며, 이 계산에는 Claude를 호출하지 않는다.
 
@@ -183,9 +175,7 @@ Discord 담당은 `prompts.py`의 `ROLE_DUTIES`에 정의한다. `.claude/agents
 [[next:stop]]
 ```
 
-마지막 `[[next:...]]` 줄이 없으면 본문을 보내고 다음 화자를 `stop`으로 처리한다.
-이때 마지막 줄의 `[[wait:user]]` 및 `[[react:...]]`도 분리해 처리한다.
-리액션과 사용자 판단 대기를 함께 사용하는 경우 제어 줄 순서는 다음과 같다.
+마지막 `[[next:...]]` 줄이 없으면 본문을 보내고 다음 화자를 `stop`으로 처리한다. 이때 마지막 줄의 `[[wait:user]]` 및 `[[react:...]]`도 분리해 처리한다. 리액션과 사용자 판단 대기를 함께 사용하는 경우 제어 줄 순서는 다음과 같다.
 
 ```text
 본문
@@ -194,10 +184,7 @@ Discord 담당은 `prompts.py`의 `ROLE_DUTIES`에 정의한다. `.claude/agents
 [[next:stop]]
 ```
 
-제어값은 Discord 메시지 본문에서 제거한다.
-중복되거나 형식 및 위치가 잘못된 제어 줄은 오류로 처리한다.
-`[[wait:user]]`가 있으면 마지막 줄의 다음 화자 ID와 관계없이 `stop`으로 처리한다.
-다음 화자를 지정하는 본문에서 담당 전달 안내 문장은 제거하고 실제 답변 내용은 유지한다.
+제어값은 Discord 메시지 본문에서 제거한다. 중복되거나 형식 및 위치가 잘못된 제어 줄은 오류로 처리한다. `[[wait:user]]`가 있으면 마지막 줄의 다음 화자 ID와 관계없이 `stop`으로 처리한다. 다음 화자를 지정하는 본문에서 담당 전달 안내 문장은 제거하고 실제 답변 내용은 유지한다.
 
 다음 화자 선택이 없거나, 종료이거나, 자기 자신이거나, 없는 ID이면 대화를 종료한다.
 
@@ -220,13 +207,9 @@ Discord 담당은 `prompts.py`의 `ROLE_DUTIES`에 정의한다. `.claude/agents
 | 자율 시작     | `chat.max_turns` |
 | 리액션 트리거 | 1                |
 
-한 발언을 만드는 동안 Claude Agent SDK의 내부 도구 호출 턴은 최대 `chat.sdk_max_turns`회다.
-이 키를 생략하면 `None`을 SDK에 전달하여 SDK 턴 상한을 두지 않는다.
-값을 지정하면 1 이상의 정수여야 하며 0, 음수, 명시적인 null은 오류다.
-대화 발언 수의 `chat.max_turns`와 이미지 캡션의 별도 한도는 그대로 적용한다.
+한 발언을 만드는 동안 Claude Agent SDK의 내부 도구 호출 턴은 최대 `chat.sdk_max_turns`회다. 이 키를 생략하면 `None`을 SDK에 전달하여 SDK 턴 상한을 두지 않는다. 값을 지정하면 1 이상의 정수여야 하며 0, 음수, 명시적인 null은 오류다. 대화 발언 수의 `chat.max_turns`와 이미지 캡션의 별도 한도는 그대로 적용한다.
 
-두 번째 발언부터는 발언을 생성하기 전에 `chat.turn_delay_seconds`초 동안 기다린다.
-기다리는 동안 1초마다 사용자의 새 메시지를 확인하고, 새 메시지가 있으면 대화를 종료한다. 사용자 메시지에 대한 첫 발언은 기다리지 않는다.
+두 번째 발언부터는 발언을 생성하기 전에 `chat.turn_delay_seconds`초 동안 기다린다. 기다리는 동안 1초마다 사용자의 새 메시지를 확인하고, 새 메시지가 있으면 대화를 종료한다. 사용자 메시지에 대한 첫 발언은 기다리지 않는다.
 
 ### 중단
 
@@ -414,8 +397,7 @@ Discord 담당은 `prompts.py`의 `ROLE_DUTIES`에 정의한다. `.claude/agents
 
 ## 프롬프트 구성
 
-시스템 프롬프트는 채널 종류에 따라 다르게 조립한다.
-스레드와 포럼 게시글은 부모 채널의 종류를 따른다.
+시스템 프롬프트는 채널 종류에 따라 다르게 조립한다. 스레드와 포럼 게시글은 부모 채널의 종류를 따른다.
 
 요청 채널(`request_channels`)은 Claude Code preset 뒤에 다음 순서의 작업 프롬프트를 추가한다.
 
@@ -436,17 +418,11 @@ Discord 담당은 `prompts.py`의 `ROLE_DUTIES`에 정의한다. `.claude/agents
 ## Response control     ← RUNTIME.md의 `## Response control` 절(채팅 변형)
 ```
 
-`RUNTIME.md`와 `TURN.md`의 줄 머리 `{{request:...}}` 및 `{{chat:...}}` 표식은 채널 종류에 맞는 내용만 남기고 나머지는 삭제한다.
-깨진 표식은 프롬프트 생성 오류로 처리한다.
+`RUNTIME.md`와 `TURN.md`의 줄 머리 `{{request:...}}` 및 `{{chat:...}}` 표식은 채널 종류에 맞는 내용만 남기고 나머지는 삭제한다. 깨진 표식은 프롬프트 생성 오류로 처리한다.
 
-채팅 프롬프트는 작업용 담당 전달, 지식 저장소 절차, 작업 요청 조건을 포함하지 않는다.
-동료 명단에는 이름, 내부 ID, 종, MBTI만 포함한다.
-사실 확인 규칙은 그대로 포함한다.
-`CHAT.md`가 없으면 Bot이 시작하지 않는다.
+채팅 프롬프트는 작업용 담당 전달, 지식 저장소 절차, 작업 요청 조건을 포함하지 않는다. 동료 명단에는 이름, 내부 ID, 종, MBTI만 포함한다. 사실 확인 규칙은 그대로 포함한다. `CHAT.md`가 없으면 Bot이 시작하지 않는다.
 
-Global rules는 전역 지침(`AGENTS.global.md`)의 일반 전역 지침과 서식 예시 문서로 생성한다. 에이전트 지침(`/.claude/agents/<role>/AGENTS.md`)은 원본에서 제외한다.
-캐릭터 내부 ID는 `.claude/agents/<role>/AGENTS.md` frontmatter의 `name` 값이다.
-Persona와 채팅 Tone Guide는 포함하기 전에 캐릭터 영어 이름을 한국어 표시 이름으로 바꾸고, `에이전트 제안`과 `에이전트 의견` 머리말이 있는 줄을 제외한다.
+Global rules는 전역 지침(`AGENTS.global.md`)의 일반 전역 지침과 서식 예시 문서로 생성한다. 에이전트 지침(`/.claude/agents/<role>/AGENTS.md`)은 원본에서 제외한다. 캐릭터 내부 ID는 `.claude/agents/<role>/AGENTS.md` frontmatter의 `name` 값이다. Persona와 채팅 Tone Guide는 포함하기 전에 캐릭터 영어 이름을 한국어 표시 이름으로 바꾸고, `에이전트 제안`과 `에이전트 의견` 머리말이 있는 줄을 제외한다.
 
 요청 채널의 `Discord chat runtime`에는 다음 내용이 들어간다.
 
@@ -461,13 +437,9 @@ Persona와 채팅 Tone Guide는 포함하기 전에 캐릭터 영어 이름을 �
 - 리액션과 다음 화자 제어 규칙
 - 다른 캐릭터의 종 및 MBTI, 담당과 전용 도구 목록
 
-`AGENTS.global.md`, 서식 예시 문서, 자기 `SOUL.md`, 다른 캐릭터의 `SOUL.md`, `discord/prompts/RUNTIME.md`, `TURN.md`, `CHAT.md`, 자기 `MEMORY.md`의 수정 시각이나 크기가 바뀌면 다음 발언에서 해당 에이전트의 시스템 프롬프트를 다시 생성한다.
-`MEMORY.md`가 없으면 오류 없이 없는 파일로 감시한다.
-documenter는 `discord/prompts/ARCHIVE.md`도 변경 감지 대상에 포함하며, 지식 저장소 설정이 있을 때 해당 문서를 지식 안내로 읽는다.
+`AGENTS.global.md`, 서식 예시 문서, 자기 `SOUL.md`, 다른 캐릭터의 `SOUL.md`, `discord/prompts/RUNTIME.md`, `TURN.md`, `CHAT.md`, 자기 `MEMORY.md`의 수정 시각이나 크기가 바뀌면 다음 발언에서 해당 에이전트의 시스템 프롬프트를 다시 생성한다. `MEMORY.md`가 없으면 오류 없이 없는 파일로 감시한다. documenter는 `discord/prompts/ARCHIVE.md`도 변경 감지 대상에 포함하며, 지식 저장소 설정이 있을 때 해당 문서를 지식 안내로 읽는다.
 
-로컬 스킬은 `.agents-shared/skills/wiki/SKILL.md`를 통해 파일 원본에 연결한다.
-Discord는 이 스킬의 자동 로딩에 의존하지 않고 `ARCHIVE.md`와 전용 도구로 원격의 같은 schema 경로에 연결한다.
-절차 본문은 원격 위키 저장소의 `$repo_name/schema/`에만 유지한다.
+로컬 스킬은 `.agents-shared/skills/wiki/SKILL.md`를 통해 파일 원본에 연결한다. Discord는 이 스킬의 자동 로딩에 의존하지 않고 `ARCHIVE.md`와 전용 도구로 원격의 같은 schema 경로에 연결한다. 절차 본문은 원격 위키 저장소의 `$repo_name/schema/`에만 유지한다.
 
 실행 가능한 에이전트 목록은 `.claude/agents/*/AGENTS.md` frontmatter의 `name`에서 읽는다. 설정의 `name`이 이 값과 다르면 시작 단계에서 종료한다.
 
@@ -477,9 +449,7 @@ Discord는 이 스킬의 자동 로딩에 의존하지 않고 `ARCHIVE.md`와 �
 2. `request_channels` 항목의 `model`, `effort`
 3. `chat.model`, `chat.effort`
 
-스레드와 포럼 게시글은 부모 채널의 값을 따른다.
-`archive_forum_id` 채널과 그 아래 게시글은 `model` 지정값이 없으면 `claude/claude-opus-5-5`를 쓰며 effort는 채널 지정값 또는 `chat.effort`를 따른다.
-이미지 설명은 `chat.model`을, 채널 요약과 persona 추출은 `summary.model`을 사용한다. `setting_sources=[]`로 파일시스템의 Claude Code 설정을 상속하지 않는다.
+스레드와 포럼 게시글은 부모 채널의 값을 따른다. `archive_forum_id` 채널과 그 아래 게시글은 `model` 지정값이 없으면 `claude/claude-opus-5-5`를 쓰며 effort는 채널 지정값 또는 `chat.effort`를 따른다. 이미지 설명은 `chat.model`을, 채널 요약과 persona 추출은 `summary.model`을 사용한다. `setting_sources=[]`로 파일시스템의 Claude Code 설정을 상속하지 않는다.
 
 ### 모델 실행
 
@@ -537,8 +507,7 @@ Codex 실행은 다음 조건을 적용한다.
 
 ### 역할 전용 도구
 
-지식 도구 중 원본 로딩, 목록, 검색은 `discord/bot/archive_reader.py`가 담당한다.
-도구 등록은 `discord/bot/archive_tools.py`, 역할 및 archive thread 노출 조건은 `discord/bot/bot.py`에서 관리한다.
+지식 도구 중 원본 로딩, 목록, 검색은 `discord/bot/archive_reader.py`가 담당한다. 도구 등록은 `discord/bot/archive_tools.py`, 역할 및 archive thread 노출 조건은 `discord/bot/bot.py`에서 관리한다.
 
 - `poll_create`
   - 입력: 질문, 선택지, 기간(시간), 복수 선택 여부
@@ -610,13 +579,8 @@ Codex 실행은 다음 조건을 적용한다.
 
 메시지 ID는 JavaScript 정수 범위를 넘으므로 문자열로 받는다.
 
-신규 조회 도구의 path는 저장소 기준 POSIX 경로이며 AGENTS.md와 raw/wiki/schema 경계 밖의 경로와 우회 표기를 거부한다.
-ref에는 40자리 commit SHA를 사용한다.
-`archive_history`의 ref는 브랜치 이름도 받는다.
-schema의 상대 경로와 `.github/` 템플릿은 위키 저장소 루트 기준이다.
-검색 파일은 UTF-8 텍스트이며 파일당 1,000,000 bytes, 일치 본문은 결과당 2,000자 한도를 적용한다.
-파일 페이지의 `next_page`로 후속 범위를 확인하며 tree 잘림, 읽지 못한 파일, 결과 생략을 전체 검색으로 표현하지 않는다.
-원본 누락은 경로를 포함한 오류이며 대체 schema를 추정하지 않는다.
+신규 조회 도구의 path는 저장소 기준 POSIX 경로이며 AGENTS.md와 raw/wiki/schema 경계 밖의 경로와 우회 표기를 거부한다. ref에는 40자리 commit SHA를 사용한다. `archive_history`의 ref는 브랜치 이름도 받는다. schema의 상대 경로와 `.github/` 템플릿은 위키 저장소 루트 기준이다.
+검색 파일은 UTF-8 텍스트이며 파일당 1,000,000 bytes, 일치 본문은 결과당 2,000자 한도를 적용한다. 파일 페이지의 `next_page`로 후속 범위를 확인하며 tree 잘림, 읽지 못한 파일, 결과 생략을 전체 검색으로 표현하지 않는다. 원본 누락은 경로를 포함한 오류이며 대체 schema를 추정하지 않는다.
 
 도구 실패는 예외를 던지지 않고 실패 사유를 도구 결과로 돌려준다.
 
@@ -653,8 +617,7 @@ Stage 도구는 외부 객체를 생성하지 않고 `discord/bot/archive_workfl
 
 `.github/workflows/` 안의 파일은 Workflows 권한이 추가로 필요하다. 이 권한은 주지 않는다.
 
-`repositories.token`은 읽을 저장소의 Contents를 Read-only로 허용한 fine-grained PAT로 발급한다.
-토큰은 환경 변수로만 `git`에 전달하며 커맨드 인자와 복제본 설정에 기록하지 않는다.
+`repositories.token`은 읽을 저장소의 Contents를 Read-only로 허용한 fine-grained PAT로 발급한다. 토큰은 환경 변수로만 `git`에 전달하며 커맨드 인자와 복제본 설정에 기록하지 않는다.
 
 ### 저장소 읽기
 
@@ -668,8 +631,7 @@ Stage 도구는 외부 객체를 생성하지 않고 `discord/bot/archive_workfl
 
 ### 파일 읽기 제한
 
-파일은 에이전트 루트의 `.attachments/`와 `.repositories/` 안에서만 읽을 수 있다.
-Claude는 훅으로, Codex는 샌드박스의 권한 프로필로 제한한다. Codex 셸에는 쓰기와 네트워크 접속도 허용하지 않는다.
+파일은 에이전트 루트의 `.attachments/`와 `.repositories/` 안에서만 읽을 수 있다. Claude는 훅으로, Codex는 샌드박스의 권한 프로필로 제한한다. Codex 셸에는 쓰기와 네트워크 접속도 허용하지 않는다.
 
 - `PreToolUse` 훅이 `Read`, `Grep`, `Glob`의 경로를 실제 경로로 풀어 두 폴더 안인지 확인한다.
 - `Grep`과 `Glob`은 경로를 생략하면 거부한다. `Glob` 패턴의 절대 경로와 `..`도 거부한다.
@@ -717,21 +679,17 @@ Bot 하나라도 Discord 접속에 실패하면 프로세스 전체가 종료된
 
 ### 발언 실패
 
-채팅 처리 중 예외가 나면 로그에 `chat handling failed`로 기록하고, 채널에는 `chat.failure_notice`만 보낸다.
-이 안내를 보내지 못해도 추가 예외를 내지 않는다.
+채팅 처리 중 예외가 나면 로그에 `chat handling failed`로 기록하고, 채널에는 `chat.failure_notice`만 보낸다. 이 안내를 보내지 못해도 추가 예외를 내지 않는다.
 
 ### 빈 응답
 
-본문과 리액션이 모두 없는 응답은 반응하지 않은 것으로 본다.
-채널에 본문을 보내지 않고 다음 화자 선택은 그대로 따른다.
-실제 도구 및 출처 기록이 있으면 본문이 없어도 해당 기록은 저장한다.
+본문과 리액션이 모두 없는 응답은 반응하지 않은 것으로 본다. 채널에 본문을 보내지 않고 다음 화자 선택은 그대로 따른다. 실제 도구 및 출처 기록이 있으면 본문이 없어도 해당 기록은 저장한다.
 
 원인을 구분할 수 있도록 SDK 결과 종류(`subtype`), 내부 턴 수, 원문 앞 200자를 `chat turn empty` 경고 로그로 기록한다.
 
 ### 대화 추적
 
-턴마다 대화 ID(`conversation`), 채널, 발언 순서, 화자, 선택한 다음 화자를 `chat turn` 로그로 기록한다.
-사용자 판단 대기를 저장한 턴은 이 로그 전에 대화를 종료한다.
+턴마다 대화 ID(`conversation`), 채널, 발언 순서, 화자, 선택한 다음 화자를 `chat turn` 로그로 기록한다. 사용자 판단 대기를 저장한 턴은 이 로그 전에 대화를 종료한다.
 
 - `chat lock wait|acquire|cancel`은 대화별 채널 락 대기, 획득, 취소를 기록한다.
 - `chat pending change`는 사용자 메시지별 pending 등록과 해제 사유를 기록한다.
@@ -746,6 +704,5 @@ Bot 하나라도 Discord 접속에 실패하면 프로세스 전체가 종료된
 
 - 운영 계정의 Claude 인증 상태와 GCP VM에서의 실제 실행 결과
 
-설치와 인증 절차는 [discord.md](discord.md)와 [discord-gcp.md](discord-gcp.md)를 따른다.
-인증 완료나 VM 정상 실행 여부는 해당 환경에서 응답과 로그로 확인한다.
+설치와 인증 절차는 [discord.md](discord.md)와 [discord-gcp.md](discord-gcp.md)를 따른다. 인증 완료나 VM 정상 실행 여부는 해당 환경에서 응답과 로그로 확인한다.
 다른 Bot과 웹훅 메시지는 대화 트리거로 처리하지 않는다.

@@ -3,7 +3,7 @@ title: Nestlab Discord Bot 설치
 description: "Discord Bot의 준비 항목, 설정 파일 작성, 실행 방법을 설명한다."
 type: document
 created: 2026-10-03
-modified: 2026-12-25
+modified: 2026-12-29
 ---
 
 # Discord Bot 설치
@@ -164,8 +164,7 @@ Bot 하나라도 접속에 실패하면 모든 Bot이 함께 종료된다.
 
 ### `chat.failure_notice` 안내가 표시됨
 
-채팅 처리 중 오류가 발생한 상태이다.
-원인 확인 커맨드는 [채팅 오류 원인](discord-debug.md#채팅-오류-원인)을 따른다.
+채팅 처리 중 오류가 발생한 상태이다. 원인 확인 커맨드는 [채팅 오류 원인](discord-debug.md#채팅-오류-원인)을 따른다.
 
 ### Codex 에이전트만 응답하지 못함
 
@@ -275,9 +274,7 @@ JSON 문법 확인 커맨드는 [설정 JSON 문법](discord-debug.md#설정-jso
 }
 ```
 
-`archive_forum_id`는 `request_channels`에도 등록한 ForumChannel이어야 한다.
-`chat_channels`에는 등록할 수 없다. 이 값을 쓰려면 `archive_repository`와 documenter 에이전트가 모두 있어야 한다.
-Bot이 시작할 때 해당 ID가 접근 가능한 ForumChannel인지 확인한다.
+`archive_forum_id`는 `request_channels`에도 등록한 ForumChannel이어야 한다. `chat_channels`에는 등록할 수 없다. 이 값을 쓰려면 `archive_repository`와 documenter 에이전트가 모두 있어야 한다. Bot이 시작할 때 해당 ID가 접근 가능한 ForumChannel인지 확인한다.
 
 `archive_repository`를 설정하지 않으면 지식 저장소 도구와 관련 안내가 모두 제외된다.
 
@@ -300,15 +297,11 @@ Bot이 시작할 때 해당 ID가 접근 가능한 ForumChannel인지 확인한�
 
 사용자는 “이 자료를 위키에 정리해줘”, “위키에서 찾아줘”, “위키 점검해줘”처럼 요청하며 schema 경로를 지정할 필요가 없다.
 
-Discord에서 사용하려면 설정된 원격 위키 저장소의 대상 브랜치에 `$repo_name/AGENTS.md`와 해당 `$repo_name/schema/` 파일이 있어야 한다.
-`$repo_name`은 `archive_repository`에 설정한 원격 저장소를 뜻한다.
-로컬 schema를 수정하거나 VM에 파일을 복사하는 것만으로 원격 원본이 갱신되지는 않는다.
-원격 반영은 별도의 승인된 저장소 변경 절차로 수행한다.
+Discord에서 사용하려면 설정된 원격 위키 저장소의 대상 브랜치에 `$repo_name/AGENTS.md`와 해당 `$repo_name/schema/` 파일이 있어야 한다. `$repo_name`은 `archive_repository`에 설정한 원격 저장소를 뜻한다. 로컬 schema를 수정하거나 VM에 파일을 복사하는 것만으로 원격 원본이 갱신되지는 않는다. 원격 반영은 별도의 승인된 저장소 변경 절차로 수행한다.
 
 ### 변경 승인
 
-일반 채널에서 시작한 조회 및 점검 요청에도 아래 1~2단계의 thread 이동은 적용한다.
-3단계 이후는 변경 작업에 적용한다.
+일반 채널에서 시작한 조회 및 점검 요청에도 아래 1~2단계의 thread 이동은 적용한다. 3단계 이후는 변경 작업에 적용한다.
 
 1. 일반 에이전트 채널에서 저장소 작업을 요청하면 documenter가 archive forum에 작업 게시글을 생성한다.
 2. 게시글의 첫 글에는 최초 사용자 요청을 기재한다. 요청에 첨부가 있으면 같은 archive thread에 복사한다.
@@ -355,8 +348,7 @@ Discord에서 사용하려면 설정된 원격 위키 저장소의 대상 브랜
 }
 ```
 
-`discord/config.json`의 최상위 키는 다음 목록만 허용한다.
-목록 밖 키가 있으면 Bot이 시작하지 않는다.
+`discord/config.json`의 최상위 키는 다음 목록만 허용한다. 목록 밖 키가 있으면 Bot이 시작하지 않는다.
 
 - `agents`, `allowed_guild_ids`, `allowed_user_ids`
 - `archive_forum_id`, `archive_repository`
@@ -505,9 +497,7 @@ Discord에서 사용하려면 설정된 원격 위키 저장소의 대상 브랜
 python -c "import sqlite3;c=sqlite3.connect('file:<프로젝트 경로>/discord/bot/memory.sqlite3?mode=ro',uri=True);[print(r) for r in c.execute('SELECT id,kind,agent,uploaded,length(content) FROM memories ORDER BY id')]"
 ```
 
-출력 한 줄이 기억 하나이고 열 순서는 `id`, `kind`, `agent`, `uploaded`, 내용 글자 수이다.
-`id`는 캐릭터가 표시하는 기억 ID와 같다.
-`uploaded`가 `1`이면 저장소에 반영된 기억이다.
+출력 한 줄이 기억 하나이고 열 순서는 `id`, `kind`, `agent`, `uploaded`, 내용 글자 수이다. `id`는 캐릭터가 표시하는 기억 ID와 같다. `uploaded`가 `1`이면 저장소에 반영된 기억이다.
 
 ```text
 (2, 'explicit', None, 0, 11)
@@ -543,12 +533,9 @@ python -c "import sqlite3;c=sqlite3.connect('file:<프로젝트 경로>/discord/
 - assistant: 한 번 알림, 반복 알림, 알림 목록, 알림 취소
 - documenter: 지식 저장소 작업 게시글 만들기, 저장소 파일 조회, 검색, 이력, Issue, 변경, PR 승인 대기 등록
 
-게시한 투표는 질문, 선택지, 기간이 대화 기록에 저장되어 다른 캐릭터도 확인할 수 있다.
-투표가 끝나면 Discord가 게시하는 결과 메시지를 director 봇이 받아 질문, 1위, 득표 수를 기록하고, director 캐릭터가 결과에 반응한다.
-봇 계정은 투표할 수 없으므로 투표는 사용자만 할 수 있다.
+게시한 투표는 질문, 선택지, 기간이 대화 기록에 저장되어 다른 캐릭터도 확인할 수 있다. 투표가 끝나면 Discord가 게시하는 결과 메시지를 director 봇이 받아 질문, 1위, 득표 수를 기록하고, director 캐릭터가 결과에 반응한다. 봇 계정은 투표할 수 없으므로 투표는 사용자만 할 수 있다.
 
-알림은 `discord/bot/reminders.json`에 저장되어 재시작해도 유지된다.
-알림 메시지는 `allowed_user_ids`의 사용자를 멘션해 푸시 알림을 발송한다. 봇이 중지되어 놓친 한 번짜리 알림은 재시작 직후 늦은 알림으로 보내고, 놓친 반복 알림 회차는 건너뛴다.
+알림은 `discord/bot/reminders.json`에 저장되어 재시작해도 유지된다. 알림 메시지는 `allowed_user_ids`의 사용자를 멘션해 푸시 알림을 발송한다. 봇이 중지되어 놓친 한 번짜리 알림은 재시작 직후 늦은 알림으로 보내고, 놓친 반복 알림 회차는 건너뛴다.
 
 캐릭터는 자기 담당이 아닌 요청을 담당 캐릭터에게 전달한다.
 
@@ -622,10 +609,7 @@ git status --short discord/config.json
   - 의미: 에이전트별 `role`, `name`, `korean_name`, `token`, `tools`, 선택으로 `model`, `effort`
 
 `allowed_user_ids`나 `allowed_guild_ids`를 비워 두면 해당 제한이 적용되지 않는다. 모든 사용자가 Bot을 사용할 수 있으므로 두 값을 모두 입력한다.
-`chat.sdk_max_turns`는 생략할 수 있으며, 생략하면 SDK 턴 상한을 두지 않는다. Codex를 사용하는 캐릭터에는 적용하지 않는다.
-값을 지정하면 1 이상의 정수여야 하며 0, 음수, 명시적인 null은 오류다.
-`chat`, `attachments`, `links`, `reminders`, `tools`의 나머지 키는 모두 필수이고 코드에 기본값이 없다.
-누락된 키가 있으면 Bot은 누락된 키를 모두 나열한 오류를 내고 시작하지 않는다. 값은 `discord/config.example.json`에 기재된 값에서 시작한다.
+`chat.sdk_max_turns`는 생략할 수 있으며, 생략하면 SDK 턴 상한을 두지 않는다. Codex를 사용하는 캐릭터에는 적용하지 않는다. 값을 지정하면 1 이상의 정수여야 하며 0, 음수, 명시적인 null은 오류다. `chat`, `attachments`, `links`, `reminders`, `tools`의 나머지 키는 모두 필수이고 코드에 기본값이 없다. 누락된 키가 있으면 Bot은 누락된 키를 모두 나열한 오류를 내고 시작하지 않는다. 값은 `discord/config.example.json`에 기재된 값에서 시작한다.
 
 | 키                                | 의미                                                                                                         |
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------ |
@@ -653,8 +637,7 @@ git status --short discord/config.json
 | `tools.channel_history_max`       | `channel_history`가 한 번에 읽는 최대 메시지 수                                                              |
 | `tools.server_channels_max`       | `server_channels`가 표시하는 최대 채널 수                                                                    |
 
-`summary`와 `memory`는 선택 절이다.
-절이나 키를 생략하면 아래 기본값을 사용하고, 지정한 숫자는 1 이상, 문자열은 비어 있지 않아야 한다.
+`summary`와 `memory`는 선택 절이다. 절이나 키를 생략하면 아래 기본값을 사용하고, 지정한 숫자는 1 이상, 문자열은 비어 있지 않아야 한다.
 
 | 키                        | 기본값                    | 의미                                                     |
 | ------------------------- | ------------------------- | -------------------------------------------------------- |
@@ -674,8 +657,7 @@ git status --short discord/config.json
 | `memory.search_max_results`        | 10     | `memory_search` 최대 결과 수                   |
 | `memory.persona_setting_max_chars` | 1000   | 시스템 프롬프트에 추가하는 캐릭터 설정 글자 수 |
 
-`chat.turn_delay_seconds`는 0 이상, `reminders.timezone_offset_hours`는 -12에서 14 사이, 나머지 숫자는 1 이상이어야 한다.
-문자열 값은 비어 있으면 안 된다.
+`chat.turn_delay_seconds`는 0 이상, `reminders.timezone_offset_hours`는 -12에서 14 사이, 나머지 숫자는 1 이상이어야 한다. 문자열 값은 비어 있으면 안 된다.
 
 에이전트는 다음 6개를 사용한다.
 
@@ -688,11 +670,9 @@ git status --short discord/config.json
 | documenter | 지식 저장소 조회와 승인 작업 준비                                                         |
 | assistant  | 알림 같은 생활형 요청                                                                     |
 
-`name`은 내부 호출 ID이고 `korean_name`은 채팅에서 사용하는 표시 이름이다.
-`name`은 `.claude/agents/<role>/AGENTS.md` frontmatter의 `name` 값과 같아야 한다.
+`name`은 내부 호출 ID이고 `korean_name`은 채팅에서 사용하는 표시 이름이다. `name`은 `.claude/agents/<role>/AGENTS.md` frontmatter의 `name` 값과 같아야 한다.
 
-`tools`는 모든 에이전트에 공통으로 주는 기본 도구 목록이다.
-도구 이름은 설정의 `agents[].tools` 값을 사용한다. 역할 전용 도구는 코드가 역할에 따라 자동으로 추가한다.
+`tools`는 모든 에이전트에 공통으로 주는 기본 도구 목록이다. 도구 이름은 설정의 `agents[].tools` 값을 사용한다. 역할 전용 도구는 코드가 역할에 따라 자동으로 추가한다.
 
 설정 키의 정확한 형식은 `discord/config.example.json`을 따른다.
 

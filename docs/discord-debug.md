@@ -3,7 +3,7 @@ title: Nestlab Discord 봇 디버그
 description: "Discord 봇의 동작과 오류 원인을 확인하는 커맨드 목록이다."
 type: document
 created: 2026-10-03
-modified: 2026-12-25
+modified: 2026-12-29
 ---
 
 # Discord 봇 디버그
@@ -54,8 +54,7 @@ chat turn conversation=... channel=... turn=3/<chat.max_turns> speaker=ricky nex
 journalctl -u discord-bot --since "1 hour ago" --no-pager | grep -E "token usage|summary"
 ```
 
-`token usage kind=chat`은 발언 호출, `kind=summary`는 채널 요약 호출이다.
-`usage`와 `total_cost_usd`는 SDK가 반환한 값이다.
+`token usage kind=chat`은 발언 호출, `kind=summary`는 채널 요약 호출이다. `usage`와 `total_cost_usd`는 SDK가 반환한 값이다.
 
 ## 채팅 오류 원인
 
@@ -151,5 +150,4 @@ python -c "import json; json.load(open('discord/config.json', encoding='utf-8'))
 - `turn_limit`: 대화의 발언 한도에 도달했다.
 - `missing_client`: 다음 화자의 Bot 클라이언트가 없다.
 
-`[[wait:user]]`를 처리한 턴은 상태 저장 후 `chat turn` 및 `chat end` 로그 전에 종료한다.
-이 경우 로그 누락만으로 오류를 판단하지 않고 `discord/bot/chat_state/<채널 ID>.json`의 `user_wait`와 실제 사용자 메시지 후 재개 여부를 확인한다.
+`[[wait:user]]`를 처리한 턴은 상태 저장 후 `chat turn` 및 `chat end` 로그 전에 종료한다. 이 경우 로그 누락만으로 오류를 판단하지 않고 `discord/bot/chat_state/<채널 ID>.json`의 `user_wait`와 실제 사용자 메시지 후 재개 여부를 확인한다.

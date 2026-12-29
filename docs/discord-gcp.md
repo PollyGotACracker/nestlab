@@ -3,7 +3,7 @@ title: Nestlab Discord 봇 GCP 배포 절차
 description: "Discord 봇을 GCP Compute Engine VM에서 실행하도록 설치하는 절차이다."
 type: document
 created: 2026-10-03
-modified: 2026-12-25
+modified: 2026-12-29
 ---
 
 # Discord 봇 GCP 배포 절차
@@ -170,8 +170,7 @@ umask 077; mkdir -p ~/.config/discord-bot
 cat > ~/.config/discord-bot/claude.env
 ```
 
-입력창에 아래 한 줄을 입력한다. `=` 뒤에 복사한 토큰을 붙여넣고 `Enter`를 누른 뒤, 새 줄에서 `Ctrl+D`를 눌러 저장한다.
-입력이 잘못된 경우 `Ctrl+C`로 중단하고 이 단계를 다시 진행한다.
+입력창에 아래 한 줄을 입력한다. `=` 뒤에 복사한 토큰을 붙여넣고 `Enter`를 누른 뒤, 새 줄에서 `Ctrl+D`를 눌러 저장한다. 입력이 잘못된 경우 `Ctrl+C`로 중단하고 이 단계를 다시 진행한다.
 
 ```text
 CLAUDE_CODE_OAUTH_TOKEN=<토큰>

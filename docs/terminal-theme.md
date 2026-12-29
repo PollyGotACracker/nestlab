@@ -3,7 +3,7 @@ title: Nestlab 터미널 테마 설치
 description: "VS Code와 Cursor에 nestlab 테마를 적용하는 절차이다."
 type: document
 created: 2026-12-22
-modified: 2026-12-28
+modified: 2026-12-29
 ---
 
 # 터미널 테마 설치
@@ -59,8 +59,7 @@ nestlab 저장소를 VS Code 또는 Cursor로 열면 터미널에 nestlab 프롬
 
 ## 다른 프로젝트 적용
 
-저장소의 터미널 설정을 VS Code와 Cursor 사용자 설정에 병합한다. [전역 설정 설치](setup.md#전역-설정-설치)를 완료한 뒤 nestlab 저장소 폴더에서 실행한다.
-macOS에서 `python` 커맨드가 없으면 `python3`로 실행한다.
+저장소의 터미널 설정을 VS Code와 Cursor 사용자 설정에 병합한다. [전역 설정 설치](setup.md#전역-설정-설치)를 완료한 뒤 nestlab 저장소 폴더에서 실행한다. macOS에서 `python` 커맨드가 없으면 `python3`로 실행한다.
 
 ```bash
 # 터미널 설정 병합
@@ -98,5 +97,4 @@ python tools/set_terminal.py install
 - `git:<브랜치>`는 git 저장소 안에서만 표시한다.
 - `exit:<코드>`는 직전 커맨드가 실패했을 때 그 종료 코드를 표시한다.
 
-터미널 탭 제목은 대기 중에는 `bash`, `claude` 또는 `codex` 실행 중에는 CLI 이름을 표시한다.
-`claude agent <이름>`, `codex agent <이름>`처럼 에이전트를 지정해 실행하면 `claude-<이름>`, `codex-<이름>`으로 표시한다.
+터미널 탭 제목은 대기 중에는 `bash`, `claude` 또는 `codex` 실행 중에는 CLI 이름을 표시한다. `claude agent <이름>`, `codex agent <이름>`처럼 에이전트를 지정해 실행하면 `claude-<이름>`, `codex-<이름>`으로 표시한다.

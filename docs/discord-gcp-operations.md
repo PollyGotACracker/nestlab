@@ -3,13 +3,12 @@ title: Nestlab Discord 봇 GCP 운영
 description: "GCP VM에 설치한 Discord 봇의 업데이트, 점검과 로컬 실행 절차이다."
 type: document
 created: 2026-10-03
-modified: 2026-12-25
+modified: 2026-12-29
 ---
 
 # Discord 봇 GCP 운영
 
-[discord-gcp.md](discord-gcp.md)로 설치한 봇의 업데이트, 점검과 로컬 실행 절차다.
-로그 확인은 [discord-debug.md](discord-debug.md)를 따른다.
+[discord-gcp.md](discord-gcp.md)로 설치한 봇의 업데이트, 점검과 로컬 실행 절차다. 로그 확인은 [discord-debug.md](discord-debug.md)를 따른다.
 
 ## 로컬 실행
 
@@ -284,8 +283,7 @@ curl -H "Metadata-Flavor: Google" \
 gcloud auth list
 ```
 
-`ACTIVE` 표시가 `discord-bot@discord-party-parrots.iam.gserviceaccount.com`에 있어야 한다.
-다른 계정이 활성화되어 있으면 `gcloud config set account <ACCOUNT>`로 바꾼다.
+`ACTIVE` 표시가 `discord-bot@discord-party-parrots.iam.gserviceaccount.com`에 있어야 한다. 다른 계정이 활성화되어 있으면 `gcloud config set account <ACCOUNT>`로 바꾼다.
 
 ### Secret과 버전
 

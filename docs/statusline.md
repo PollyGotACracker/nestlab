@@ -3,7 +3,7 @@ title: Nestlab 상태표시줄
 description: "Claude Code와 Codex 하단 상태표시줄의 지원 환경과 표시 항목을 읽는 방법이다."
 type: document
 created: 2026-12-22
-modified: 2026-12-25
+modified: 2026-12-29
 ---
 
 # 상태표시줄
@@ -52,8 +52,7 @@ Skill  ● nestlab-search 1  MCP  ● files.read 2  Plugin  -
 
 ## 에이전트 이름
 
-`agent:<이름>`은 현재 대화에 적용된 에이전트 이름이다.
-이름을 확인할 수 없으면 `agent:default`로 표시한다.
+`agent:<이름>`은 현재 대화에 적용된 에이전트 이름이다. 이름을 확인할 수 없으면 `agent:default`로 표시한다.
 
 Codex를 에이전트 지정 없이 실행하면 첫 메시지를 보낸 뒤에 이름이 표시된다.
 
