@@ -28,8 +28,8 @@ FILES = {HOME / ".bashrc", HOME / CLAUDE_HOME_NAME / "settings.json", HOME / COD
          HOME / CODEX_HOME_NAME / "rules/default.rules", *launcher_files(HOME)}
 COPY = {"cp", "copy", "copy-item", "cpi", "install", "rsync", "xcopy"}
 CONTENT = {"set-content", "add-content", "set-item", "sc", "ac", "out-file", "new-item", "ni"}
-WRITE = CHANGE_ALL | {"move-item", "move", "rename-item", "ren", "add-content", "clear-content", "set-item", "tee-object",
-                      "sc", "ac", "del", "erase", "ri", "unlink", "ln", "chmod", "robocopy"}
+WRITE = CHANGE_ALL | {"move-item", "move", "rename-item", "ren", "set-item", "tee-object", "sc", "ac",
+                      "del", "erase", "ri", "unlink", "ln", "chmod", "robocopy"}
 INTERPRETER = re.compile(r"python(?:\d+(?:\.\d+)?)?|py|node|ruby|perl")
 # 인라인 코드 옵션. `-Bc`처럼 결합한 Python 옵션을 포함한다.
 CODE_OPTION = re.compile(r"-(?:[bBdEiIOPqsSuvx]*c|e)")

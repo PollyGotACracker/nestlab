@@ -1,7 +1,7 @@
 """셸 커맨드의 와일드카드와 폴더 전체 검색이 읽는 보안 문서를 찾는다.
 
 호출자: .agents-shared/hooks/check_tool_use/sub_path.py
-입력: 커맨드, 시작 작업 위치, 보안 문서 경로 패턴, PowerShell 여부
+입력: 커맨드, 시작 작업 위치, 보안 문서 경로 패턴, PowerShell 여부, 조회 커맨드로만 이루어졌는지 여부(viewing)
 반환:
 - searched_secret은 (보안 문서 경로, 검색 도구 종류) 또는 None이다. 제한 시간을 넘기거나 변수 값을 알 수 없으면 경로가 `/`로 끝난다.
 - visible_command는 검색에서 제외하는 이름을 공백으로 바꾼 커맨드이다.
@@ -1165,10 +1165,10 @@ class TimeUp(Exception):
 
 
 # 폴더 안이나 파일 자체의 보안 문서를 (절대 경로, 폴더 기준 상대 경로)로 내보낸다. 검색 범위가 제외하는 폴더에는 들어가지 않는다.
-def secrets_in(folder: str, scope: Scope, patterns: list[str], candidate: re.Pattern, check):
+def secrets_in(folder: str, scope: Scope, patterns: list[str], candidate: re.Pattern, viewing: bool, check):
     skipped = {".git", "node_modules"} if scope.honors_ignore else {".git"}
     if os.path.isfile(folder):
-        if is_secret(norm(folder, Path(".")), patterns) or ignored_secret(folder):
+        if is_secret(norm(folder, Path(".")), patterns) or ignored_secret(folder, viewing):
             yield folder, ""
         return
     secret_folder = is_secret(folder + "/", patterns)
@@ -1189,7 +1189,7 @@ def secrets_in(folder: str, scope: Scope, patterns: list[str], candidate: re.Pat
                 if is_secret(norm(path, Path(".")), patterns):
                     yield path, os.path.relpath(path, folder).replace("\\", "/")
                     continue
-            if reads_ignored and data_file(os.path.join(current, name)):
+            if reads_ignored and data_file(os.path.join(current, name), viewing):
                 path = os.path.join(current, name)
                 repo = next(r for r in reversed(repos) if path.startswith(os.path.join(r, "")))
                 data.setdefault(repo, []).append(os.path.relpath(path, repo).replace("\\", "/"))
@@ -1215,7 +1215,7 @@ TEXT_FIRST = {"grep", "egrep", "fgrep", "rg", "findstr", "select-string", "sls",
 
 # 커맨드 인자(인라인 코드 안의 따옴표 문자열 포함)가 가리키는 git 무시 데이터 파일 표기를 반환한다. 없으면 None이다.
 # 상대 경로는 앞선 작업 위치 변경을 반영하고, 검색어와 커밋 메시지는 경로로 보지 않는다.
-def ignored_argument(command: str, start: str, powershell: bool) -> str | None:
+def ignored_argument(command: str, start: str, powershell: bool, viewing: bool = False) -> str | None:
     # 문자열 안의 현재 위치 식은 `$PWD`로 바꿔 해석한다.
     command = re.sub(r"\$\(\s*(?:\$PWD(?:\.Path)?|Get-Location|gl|pwd)\s*\)", "$PWD", command, flags=re.IGNORECASE)
     events = parse(command, powershell)
@@ -1260,13 +1260,13 @@ def ignored_argument(command: str, start: str, powershell: bool) -> str | None:
         for token in [*words[:index + 1], *texts]:
             quoted = [t for q in "'\"`" for t in re.findall(f"{q}([^{q}\r\n]+){q}", token)]
             for text in (token, token.partition("=")[2], *quoted):
-                if data_file(text) and any(ignored_secret(norm(text, Path(at))) for at in {str(base), str(start)}):
+                if data_file(text) and any(ignored_secret(norm(text, Path(at)), viewing) for at in {str(base), str(start)}):
                     return text
     return None
 
 
 # 커맨드 목록을 실행 순서로 따라가며 읽는 보안 문서를 (경로, 도구 종류)로 반환한다. 없으면 None이다.
-def find_secret(events: list, start: str, patterns: list[str], powershell: bool, check):
+def find_secret(events: list, start: str, patterns: list[str], powershell: bool, viewing: bool, check):
     commands = [e for e in events if isinstance(e, Command)]
     for order, command in enumerate(commands):
         command.order = order
@@ -1322,7 +1322,7 @@ def find_secret(events: list, start: str, patterns: list[str], powershell: bool,
                     if any(candidate.match(part) for part in full.split("/")) and is_secret(full, patterns):
                         return path, tool
                     real = os.path.realpath(os.path.join(base, path))
-                    if data_file(real) and os.path.isfile(real):
+                    if data_file(real, viewing) and os.path.isfile(real):
                         data.setdefault(os.path.dirname(real), {})[os.path.basename(real)] = path
                 for parent, names in data.items():
                     if wild:
@@ -1348,7 +1348,7 @@ def find_secret(events: list, start: str, patterns: list[str], powershell: bool,
                         return token + "/", scope.tool
                     for root in expand(token, folder, dots, recursive):
                         check()
-                        for path, rel in secrets_in(root, scope, patterns, candidate, check):
+                        for path, rel in secrets_in(root, scope, patterns, candidate, viewing, check):
                             path = shown(path, folder)
                             verdict = scope.glob(path, rel) if rel else scope.accepts(path)
                             if verdict is False or not keeps(scope, path) or not (verdict or scope.reads(rel)):
@@ -1370,7 +1370,7 @@ def find_secret(events: list, start: str, patterns: list[str], powershell: bool,
 
 # 커맨드의 와일드카드나 폴더 전체 검색이 읽는 보안 문서를 (경로, 도구 종류)로 반환한다. 없으면 None이다.
 # 분석과 파일 탐색 전체에 제한 시간 하나를 적용하고, 넘기거나 검사 오류가 나면 시작 위치를 `/`로 끝나는 표기로 반환한다.
-def searched_secret(command: str, start: str, patterns: list[str], powershell: bool = False):
+def searched_secret(command: str, start: str, patterns: list[str], powershell: bool = False, viewing: bool = False):
     deadline, result = time.monotonic() + SEARCH_SECONDS, []
     wide = (start.rstrip("/\\") + "/", "other")
 
@@ -1382,7 +1382,7 @@ def searched_secret(command: str, start: str, patterns: list[str], powershell: b
     # 판정 결과를 result에 추가한다. 제한 시간 초과와 검사 오류는 확인할 수 없는 검색으로 처리한다. 입력과 반환값은 없다.
     def work() -> None:
         try:
-            result.append(find_secret(parse(command, powershell), start, patterns, powershell, check))
+            result.append(find_secret(parse(command, powershell), start, patterns, powershell, viewing, check))
         except Exception:
             result.append(wide)
 

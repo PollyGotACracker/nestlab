@@ -100,6 +100,90 @@ class CheckToolUse(unittest.TestCase):
                     "transcript_path": ""}
             self.assertIn("보안 문서", sub_path.check_paths(call, "codex") or "")
 
+    # 설치 도구가 생성한 설정 원본은 git이 무시해도 조회를 허용하고, 같은 폴더의 다른 무시 파일과 다른 폴더의 동명 파일은 막는다.
+    def test_generated_settings(self):
+        (self.root / ".gitignore").write_text("codex/\nother/\n", encoding="utf-8")
+        for name in ("codex/config.toml", "other/config.toml"):
+            (self.root / name).parent.mkdir()
+            (self.root / name).write_text("x", encoding="utf-8")
+        with patch.object(sub_path, "GENERATED_SETTINGS", (self.root / "codex/config.toml",)):
+            self.assertIsNone(self.read("codex/config.toml"))
+            for command in ("cat codex/config.toml", "cd codex && cat config.toml", "cat codex/*.toml", "sed -n 1,5p codex/config.toml",
+                            "sed -n '1,5p' \"codex/config.toml\"",
+                            "rg --hidden --no-ignore 'x|y' codex 2>/dev/null | sort | head", "echo a; cat codex/config.toml;"):
+                with self.subTest(command=command):
+                    self.assertIsNone(self.bash(command))
+            self.assertIsNone(self.bash("Get-Content codex/config.toml | Select-String x", tool="PowerShell"))
+
+            self.assertIn("보안 문서", self.read("other/config.toml") or "")
+            (self.root / "codex/private.toml").write_text("x", encoding="utf-8")
+            for command in ("cat other/config.toml", "cat codex/private.toml", "cat codex/*.toml", "rg --hidden --no-ignore x codex"):
+                with self.subTest(command=command):
+                    self.assertIn("보안 문서", self.bash(command) or "")
+
+    # 설정 원본은 편집 도구와 조회로 확인되지 않은 커맨드를 막는다. 래퍼, 변수, 인라인 코드와 조회 뒤에 이은 쓰기도 포함한다.
+    def test_generated_settings_write(self):
+        (self.root / ".gitignore").write_text("codex/\n", encoding="utf-8")
+        (self.root / "codex").mkdir()
+        (self.root / "codex/config.toml").write_text("x", encoding="utf-8")
+        with patch.object(sub_path, "GENERATED_SETTINGS", (self.root / "codex/config.toml",)):
+            write = {"tool_name": "Write", "tool_input": {"file_path": str(self.root / "codex/config.toml"), "content": "y"},
+                     "cwd": str(self.root), "transcript_path": ""}
+            self.assertIn("설정 원본", tool_hook.check(write, "claude") or "")
+            # 차단 문구는 작업 위치를 옮긴 뒤의 실제 파일로 정한다.
+            self.assertIn("설정 원본", self.bash("cd codex && rm config.toml") or "")
+            (self.root / "sub/codex").mkdir(parents=True)
+            (self.root / "sub/codex/config.toml").write_text("x", encoding="utf-8")
+            self.assertIn("보안 문서", self.bash("cd sub && cat codex/config.toml") or "")
+            for command in ("rm codex/config.toml", "sudo rm codex/config.toml", "bash -c 'rm codex/config.toml'", "cd codex && rm config.toml",
+                            "F=codex/config.toml; rm $F", "rm codex/*", "truncate -s 0 codex/config.toml", "sed -n 1,5p -i codex/config.toml",
+                            "sed -n 1p \"-e\" 'w codex/config.toml' codex/config.toml",
+                            "sort a.md -o codex/config.toml", "echo y > codex/config.toml", "cat a.md >& codex/config.toml",
+                            "rg --pre rm x codex/config.toml", "cat a.md > codex/config.toml",
+                            "cat codex/config.toml; rm codex/config.toml", "cat codex/config.toml | xargs rm",
+                            "python -c \"open('codex/config.toml', 'w')\"", "sed -n 1p -e 'w codex/config.toml' codex/config.toml",
+                            "cat codex/config.toml; echo 'rm codex/config.toml' | sh", "GIT_EXTERNAL_DIFF=rm git diff codex/config.toml",
+                            "rg --hostname-bin ./x.sh x codex/config.toml", "echo \"$(rm codex/config.toml)\""):
+                with self.subTest(command=command):
+                    self.assertIsNotNone(self.bash(command))
+            for command in ("Copy-Item a.md codex/config.toml", "del codex/config.toml", "Get-Content a.md | Tee-Object codex/config.toml",
+                            "$x = Get-Item codex/config.toml; $x.Delete()", "echo (Get-Item codex/config.toml).Delete()",
+                            "Get-Item codex/config.toml | Select-Object {$_.Delete()}",
+                            r'gc codex/config.toml; echo "a\"; ri codex/config.toml; echo \""'):
+                with self.subTest(command=command):
+                    self.assertIsNotNone(self.bash(command, tool="PowerShell"))
+
+    # 전역 설정 폴더는 파일을 직접 수정하는 커맨드를 막고 조회를 허용한다.
+    def test_global_settings_in_place(self):
+        for command in ("sed -i s/x/y/ ~/.codex/config.toml", "sed --in-place s/x/y/ ~/.codex/config.toml",
+                        "perl -pi -e s/x/y/ ~/.codex/config.toml"):
+            with self.subTest(command=command):
+                self.assertIn("쓸 수 없습니다", self.bash(command) or "")
+        for command in ("sed -n 1,5p ~/.codex/config.toml", "perl -Mstrict -ne 'print' ~/.codex/config.toml"):
+            with self.subTest(command=command):
+                self.assertIsNone(self.bash(command))
+
+    # 설정 원본의 예외는 훅 프로세스의 작업 위치를 기준으로 한 동명 파일과 폴더 링크로 연결된 다른 무시 파일에 적용하지 않는다.
+    def test_generated_settings_bypass(self):
+        (self.root / ".gitignore").write_text("*.toml\n", encoding="utf-8")
+        for name in ("codex/config.toml", "real/main.toml"):
+            (self.root / name).parent.mkdir()
+            (self.root / name).write_text("x", encoding="utf-8")
+        with patch.object(sub_path, "GENERATED_SETTINGS", (Path.cwd() / "codex/config.toml",)):
+            for command in ("cat codex/config.toml", "rg --no-ignore x codex"):
+                with self.subTest(command=command):
+                    self.assertIn("보안 문서", self.bash(command) or "")
+
+        if os.name == "nt":
+            import _winapi
+            _winapi.CreateJunction(str(self.root / "real"), str(self.root / "link"))
+        else:
+            (self.root / "link").symlink_to(self.root / "real")
+        with patch.object(sub_path, "GENERATED_SETTINGS", (self.root / "link/main.toml",)):
+            for command in ("grep -r x link", "rg -uuu x link", "cat link/main.toml"):
+                with self.subTest(command=command):
+                    self.assertIn("보안 문서", self.bash(command) or "")
+
     # 사용자 설정 오류에는 설정 원본을 적용하고 명시한 빈 목록은 유지한다.
     def test_secret_settings_fallback(self):
         base = self.root / "base.json"

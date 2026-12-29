@@ -25,7 +25,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from sub_call import WORKTREE_LINE, refute_mode
-from sub_paths import (BUNDLE, CLAUDE_HOME_NAME, CLAUDE_SETTINGS_EXAMPLE, CODEX_HOME_NAME, INCIDENT_DIR,
+from sub_paths import (BUNDLE, CLAUDE_HOME_NAME, CLAUDE_SETTINGS_EXAMPLE, CODEX_HOME_NAME, GENERATED_SETTINGS, INCIDENT_DIR,
                        LOCAL_SETTINGS as LOCAL_SETTINGS_FILE, ROOT, SKILL_DIR, TASK_REL, WIKI_SKILL as WIKI_SKILL_FILE)
 from sub_write import (QUOTED, REASON_CD, REDIRECT, RETRY, SHELLS, bash_command, command_parts, is_write_bash, scripts, targets,
                        without_heredoc)
@@ -39,6 +39,18 @@ GLOBAL = (HOME / CLAUDE_HOME_NAME, HOME / CODEX_HOME_NAME)
 READ_STAGE = (r"\s*(?:cat|head|tail|ls|wc|grep|diff|type|get-content|get-item|get-childitem|test-path|select-string)(?=\s|$)"
               r"[^;&|\x60<>\n()]*(?:2>\s*(?:/dev/null|\$null)\s*)?")
 READ_BUNDLE = re.compile(rf"{READ_STAGE}(?:\|{READ_STAGE})*", re.I)
+# 설치 도구가 생성한 설정 원본의 접근을 허용하는 조회 커맨드. 파일에 쓰는 옵션이 있는 커맨드는 VIEW_STAGE에 허용할 인자를 따로 지정한다.
+VIEW_NAMES = (r"cat|head|tail|ls|dir|wc|stat|grep|rg|findstr|diff|cmp|jq|cut|tr|type|echo|true|cd|get-content|gc|get-item|gi|get-childitem|gci"
+              r"|test-path|select-string|sls|select-object|measure-object|git (?:status|ls-files|check-ignore)")
+# 변수, 치환, 블록과 파일 리다이렉트를 제외한 인자
+VIEW_ARGS = (r"(?=\s|$)(?:" r"'[^'\r\n]*'" r'|"(?:[^"$\x60\\\r\n]|\\[^"$\x60\r\n])*"' r"|\\(?!['\"\r\n])" r"|[^;&|\x60<>(){}$'\"\\\r\n]"
+             r"|2>(?:&1|\s*/dev/null|\s*\$null)(?=[\s;|&]|$))*")
+VIEW_STAGE = (rf"\s*(?:(?:{VIEW_NAMES}){VIEW_ARGS}" r"|(?:sort|uniq)(?: +-[bcdfghinrsuv]+)* *"
+              r"|sed +-n +(?:[\d,]+p|'[\d,$]+p'|\"[\d,]+p\")"
+              r"(?: +(?:'[\w./~:*][^'\r\n]*'|\"[\w./~:*][^\"$\x60\\\r\n]*\"|[\w./~:*][^\s;&|\x60<>(){}$'\"]*))* *)")
+VIEW = re.compile(rf"{VIEW_STAGE}(?:(?:&&|\|\||[;|]|\r?\n){VIEW_STAGE})*", re.I)
+# rg가 다른 프로그램을 실행하는 옵션과 PowerShell의 `--%`, PowerShell이 따옴표로 해석하는 문자
+VIEW_ESCAPE = re.compile(r"--(?:pre(?!tty)|hostname-bin|%)|[\u2018-\u201f]")
 SETTINGS = HOME / CLAUDE_HOME_NAME / "settings.json"
 TEMP = Path(tempfile.gettempdir())
 LOCAL_SETTINGS = LOCAL_SETTINGS_FILE
@@ -75,16 +87,30 @@ def secret_patterns() -> list[str] | None:
     return None
 
 
-# git이 무시하는 설정 및 데이터 파일은 어느 저장소에서든 보안 문서로 본다. 의존 패키지와 빌드 결과 폴더는 제외한다.
+# git이 무시하는 설정 및 데이터 파일은 어느 저장소에서든 보안 문서로 본다.
+# 의존 패키지와 빌드 결과 폴더, 설치 도구가 생성한 설정 원본의 조회는 제외한다.
 IGNORED_SECRET_SUFFIXES = (".json", ".jsonl", ".toml", ".yaml", ".yml", ".ini", ".conf", ".txt", ".csv", ".sqlite", ".sqlite3", ".db",
                            ".bak")
 GENERATED_DIRS = {"node_modules", ".venv", "venv", "dist", "build", "__pycache__", ".next"}
 
 
+# 절대 경로가 설치 도구가 생성한 설정 원본이면 True이다. 상대 경로와 링크를 거쳐 다른 파일을 가리키는 경로는 False이다.
+def generated_setting(path: str) -> bool:
+    given = norm(path, Path("."))
+    return given in map(folded, GENERATED_SETTINGS) and norm(os.path.realpath(path), Path(".")) == given
+
+
+# 파일을 바꾸거나 다른 프로그램을 실행하지 않는 조회 커맨드로만 이루어진 커맨드이면 True이다.
+def views_only(command: str) -> bool:
+    return bool(VIEW.fullmatch(command.strip(" \t\r\n;"))) and not VIEW_ESCAPE.search(re.sub(r"['\"\\]", "", command))
+
+
 # git에 무시 여부를 물을 대상(설정 및 데이터 형식이며 의존 패키지와 빌드 결과 폴더 밖)이면 True이다.
-def data_file(path: str) -> bool:
+# 파일을 바꾸지 않는 조회(viewing)이면 설치 도구가 생성한 설정 원본은 False이다.
+def data_file(path: str, viewing: bool = False) -> bool:
     real = Path(path)
-    return real.suffix.lower() in IGNORED_SECRET_SUFFIXES and not GENERATED_DIRS & set(real.parts)
+    return (real.suffix.lower() in IGNORED_SECRET_SUFFIXES and not GENERATED_DIRS & set(real.parts)
+            and not (viewing and generated_setting(path)))
 
 
 # git 실행 실패로 무시 여부를 확인하지 못한 상태이다. 접근을 허용하지 않도록 호출한 검사까지 전달한다.
@@ -93,9 +119,9 @@ class GitCheckError(Exception):
 
 
 # path가 그 파일이 속한 저장소에서 무시되는 설정 및 데이터 파일이면 True이다. 파일이 없거나 저장소 밖이면 False이다.
-def ignored_secret(path: str) -> bool:
+def ignored_secret(path: str, viewing: bool = False) -> bool:
     real = Path(os.path.realpath(path))  # git에는 디스크의 대소문자 표기를 전달한다.
-    return data_file(str(real)) and real.is_file() and git_ignored(real)
+    return data_file(str(real), viewing) and real.is_file() and git_ignored(real)
 
 
 # 파일이나 폴더가 속한 저장소에서 무시되면 True, 저장소 밖이면 False이다. git을 실행하지 못하면 GitCheckError를 발생시킨다.
@@ -359,11 +385,14 @@ def command_paths(command: str) -> list[tuple[str, bool, int]]:
     return out
 
 
-CHANGE_ALL = {"rm", "rmdir", "mv", "mkdir", "touch", "tee", "set-content", "out-file", "new-item", "remove-item"}
+CHANGE_ALL = {"rm", "rmdir", "mv", "mkdir", "touch", "tee", "set-content", "add-content", "clear-content", "out-file", "new-item",
+              "remove-item"}
+# sed와 perl의 파일 직접 수정 옵션(e.g. `-Ei`, `-pi`)
+IN_PLACE = {"sed": re.compile(r"-[A-Za-z]*i|--in-place"), "perl": re.compile(r"-[0-9a-z]*i")}
 SEGMENT = re.compile(r"[;&|\n]+")
 
 
-# 커맨드 안에서 내용이 바뀌는 경로 토큰 집합이다. 리다이렉트 대상, rm 및 mv 등의 모든 인자, cp의 마지막 인자이다.
+# 커맨드 안에서 내용이 바뀌는 경로 토큰 집합이다. 리다이렉트 대상, rm 및 mv 등과 파일을 직접 수정하는 sed, perl의 모든 인자, cp의 마지막 인자이다.
 def changed_tokens(command: str, *, redirects_only: bool = False) -> set[str]:
     out = set()
     # 따옴표 문자열은 자리표시자로 바꿔 안의 `>`와 구분자를 리다이렉트와 하위 커맨드로 보지 않고, 결과에서 복원한다.
@@ -380,7 +409,7 @@ def changed_tokens(command: str, *, redirects_only: bool = False) -> set[str]:
         words = [t.strip("\"'") for t in TOKEN.findall(part)]
         args = [w for w in words[1:] if not w.startswith("-") and not REDIRECT.match(w)]
         cmd = words[0].lower() if words else ""
-        if cmd in CHANGE_ALL:
+        if cmd in CHANGE_ALL or (cmd in IN_PLACE and any(IN_PLACE[cmd].match(w) for w in words[1:])):
             out.update(args)
         elif cmd == "cp" and args:
             out.add(args[-1])
@@ -415,6 +444,8 @@ REASON_SKILL_LINK = "{token}은 스킬 밖을 가리키는 링크입니다. " + 
 REASON_SKILL_WRITE = "{token}은 외부 스킬이므로 읽기만 할 수 있습니다. " + RETRY
 REASON_WIKI_LINK = "{token}은 위키 저장소 밖을 가리키는 링크입니다. " + RETRY
 REASON_OUTSIDE = "{token}은 세션 경로 밖입니다. " + RETRY
+REASON_GENERATED = ("{token}은 설치 도구가 생성하는 설정 원본이므로 `cat`, `rg` 등 조회 커맨드로만 읽을 수 있습니다. "
+                    "값을 바꾸려면 같은 폴더의 예시 파일을 수정하십시오.")
 REASON_GLOBAL_WRITE = "{token}은 ~/.claude 또는 ~/.codex 안이므로 쓸 수 없습니다. " + RETRY
 REASON_SUB_OUTSIDE = "{token}은 서브에이전트가 접근할 수 없는 경로입니다. " + RETRY
 REASON_SUB_DOC = "{token} 대신 입력 문서 {doc} 또는 그 작업 폴더 밖 경로를 지정하십시오. " + RETRY
@@ -507,16 +538,25 @@ def check_paths(data: dict, runner: str) -> str | None:
         # 검색에서 제외하는 이름은 읽는 대상이 아니므로 지우고 판정한다.
         visible = visible_command(command, name == "PowerShell")
         hit = secret_text(visible, patterns, cwd)
+        if hit:
+            return REASON_SECRET.format(token=hit)
+        viewing = views_only(command)
+
         # 인자로 지정한 이름 목록 밖의 git 무시 파일을 확인한다. heredoc 본문의 따옴표 문자열도 대상이다.
-        workdir = (data.get("tool_input") or {}).get("workdir")
-        hit = hit or ignored_argument(visible, norm(str(workdir), cwd) if workdir else str(cwd), name == "PowerShell")
-        if not hit and "<<" in visible:
+        def ignored(viewing: bool) -> str | None:
+            workdir = (data.get("tool_input") or {}).get("workdir")
+            found = ignored_argument(visible, norm(str(workdir), cwd) if workdir else str(cwd), name == "PowerShell", viewing)
+            if found or "<<" not in visible:
+                return found
             bodies = re.findall(r"'([^'\r\n]+)'", visible) + re.findall(r'"([^"\r\n]+)"', visible)
             # 앞선 `cd`로 옮긴 위치도 기준으로 삼는다.
             bases = [str(cwd), *(norm(d.strip("'\""), cwd) for d in re.findall(r"\bcd\s+('[^']*'|\"[^\"]*\"|[^\s;&|]+)", visible))]
-            hit = next((t for t in bodies if data_file(t) and any(ignored_secret(norm(t, b)) for b in bases)), None)
+            return next((t for t in bodies if data_file(t) and any(ignored_secret(norm(t, b), viewing) for b in bases)), None)
+
+        hit = ignored(viewing)
         if hit:
-            return REASON_SECRET.format(token=hit)
+            # 조회로 판정하면 통과하는 호출은 설정 원본의 조회 방법을 안내한다.
+            return (REASON_SECRET if viewing or ignored(True) else REASON_GENERATED).format(token=hit)
         reason = move_reason(command, data, cwd, project, patterns, allowed, worktree)
         if reason:
             return reason
@@ -567,8 +607,13 @@ def check_paths(data: dict, runner: str) -> str | None:
     wiki = archive_root()
     for path, token, looks in dict.fromkeys(items):
         real = norm(os.path.realpath(path), cwd)
+        changes = token in changed if name in SHELLS else write
+        if is_secret(path, patterns) or is_secret(real, patterns):
+            return REASON_SECRET.format(token=token)
+        if changes and generated_setting(real):
+            return REASON_GENERATED.format(token=token)
         # 셸 커맨드의 git 무시 파일은 인자 검사와 검색 검사가 판정한다.
-        if is_secret(path, patterns) or is_secret(real, patterns) or (name not in SHELLS and ignored_secret(path)):
+        if name not in SHELLS and ignored_secret(path, viewing=not write):
             return REASON_SECRET.format(token=token)
         # 설치된 스킬은 역할과 관계없이 해당 스킬 폴더 안을 읽는다.
         skill = next(((base, target) for base, target in reversed(skills)
@@ -580,8 +625,9 @@ def check_paths(data: dict, runner: str) -> str | None:
                 return REASON_SKILL_WRITE.format(token=token)
             continue
         # 설정 파일과 hook을 실행하는 Python 인터프리터는 쓰기가 아닌 커맨드에서 경로 위치와 관계없이 허용한다.
-        if not write and any(real == norm(os.path.realpath(p), cwd)
-                             for p in (HOME / CODEX_HOME_NAME / "config.toml", SETTINGS, LOCAL_SETTINGS, WIKI_SKILL, Path(sys.executable))):
+        if not write and not changes and any(
+                real == norm(os.path.realpath(p), cwd)
+                for p in (HOME / CODEX_HOME_NAME / "config.toml", SETTINGS, LOCAL_SETTINGS, WIKI_SKILL, Path(sys.executable))):
             continue
         # 사건 문서 폴더는 어느 저장소 세션이든 읽고 쓸 수 있다. 위키 저장소는 설정의 보관 폴더 안에서 읽고 쓸 수 있고 링크 탈출은 막는다.
         if in_incident(path):
@@ -620,23 +666,25 @@ def check_paths(data: dict, runner: str) -> str | None:
             if project == ROOT or ((project / ".git").is_file() and origin(project) == ROOT):
                 continue
         if any(inside(path, g) for g in GLOBAL):  # 읽기는 허용하고 쓰기는 승인 턴에도 차단한다.
-            if token in changed if name in SHELLS else write:
+            if changes:
                 return REASON_GLOBAL_WRITE.format(token=token)
             continue
         return REASON_OUTSIDE.format(token=token)
 
     # 와일드카드와 폴더 전체 검색이 실제로 읽는 보안 문서를 확인한다. Grep의 glob은 무시 파일도 읽으므로 같은 rg 검색으로 판정한다.
     glob_filter = str((data.get("tool_input") or {}).get("glob") or "") if name == "Grep" else ""
-    found = searched_secret(command, start, patterns, name == "PowerShell") if name in SHELLS else None
+    found = searched_secret(command, start, patterns, name == "PowerShell", viewing) if name in SHELLS else None
     wanted = [g for g in re.split(r"[\s,]+(?![^{]*\})", glob_filter) if g]
     # 포함 glob이 있거나 무시된 폴더를 직접 지정한 Grep은 무시 파일을 읽는다.
     ignored_root = name == "Grep" and os.path.isdir(items[0][0]) and git_ignored(Path(os.path.realpath(items[0][0])))
     if ignored_root or any(not g.startswith("!") for g in wanted):
         from sub_search import searched_secret as searched_glob
         globs = " ".join(f"--glob={shlex.quote(g)}" for g in wanted)
-        found = searched_glob(f"rg --hidden {globs} -- x {shlex.quote(items[0][0])}", str(cwd), patterns)
+        found = searched_glob(f"rg --hidden {globs} -- x {shlex.quote(items[0][0])}", str(cwd), patterns, viewing=True)
     if found:
         path, tool = found
+        if name in SHELLS and not viewing and not path.endswith("/") and not searched_secret(command, start, patterns, name == "PowerShell", True):
+            return REASON_GENERATED.format(token=path)
         return (REASON_SEARCH_WIDE if path.endswith("/") else REASON_SEARCH).format(token=path, guide=SEARCH_GUIDES[tool])
     return None
 

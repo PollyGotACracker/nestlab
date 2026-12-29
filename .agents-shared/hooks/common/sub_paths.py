@@ -33,6 +33,8 @@ AGENT_DIR = ROOT / ".claude" / "agents"
 LOG_DIR = ROOT / ".agent-logs"
 INCIDENT_DIR = LOG_DIR / "incident"
 LOCAL_SETTINGS = SETTINGS_DIR / "wiki-root"
+# Hooks 설치 도구가 예시 파일에서 생성하는 설정 원본이다.
+GENERATED_SETTINGS = (SETTINGS_DIR / "claude" / "settings.json", SETTINGS_DIR / "codex" / "config.toml")
 WIKI_SKILL = SKILL_DIR / "wiki" / "SKILL.md"
 MANAGE_WORKTREE = SHARED_DIR / "tools" / "manage_task_worktree.py"
 

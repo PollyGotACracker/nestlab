@@ -24,8 +24,8 @@ ROOT = Path(__file__).resolve().parents[1]
 SETTINGS = paths.SETTINGS_DIR
 BASHRC = Path.home() / ".bashrc"
 # 예제 파일에서 만들 실제 설정 파일이다.
-FILLED = [("claude/settings.example.json", "claude/settings.json"),
-          ("codex/config.example.toml", "codex/config.toml")]
+FILLED = [(f"{path.parent.name}/{path.stem}.example{path.suffix}", f"{path.parent.name}/{path.name}")
+          for path in paths.GENERATED_SETTINGS]
 # 홈 폴더 기준 hook 설치 폴더와 그 폴더에 복사하는 저장소 항목이다.
 BUNDLE = paths.BUNDLE
 BUNDLE_ITEMS = (paths.HOOK_REL, "tools", paths.TOOL_REL, f"{paths.SHARED_NAME}/templates",
