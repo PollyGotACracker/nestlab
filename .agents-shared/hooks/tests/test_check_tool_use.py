@@ -51,6 +51,21 @@ class CheckToolUse(unittest.TestCase):
         data = {"tool_name": "Read", "tool_input": {"file_path": str(self.root / name)}, "cwd": str(self.root), "transcript_path": ""}
         return tool_hook.check(data, "claude")
 
+    # git 실행에 실패하면 무시 여부를 확인할 수 없는 설정 및 데이터 파일과 폴더 검색은 막고, 그 밖의 파일은 허용한다.
+    def test_ignored_check_without_git(self):
+        for name in ("private.yaml", "a.py"):
+            (self.root / name).write_text("x", encoding="utf-8")
+        read = {"tool_name": "Read", "tool_input": {"file_path": str(self.root / "private.yaml")}}
+        failure = subprocess.TimeoutExpired("git", 5)
+        with patch.object(sub_path.subprocess, "run", side_effect=failure):
+            for runner in ("claude", "codex"):
+                self.assertEqual(self.pre("", runner, **read)[0], "deny")
+                for command in ("cat private.yaml", "grep -r x ."):
+                    with self.subTest(command=command, runner=runner):
+                        self.assertEqual(self.pre(command, runner)[0], "deny")
+                self.assertEqual(self.pre("cat a.py", runner), (None, ""))
+        self.assertEqual(self.pre("", **read), (None, ""))
+
     # git이 무시하는 설정 및 데이터 파일은 이름 목록에 없어도 막고, 추적 파일, 다른 형식과 의존 패키지 폴더는 허용한다.
     def test_ignored_data_files(self):
         (self.root / ".gitignore").write_text("private.yaml\nnotes.md\nnode_modules/\n", encoding="utf-8")

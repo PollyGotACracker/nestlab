@@ -20,7 +20,7 @@ from sub_commit import commit_reason, is_commit
 from sub_docs import project_root, section
 from sub_input import check_input, research_retry_reason, send_message_reason
 from sub_role import director_main, main_session, resolve_role, project_session
-from sub_path import check_paths
+from sub_path import GitCheckError, check_paths
 from sub_scope import check_write
 from sub_question import WAITING_HEAD, check_question, waiting_messages
 from sub_session import QUESTION_TOOLS, read_session, session_path, turn, user_messages
@@ -196,6 +196,7 @@ def prompts(data: dict) -> bool:
 REASON_ASK = "사용자 승인이 필요한 커맨드입니다."
 
 
+REASON_GIT = "git이 무시하는 파일인지 확인하지 못해 접근을 차단했습니다. " + RETRY
 REASON_ERROR = "쓰기 도구 검사 중 오류가 발생하여 쓰기를 차단하였습니다. " + RETRY
 
 # 쓰기 도구이거나 쓰기로 판정된 Bash 호출이면 True를 반환한다.
@@ -219,7 +220,7 @@ def main() -> int:
     parser.add_argument("--runner", choices=("claude", "codex"), required=True)
     runner = parser.parse_args().runner
 
-    # 입력을 읽지 못하면 통과하고, 검사 오류는 쓰기 호출만 deny한다.
+    # 입력을 읽지 못하면 통과한다. git 무시 여부를 확인하지 못한 호출은 deny하고, 그 밖의 검사 오류는 쓰기 호출만 deny한다.
     try:
         data = json.load(sys.stdin)
     except Exception:
@@ -227,6 +228,9 @@ def main() -> int:
     try:
         reason = check(data, runner)
         ask = runner == "claude" and not reason and prompts(data)
+    except GitCheckError:
+        json.dump(deny(REASON_GIT), sys.stdout, ensure_ascii=False)
+        return 0
     except Exception:
         if is_write_call(data):
             json.dump(deny(REASON_ERROR), sys.stdout, ensure_ascii=False)

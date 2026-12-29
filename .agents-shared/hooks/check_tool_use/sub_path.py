@@ -87,19 +87,24 @@ def data_file(path: str) -> bool:
     return real.suffix.lower() in IGNORED_SECRET_SUFFIXES and not GENERATED_DIRS & set(real.parts)
 
 
+# git 실행 실패로 무시 여부를 확인하지 못한 상태이다. 접근을 허용하지 않도록 호출한 검사까지 전달한다.
+class GitCheckError(Exception):
+    pass
+
+
 # path가 그 파일이 속한 저장소에서 무시되는 설정 및 데이터 파일이면 True이다. 파일이 없거나 저장소 밖이면 False이다.
 def ignored_secret(path: str) -> bool:
     real = Path(os.path.realpath(path))  # git에는 디스크의 대소문자 표기를 전달한다.
     return data_file(str(real)) and real.is_file() and git_ignored(real)
 
 
-# 파일이나 폴더가 속한 저장소에서 무시되면 True이다. 저장소 밖이거나 git이 실패하면 False이다.
+# 파일이나 폴더가 속한 저장소에서 무시되면 True, 저장소 밖이면 False이다. git을 실행하지 못하면 GitCheckError를 발생시킨다.
 def git_ignored(real: Path) -> bool:
     try:
         done = subprocess.run(["git", "-C", str(real.parent), "check-ignore", "-q", "--", real.name],
                               capture_output=True, timeout=5)
-    except (OSError, subprocess.SubprocessError):
-        return False
+    except (OSError, subprocess.SubprocessError) as error:
+        raise GitCheckError from error
     return done.returncode == 0
 
 
@@ -653,8 +658,8 @@ def ignored_paths(root: Path, rels: list[str], tracked: bool = False, rule_file:
         done = subprocess.run(["git", "-C", str(root), *config, "check-ignore", "-z", "--stdin", *(["--no-index"] if tracked else [])],
                               input="".join(f"{rel}\0" for rel in rels),
                               capture_output=True, text=True, encoding="utf-8", timeout=5)
-    except (OSError, subprocess.SubprocessError):
-        return set()
+    except (OSError, subprocess.SubprocessError) as error:
+        raise GitCheckError from error
     return set(done.stdout.split("\0"))
 
 
@@ -696,5 +701,9 @@ def source_leak(text: str, data: dict, root: Path) -> str | None:
         if line and (rel_path.startswith(TASK_REL + "/") or bare):
             return token
         inner.append((rel_path, token))
-    ignored = ignored_paths(base, [r for r, _ in inner])
+    # 출처 표기 검사는 파일에 접근하지 않으므로 git을 실행하지 못하면 무시 파일 대조만 건너뛴다.
+    try:
+        ignored = ignored_paths(base, [r for r, _ in inner])
+    except GitCheckError:
+        ignored = set()
     return next((t for r, t in inner if r in ignored), None)
