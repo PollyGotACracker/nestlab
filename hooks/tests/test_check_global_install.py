@@ -6,6 +6,7 @@ import tempfile
 import tomllib
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "hooks"))
@@ -127,6 +128,10 @@ class GlobalInstallTest(unittest.TestCase):
                 self.assertTrue(guard.blocked({**data, "cwd": str(ROOT / "tools")}), name)
                 self.assertFalse(guard.blocked({**data, "cwd": str(other)}), name)
             self.assertFalse(guard.blocked({"cwd": str(ROOT), "tool_name": "Read", "tool_input": {"file_path": path}}))
+        # git으로 저장소 루트를 찾지 못해도 하위 폴더의 설치 호출을 차단한다.
+        with patch.object(guard, "project_root", side_effect=Path):
+            self.assertTrue(guard.blocked({"cwd": str(ROOT / "tools"), "tool_name": "Bash",
+                                           "tool_input": {"command": "python set_hooks.py install"}}))
 
     # 두 프로젝트 설정의 진입점과 실제 표준 입출력을 확인한다.
     def test_pre_tool_use(self):

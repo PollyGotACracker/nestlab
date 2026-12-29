@@ -117,12 +117,14 @@ def shell_install(command: str, cwd: Path, powershell: bool) -> bool:
     return False
 
 
-# 현재 저장소와 같은 Git 원본을 사용하는 worktree에서만 전역 설치 여부를 판정한다.
+# 현재 저장소 폴더 안과 같은 Git 원본을 사용하는 worktree에서만 전역 설치 여부를 판정한다.
 def blocked(data: dict) -> bool:
     cwd = Path(data.get("cwd") or ".").resolve()
-    project = project_root(cwd)
-    if project != ROOT and not ((project / ".git").is_file() and origin(project) == ROOT):
-        return False
+    # git 실행에 실패해도 저장소 폴더 안의 호출은 검사한다.
+    if not cwd.is_relative_to(ROOT):
+        project = project_root(cwd)
+        if not ((project / ".git").is_file() and origin(project) == ROOT):
+            return False
     if data.get("tool_name") in SHELLS:
         base = cwd / ((data.get("tool_input") or {}).get("workdir") or ".")
         return shell_install(bash_command(data), base, os.name == "nt" or data["tool_name"] == "PowerShell")
