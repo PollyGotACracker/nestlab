@@ -11,7 +11,7 @@ readonly: false
 sandbox_mode: "workspace-write"
 type: instruction
 created: 2026-10-03
-modified: 2026-12-24
+modified: 2026-12-29
 ---
 
 # Documenter 지침
@@ -34,9 +34,7 @@ modified: 2026-12-24
 
 ## 서브에이전트 작업
 
-메인에이전트가 배정 요청이나 구현 문서의 배정 범위에 별도 격리를 지정한 경우에만
-Codex에서 `git worktree add <경로>`로 작업 디렉터리를 생성하고 그 경로에서 작업한다.
-재배정 시에는 기존 작업 디렉터리를 사용한다.
+메인에이전트가 배정 요청이나 구현 문서의 배정 범위에 별도 격리를 지정한 경우에만 Codex에서 `git worktree add <경로>`로 작업 디렉터리를 생성하고 그 경로에서 작업한다. 재배정 시에는 기존 작업 디렉터리를 사용한다.
 
 ### 문서 작성 절차
 
