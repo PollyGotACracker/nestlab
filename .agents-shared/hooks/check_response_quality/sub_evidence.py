@@ -8,7 +8,7 @@ PASS = re.compile(r"(?:테스트|검증|pytest|unittest)[^.!?\n|]{0,32}(?:통과
 REQUEST = re.compile(r"수정|변경|구현|고쳐|삭제|실행|테스트|검증")
 PLAN = re.compile(r"(?:수정|변경|구현|삭제|실행|테스트|검증|확인)(?:하겠습니다|할게요|해 보겠습니다)[.!~]*$")
 # 테스트 실행 커맨드와 결과
-TEST = re.compile(r"(?:^|[;&|\n]\s*)(?:(?:python[\d.]*\s+(?:-\S+\s+)*-m\s+)?(?:pytest|unittest|npm (?:run )?test|cargo test|go test|dotnet test|jest|vitest)\b"
+TEST = re.compile(r"(?:^|[;&|\n]\s*)(?:(?:(?:python[\d.]*|py)\s+(?:-[XW]\s+\S+\s+|-\S+\s+)*-m\s+)?(?:pytest|unittest|npm (?:run )?test|cargo test|go test|dotnet test|jest|vitest)\b"
                   # 폴더명이나 파일명에 test가 있는 스크립트의 직접 실행
                   r"""|(?:python[\d.]*|py|node)(?:\s+-[XW]\s+\S+|\s+-\S+)*\s+["']?(?=[^\s"';&|]*(?<![a-z])test)[^\s"';&|]+\.(?:py|[cm]?js)\b)""",
                   re.I)
@@ -16,7 +16,7 @@ EXIT = re.compile(r'(?:Exit code:?\s*|Process exited with code |"exit_code"\s*:\
 FAILED = re.compile(r"^FAILED\b|\b[1-9]\d* (?:failed|errors?)\b|FAILED \((?:failures|errors)=|Script (?:error|failed)|Failed to apply patch", re.I | re.M)
 PENDING = re.compile(r"running with (?:session|cell) ID|\"session_id\"\s*:\s*\d+", re.I)
 PASSED = re.compile(r"^OK(?:\s+\(.*\))?\r?$|\b[1-9]\d* passed\b|^PASS\b", re.I | re.M)
-NO_TEST = "이번 턴에 테스트 성공을 뒷받침하는 실행 결과가 없습니다. 테스트를 실행하거나 실제 검증 상태를 보고하십시오."
+NO_TEST = "테스트 성공을 뒷받침하는 실행 결과를 찾지 못했습니다. 이번 턴에 이미 실행했으면 이 메시지를 무시하고, 실행하지 않았으면 실제 검증 상태를 보고하십시오."
 FAILED_TEST = "테스트 실패 기록과 통과 보고가 일치하지 않습니다. 실패 원인을 수정하고 재검증하거나 실패 범위를 보고하십시오."
 
 

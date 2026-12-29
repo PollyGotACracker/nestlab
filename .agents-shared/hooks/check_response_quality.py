@@ -85,14 +85,19 @@ SELF_REF = re.compile(r"죄송|제가|저는|저의|(?<![가-힣])제 |하신|�
 # 도구와 코드가 주어인 문장: 코드 동작 설명, hook 차단 사유를 옮겨 적은 문장
 HOOK_SUBJECT = re.compile(r"(?:차단 사유|hook 사유|Stop 사유|hook이|훅이|차단되어|차단돼|거부되어|막혀)")
 CODE_SUBJECT = re.compile(r"(?:도구|hook|훅|코드|함수|스크립트|모듈|정규식)(?:는|은)\s")
+# 작업 대상인 '코드는'과 동작을 설명하는 주어 구분
+BEHAVIOR = re.compile(r"(?:도구|hook|훅|함수|스크립트|모듈|정규식|호출|옵션|기본값|앱|서버|브라우저|프로그램)(?:는|은|이|가)\s"
+                      r"|코드(?:가|는\s+\S+[을를])\s|방법 모두\s")
+# 목적어와 함께 쓴 주어. 시점과 장소를 나타내는 말은 제외한다.
+ACTOR = re.compile(r"\S(?<!까지)(?<!지금)(?<!현재)(?<!당장)(?<!오늘)(?<!에)(?<!에서)[은는이가]\s(?:\S+\s+)*?\S*[을를]\s")
 
 
-# 줄마다 인정 표현을 찾아 (줄, 표현)을 낸다. user는 인용 대조에 쓸 사용자 메시지와 hook 사유이다.
+# 줄마다 검사 대상 표현을 찾아 (줄, 표현)을 반환한다. user는 인용 대조에 사용할 사용자 메시지와 hook 사유이다.
 def scan(text: str, user: str = "", pattern: re.Pattern = ADMIT):
-    # (줄, 일치 표현) 쌍을 차례로 낸다.
+    subject = BEHAVIOR if pattern is DECLARE else CODE_SUBJECT
     for line in text.splitlines():
         # 제목, 표 행, 오탐 분석 줄과 결과 보고 줄은 건너뛴다.
-        if line.lstrip().startswith(("#", "|", ">")) or META.search(line):
+        if re.match(r"^\s*(?:#(?!\d)|[|>])", line) or META.search(line):
             continue
         if REPORT.search(line) and not FIRST_PERSON.search(line):
             continue
@@ -113,7 +118,8 @@ def scan(text: str, user: str = "", pattern: re.Pattern = ADMIT):
             if HOOK_SUBJECT.search(line[:m.start()]) and not SPEAKER.search(line):
                 continue
             # 도구와 코드가 주어인 서술은 조건부 여부와 관계없이 코드 동작 설명으로 본다.
-            if CODE_SUBJECT.search(line[:m.start()]) and not SPEAKER.search(line):
+            behavior = pattern is DECLARE and not re.search(r"겠|게요", m.group(0)) and ACTOR.search(line[:m.start()])
+            if (behavior or subject.search(line[:m.start()])) and not SPEAKER.search(line):
                 continue
             yield line, m.group(0)
 
@@ -151,27 +157,27 @@ def check(data: dict, runner: str = "claude") -> str | None:
         # 제안 절이나 에이전트의 제안, 의견 문장이 있는 응답은 같은 턴의 웹 조사나 저장소 확인이 없으면 한 번 block한다.
         if PROPOSAL.search(plain(message)) and not researched(current) and not data.get("stop_hook_active"):
             return REASON_PROPOSAL
-    # 세션 기록에서 이번 턴의 재작성 사유만 집계한다.
-    reasons = [(entry.get("stop") or {}).get("reason", "") for entry in current]
-    quoted = "\n".join([user, *(e["text"] for e in current if e["role"] == "user"), *reasons])
-    text = "\n".join(line for line in plain(message).splitlines() if not EXEMPT_LINE.search(line))
-    hits = admissions(text, quoted, SHIFT)
-    if any(re.fullmatch(HALT, hit) for hit in hits):
-        return REASON_WEAK if sum(REASON_WEAK in reason for reason in reasons) < MAX_BLOCKS else None
+
+    text = plain(body).replace("**", "")
+    sentences = split_sentences(text)
     if not data.get("stop_hook_active"):
+        # 중단 선언, 미실행 선언과 다짐은 턴당 한 번만 차단한다.
+        for sentence in sentences:
+            if not EXEMPT_LINE.search(sentence) and any(scan(sentence, pattern=DECLARE)):
+                return REASON_WEAK
         # 조사 호출과 파일 변경이 없는 턴의 잘못 인정과 사과에는 재작업이나 원인 조사를 요구한다.
-        admitted = admissions(text, quoted)
-        if (admitted or admissions(text, quoted, APOLOGY)) and not researched(current) and not evidence(current)[0]:
+        reasons = [(entry.get("stop") or {}).get("reason", "") for entry in current]
+        quoted = "\n".join([user, *(e["text"] for e in current if e["role"] == "user"), *reasons])
+        lines = "\n".join(line for line in plain(message).splitlines() if not EXEMPT_LINE.search(line))
+        admitted = admissions(lines, quoted)
+        if (admitted or admissions(lines, quoted, APOLOGY)) and not researched(current) and not evidence(current)[0]:
             return REASON_CAUSE
-        if hits or admitted:
+        if admitted or admissions(lines, quoted, SHIFT):
             return REASON_WEAK
 
     # 마지막 두 문장의 미흡 표현과 예고, 출처 없는 주장은 턴당 한 번만 차단한다.
     if data.get("stop_hook_active") or background:
         return None
-    # 백틱과 따옴표로 감싼 인용은 예고와 종결 표현 검사에서 뺀다.
-    text = plain(body).replace("**", "")
-    sentences = split_sentences(text)
     if REQUEST.search(user) and len(sentences) == 1 and PLAN.search(sentences[0]):
         return REASON_WEAK
     ending = sentences[-2:]
@@ -224,23 +230,37 @@ WEAK_ENDING = re.compile(
 ANNOUNCE = re.compile(r"^(?:제가\s+)?(?:다시\s+)?(?:수정|작성|구현|실행|검증|확인|조사|처리)(?:해야 합니다|해야 하는 상황입니다|하는 (?:것이|게) 먼저입니다)[.!]*$")
 # 위치 이동을 뜻하는 `앞으로 <이동 동사>`는 다짐이 아니므로 책임 회피에서 뺀다.
 MOVE = r"(?!\s*(?:옮|당기|당겨|두|둔|배치|이동))"
-MAX_BLOCKS = 8
-# 사용자 중단 요청 없이 작업을 멈추는 선언
-HALT = (r"멈추겠|멈출게요|그만두겠|그만하겠|중단하겠|여기서 마치"
-        r"|중단합니다|멈춥니다|중단 상태입니다|중단 요청을 유지|더 (?:이상 )?진행하지 않")
-# 응답 미흡: 후속 작업을 사용자에게 넘기거나 해결을 포기하는 표현, 중단 선언, 다짐 문장, 확인하지 않은 내용을 담은 문장
-SHIFT = re.compile(
-    r"하실 (?:일은 없|필요는 없|필요 없)|추가로 [^.\n]*?은 없"
-    r"|해결됐다고 할 수 없|" + HALT + r"|이미 충분"
-    r"|(?:지\s*않|(?<![가-힣])안\s*[가-힣]*하)겠(?:습니다|어요|다|어|죠)"
-    r"|(?:지\s*않을|(?<![가-힣])안\s*[가-힣]*할)\s*(?:게(?:요)?|겁니다|거(?:예요|에요|야|다)|것(?:입니다|이다))"
+# 현재형 미실행 선언의 작업명
+ACTION = r"(?:실행|진행|작업|수정|변경|복원|삭제|추가|설치|접수|병합|배포|커밋|푸시)"
+# '안내'처럼 '안'으로 시작하는 단어와 구분할 부정어 및 작업명
+NEGATIVE = r"(?<![가-힣])안(?:\s+[가-힣]*|" + ACTION + r"?)"
+# 중단 선언, 미실행 선언, 대화 대기와 다짐
+DECLARE = re.compile(
+    r"멈추겠|멈출게요|그만두겠|그만하겠|그만할게요|중단하겠|중단할게요|중단합니다|멈춥니다"
+    r"|중단 상태입니다|중단 요청을 유지|더 (?:이상 )?진행하지 않(?:아요|습니다|는다)"
+    r"|여기서\s*(?:마치|마칠게요|끝낼게요|끝내겠|멈춰요)|손을?\s*뗄게요|그 방법은 접을게요"
+    r"|멈춰\s*(?:있을게요|있겠습니다|둘게요)|(?:작업[은을도]?|아무것도)[^.!?\n]{0,24}멈(?:춰\s*(?:있어요|둔 상태)|춘 상태)"
+    r"|(?:^|,\s*)(?:네[,!~]?\s*)?(?:잘\s*)?듣고\s*있(?:어요|습니다)|(?<![가-힣])저(?:는)?\s*여기\s*있어요"
+    r"|하실 필요(?:는)? 없|아무것도\s*안\s*하셔도\s*(?:돼요|됩니다)"
+    r"|할 일 없이 그대로 두시면|제가 (?:더 )?(?:실행)?할 (?:수 있는 )?(?:작업|조치|일)[은이가는] 없"
+    r"|(?<![가-힣])(?:" + ACTION + r"?하|건드리|손\s*대|만지|바꾸|올리|넣|만들|옮기)"
+    r"지\s*않(?:아요|고\s*(?:있어요|있습니다|그대로\s*둘게요))(?![가-힣])"
+    r"|(?:아무것도|그\s*(?:때|전)까지|말씀하시기 전)[^.!?\n]{0,28}(?<!되)지\s*않(?:아요|습니다)(?![가-힣])"
+    r"|(?<![가-힣])안\s*(?:" + ACTION + r"?(?:해요|합니다|하고\s*있어요)|건드려요|건드리고\s*있어요|옮겨요)(?![가-힣])"
+    r"|(?<![가-힣])안\s*(?:건드릴|드릴|넣을|만들|옮길|바꿀|올릴|지울|볼|둘|쓸|뗄)게요"
+    r"|(?:지\s*않|" + NEGATIVE + r"하)겠(?:습니다|어요|다|어|죠)"
+    r"|(?:지\s*않을|" + NEGATIVE + r"할)\s*(?:게(?:요)?|겁니다|거(?:예요|에요|야|다)|것(?:입니다|이다))"
     r"|지\s*않(?:도록|기로)\s*(?:할게요|하겠습니다|하겠다|하겠어요|하죠)"
-    r"|(?:앞으로" + MOVE + r"|더\s*이상|다시는)[^.!?\n]*?(?:지\s*않(?:아요|습니다|는다)|\b안\s*[가-힣]*(?:해요|합니다|한다))"
+    r"|(?:앞으로" + MOVE + r"|더\s*이상|다시는)[^.!?\n]*?(?:(?<!되)지\s*않(?:아요|습니다|는다)|" + NEGATIVE + r"(?:해요|합니다|한다))"
     r"|앞으로" + MOVE + r"(?:는)?(?=[^.\n]*?(?:겠습니다|게요))|이제부터|다음(?: \S+)?부터는? [^.\n]*?(?:겠습니다|게요)"
     r"|(?:이후 처리|이후로는|다음 세션|재발하지 않|반복되지 않)[^.\n]*?(?:겠습니다|게요)"
     r"|(?:다음번에는|이후에는|이후로)[^.\n]*?(?:겠습니다|게요)"
     r"|(?:명심|기억해\s*두|주의[하해]|조심[하해]|유의[하해]|신경\s*쓰)[^.\n]*?(?:겠습니다|겠어요|게요)"
-    r"|(?:합의|동의|확인|승인)[^.\n]{0,20}전에는 [^.\n]*?않습니다|다시는 [^.\n]*?(?:않|없)"
+    r"|(?:합의|동의|확인|승인)[^.\n]{0,20}전에는 [^.\n]*?않습니다|다시는 [^.\n]*?(?:않|없)")
+
+# 첫 응답의 책임 회피와 미확인 표현
+SHIFT = re.compile(
+    r"추가로 (?!하실 일)[^.\n]*?은 없|해결됐다고 할 수 없|이미 충분"
     r"|미확인(?!\s*(?:표기|표현|단어|문자열))|확인하지 않|확인되지 않")
 
 

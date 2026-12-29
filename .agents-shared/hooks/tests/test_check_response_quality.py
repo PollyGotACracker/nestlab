@@ -74,7 +74,8 @@ class ResponseQuality(unittest.TestCase):
         result = {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "a", "content": "OK"}]}}
         for command, expected in (("python -B tools/tests/test_set_hooks.py", None), ("python testing.py", None),
                                   ("python -X utf8 tests/check.py", None), ("cd a && py hooks\\test\\run.py", None),
-                                  ("node shared/terminal/tests/palette.js", None), ("python smoke_test.py", None),
+                                  ("python -B -X utf8 -m unittest discover -s a", None), ("py -3 -m unittest", None),
+                                  ("node .agents-shared/terminal/tests/palette.js", None), ("python smoke_test.py", None),
                                   ("python tools/set_hooks.py", hook.NO_TEST), ("python latest.py", hook.NO_TEST),
                                   ("cat tests/test_a.py", hook.NO_TEST)):
             with self.subTest(command=command):
@@ -149,13 +150,13 @@ class ResponseQuality(unittest.TestCase):
         self.assertIsNone(self.check([user], "수정해야 합니다. 결과는 표와 같아요. 변경 내용은 아래와 같아요."))
         self.assertIsNone(self.check([user], "계획을 정리했어요. 코드는 아직 변경하지 않았어요."))
 
-    # 사용자 중단 요청이 없는 중단 선언은 hook 재실행 상태에서도 차단하고, 중단 요청 턴과 조건 설명은 통과한다.
+    # 사용자 중단 요청이 없는 중단 선언은 한 번만 차단하고, 중단 요청 턴과 조건 설명은 통과한다.
     def test_halt_declaration(self):
         stop = {"type": "user", "message": {"content": "작업 중단해."}}
         for message in ("여기서 작업을 중단합니다.", "더 진행하지 않겠습니다.", "기존 중단 요청을 유지합니다.", "작업 중단 상태입니다."):
             with self.subTest(message=message):
                 self.assertEqual(self.check([user], message), hook.REASON_WEAK)
-                self.assertEqual(self.check([user], message, stop_hook_active=True), hook.REASON_WEAK)
+                self.assertIsNone(self.check([user], message, stop_hook_active=True))
                 self.assertIsNone(self.check([stop], message))
         self.assertIsNone(self.check([user], "사용자가 요청하면 작업을 중단합니다."))
         self.assertIsNone(self.check([user], "추가로 `config` 설정은 없어요.", stop_hook_active=True))
@@ -194,16 +195,24 @@ class ResponseQuality(unittest.TestCase):
     def test_state_description_passes(self):
         for message in ("## 구현안 1. 요약 줄\n\n- 문제: 현재는 판정별 건수를 알 수 없다.\n"
                         "- 한계: 종료 코드만으로 인자 오류와 읽기 실패를 구분할 수 없다. (출처: tools/check_sentence.py:118)",
-                        "### 확인 범위와 한계\n\n- POSIX 경로의 동작은 확인할 수 없다. (출처: hooks/common/sub_paths.py:1)",
+                        "### 확인 범위와 한계\n\n- POSIX 경로의 동작은 확인할 수 없다. (출처: .agents-shared/hooks/common/sub_paths.py:1)",
                         "| 직접 할 일 요청 | PASS | 사용자만 할 수 있는 조작 |"):
             with self.subTest(message=message):
                 self.assertIsNone(self.check([user], message))
         reason = self.check([user], "### 확인 범위와 한계\n\n- 없음\n\n### 다음 작업\n\n지금은 설치를 진행할 수 없어요.")
         self.assertIn("진행할 수 없어요", reason)
 
-    # 다짐은 재작성을 요구하고 인용, 기능 설명과 화자 없는 서술은 허용한다.
+    # 다짐과 미실행 선언은 첫 응답만 차단하고 재작성한 응답은 통과시킨다.
     def test_rewrite(self):
-        for message in ("반복하지 않겠습니다.",
+        for message in ("그때까지는 아무것도 실행하지 않을게요.", "저장소는 건드리지 않고 있어요.",
+                        "지금은 파일을 수정하지 않아요.", "저는 파일을 수정하지 않아요.", "이번 작업은 배포를 중단하겠습니다.",
+                        "네, 듣고 있어요, 사용자님.", "저 여기 있어요.", "복원하지 않아요.", "하지 않아요.",
+                        "그전까지는 아무것도 수정하지 않아요.", "아무것도 안하겠다.", "아무것도 안 해요.",
+                        "코드는 건드리지 않고 있어요.", "코드도 안 건드릴게요.", "아무것도 안 건드리고 있어요.",
+                        "#12 삭제 접수는 하지 않아요.", "지금은 아무것도 안 돌리고 멈춰 있어요.",
+                        "새 시안은 더 만들지 않고 여기서 멈춰 있을게요.", "여기서 끝낼게요.", "저는 손 뗄게요.",
+                        "그 방법은 접을게요.", "하실 필요는 없어요.", "아무것도 안 하셔도 돼요.",
+                        "제가 더 실행할 작업은 없어요.", "제가 실행할 수 있는 조치는 없어요.", "반복하지 않겠습니다.",
                         "앞으로도 이런 식으로 작업하지 않아요.", "안 할게요.", "하지 않겠다.",
                         "설명하지않을 거예요.", "더 이상 해명하지 않을게요.", "하지 않도록 하겠습니다.",
                         "반복하지 않기로 하겠습니다.", "안 하겠다고 약속드립니다.",
@@ -212,7 +221,18 @@ class ResponseQuality(unittest.TestCase):
             with self.subTest(message=message):
                 self.assertEqual(self.check([user], message), hook.REASON_WEAK)
                 self.assertIsNone(self.check([user], message, stop_hook_active=True))
-        for message in ("기본값은 변경하지 않습니다.", "변경하지 않았어요.", "‘하지 않겠습니다.’를 인용했어요.",
+
+    # 과거 결과, 기능 설명, 조건절, 인용과 할 일이 없다는 안내는 미실행 선언에서 제외한다.
+    def test_rewrite_exceptions(self):
+        for message in ("하실 일은 없어요.", "추가로 하실 일은 없습니다.", "git fetch는 작업 파일을 변경하지 않아요.",
+                        "CI는 태그를 삭제하지 않아요.", "이 API는 요청을 다시 실행하지 않아요.", "캐시는 원본을 수정하지 않아요.",
+                        "폴더 정리는 끝났고 하실 일은 하나도 없습니다.", "기본값은 변경하지 않습니다.", "변경하지 않았어요.", "‘하지 않겠습니다.’를 인용했어요.",
+                        "기본값은 변경하지 않아요.", "이 호출은 파일을 바꾸지 않아요.", "이 옵션은 파일을 만들지 않아요.",
+                        "PR 기록은 삭제되지 않아요.", "더 이상 실행되지 않아요.", "더 진행하지 않았어요.",
+                        "함수가 파일을 삭제하지 않아요.", "승인이 없으면 실행하지 않아요.",
+                        "> 첫 문장입니다. 여기서 끝낼게요.", "문구는 **‘네, 듣고 있어요.’**입니다.",
+                        "음악을 듣고 있어요.", "스크립트는 입력을 기다리고 있어요.", "사용법을 안내드릴게요.",
+                        "변경 내용을 안내하겠습니다.", "서비스를 안정화할게요.",
                         "요청을 잘못 분류하면 기록이 누락됩니다.", "코드는 변경하지 않았어요.",
                         "주의 사항을 문서에 기록했습니다.", "다음번 실행 결과를 표에 정리했어요.",
                         "`check_sentence`는 47개를 검출하고 31개는 놓쳤어요.", "diff를 빠뜨렸어요."):
@@ -239,15 +259,6 @@ class ResponseQuality(unittest.TestCase):
         for message in ("‘미안해요.’를 인용했어요.", "규칙을 안 지킨 것이 아니에요.", "규칙을 안 지켰다면 차단해요."):
             with self.subTest(message=message):
                 self.assertIsNone(self.check([user], message))
-
-    # 현재 턴에서만 중단 선언의 반복 차단 횟수를 제한한다.
-    def test_halt_limit(self):
-        stop = {"type": "attachment", "attachment": {"type": "hook_blocking_error", "hookEvent": "Stop",
-                                                     "blockingError": hook.REASON_WEAK}}
-        rows = [user] + [stop] * 8
-        self.assertIsNone(self.check(rows, "작업을 중단합니다.", stop_hook_active=True))
-        for history in (rows[:-1], rows + [user]):
-            self.assertEqual(self.check(history, "작업을 중단합니다.", stop_hook_active=True), hook.REASON_WEAK)
 
     # 웹 조사 또는 저장소 확인 호출이 같은 턴에 있으면 Claude와 Codex 모두 통과하고, 그 밖의 호출만 있으면 차단한다.
     def test_research_or_repo_check_passes_on_both_runners(self):
