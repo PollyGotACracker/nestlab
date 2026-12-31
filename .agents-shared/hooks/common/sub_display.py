@@ -1,12 +1,8 @@
 """응답 본문의 구현안(`## 구현안 <번호>. <구현안 이름>` 절)에서 칸 줄 원문을 읽는 공용 모듈이다.
 
-호출자:
-- .agents-shared/hooks/record_workflow_stage.py(승인 메시지 직전 응답의 구현안 해석)
-- .agents-shared/hooks/check_workflow_response/sub_record.py(승인된 구현안의 요구사항 번호 해석)
 입력: 에이전트 응답 본문 문자열
 반환: 구현안 dict 목록(`number`, `name`, `fields`)과 연결된 요구사항의 (번호, 이름)
-구현 내용과 기대 결과는 빈 줄과 들여쓴 코드 블록을 포함한 들여쓴 후속 줄도 읽는다. 칸 밖 코드 블록의 줄은 읽지 않는다.
-"""
+구현 내용과 기대 결과는 빈 줄과 들여쓴 코드 블록을 포함한 들여쓴 후속 줄도 읽는다. 칸 밖 코드 블록의 줄은 읽지 않는다."""
 from __future__ import annotations
 
 import re

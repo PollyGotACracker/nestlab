@@ -9,5 +9,5 @@ matcher = "^(Bash|apply_patch)$"
 
 [[hooks.PreToolUse.hooks]]
 type = "command"
-command = 'python3 -B -X utf8 "$(git rev-parse --show-toplevel)/hooks/check_global_install.py"'
-commandWindows = 'python -B -X utf8 "$(git rev-parse --show-toplevel)/hooks/check_global_install.py"'
+command = 'python3 -B -X utf8 "$(git rev-parse --show-toplevel)/hooks/install_guard/index.py"'
+commandWindows = 'python -B -X utf8 "$(git rev-parse --show-toplevel)/hooks/install_guard/index.py"'

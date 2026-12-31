@@ -1,21 +1,15 @@
 """Claude transcript와 Codex rollout 대화 기록을 읽는 공용 함수이다.
 
-호출자: 
-- .agents-shared/hooks/check_tool_use.py
-- .agents-shared/hooks/check_response_quality.py
-- .agents-shared/hooks/save_subagent_report.py
-- .agents-shared/hooks/check_tool_use/ 모듈
 입력: hook 입력 dict, 대화 기록 경로
 반환:
-- read_session은 항목 dict 목록, 
+- read_session은 항목 dict 목록
 - session_path와 agent_transcript는 경로 문자열
 - question_answers는 (질문 dict, 답 문자열) 목록, reply_pairs는 (직전 에이전트 응답, 사용자 메시지) 목록
 - stop_pick은 중단 판정 요청 답장으로 고른 후속 작업 문장 또는 None
 - turn은 (마지막 사용자 메시지, 직전 에이전트 텍스트, 현재 턴 항목) 튜플
 - user_messages는 세션 전체 사용자 메시지 문자열 목록
-- 차단 사유 문자열은 없음
-한계: 읽을 수 없는 기록 줄은 건너뛰고 빈 목록을 반환할 수 있다. Codex 질문 답은 출력 JSON의 answers를 질문 id로 나누고, JSON이 아니면 출력 문자열 전체이다.
-"""
+- previous_stop_reason은 현재 턴의 마지막 Stop 사유 또는 빈 문자열
+한계: 파일을 열 수 없으면 빈 목록을 반환하고 손상된 줄은 broken 항목으로 기록한다. Codex 질문 답은 출력 JSON의 answers를 질문 id로 나누고, JSON이 아니면 출력 문자열 전체이다."""
 from __future__ import annotations
 
 import json
@@ -190,18 +184,18 @@ def _codex_entry(d: dict) -> dict | None:
 # 해석할 수 없는 줄은 role이 "broken"인 빈 항목으로 내보내고 원래 내용은 복원하지 않는다. 빈 줄은 건너뛴다.
 def iter_session(path: str):
     try:
-        with open(path, encoding="utf-8") as f:
+        with open(path, "rb") as f:
             for line in f:
                 if not line.strip():
                     continue
                 try:
-                    d = json.loads(line)
+                    d = json.loads(line.decode("utf-8"))
                     if not isinstance(d, dict):
                         raise ValueError
-                except ValueError:
+                    entry = (_codex_entry if "payload" in d else _claude_entry)(d)
+                except (ValueError, TypeError, AttributeError, RecursionError):
                     yield {"role": "broken", "text": "", "calls": [], "results": [], "ids": [], "replies": {}, "broken": True}
                     continue
-                entry = (_codex_entry if "payload" in d else _claude_entry)(d)
                 if entry and (entry["text"].strip() or entry["calls"] or entry.get("results") or entry.get("outcomes") or entry.get("stop")):
                     entry["timestamp"] = recorded_time(d.get("timestamp"))
                     yield entry
@@ -209,7 +203,7 @@ def iter_session(path: str):
         return
 
 
-# 대화 기록 파일을 항목 목록으로 읽는다. 읽을 수 없으면 빈 목록이다.
+# 대화 기록을 항목 목록으로 반환한다. 승인 취소를 놓치지 않도록 매번 현재 내용을 읽는다.
 def read_session(path: str) -> list[dict]:
     return list(iter_session(path))
 
@@ -226,30 +220,17 @@ def recorded_time(value) -> str:
 
 
 # 현재 사용자 턴의 Claude Stop 사유 또는 provenance가 검증된 Codex Stop 사유이다.
-def previous_stop_reason(path: str) -> str:
+def previous_stop_reason(entries: list[dict]) -> str:
     reason, active_turn = "", None
-    try:
-        for line in Path(path).read_text(encoding="utf-8").splitlines():
-            row = json.loads(line)
-            entry = (_codex_entry if "payload" in row else _claude_entry)(row)
-            if entry and user_messages([entry]):
-                reason, active_turn = "", entry.get("turn_id")
-            elif (entry and entry["role"] == "assistant" and not active_turn
-                  and entry.get("phase") in (None, "final_answer") and entry.get("channel") in (None, "final")):
-                active_turn = entry.get("turn_id")
-            if entry and entry.get("stop") and (not active_turn or entry["stop"].get("turn_id") in (None, active_turn)):
-                reason = entry["stop"]["reason"]
-            attachment = row.get("attachment") or {}
-            if row.get("type") == "attachment" and attachment.get("type") == "hook_blocking_error":
-                # Stop 이외 hook 오류는 직전 workflow block의 근거가 아니다.
-                event = attachment.get("hookEvent") or attachment.get("hookEventName")
-                if event == "Stop" or str(attachment.get("hookName") or "").startswith("Stop"):
-                    error = attachment.get("blockingError")
-                    if isinstance(error, dict):
-                        error = error.get("blockingError")
-                    reason = error if isinstance(error, str) else ""
-    except (OSError, ValueError, TypeError):
-        return ""
+    for entry in entries:
+        if entry.get("broken") or user_messages([entry]):
+            reason, active_turn = "", entry.get("turn_id")
+        elif (entry["role"] == "assistant" and not active_turn
+              and entry.get("phase") in (None, "final_answer") and entry.get("channel") in (None, "final")):
+            active_turn = entry.get("turn_id")
+        stop = entry.get("stop")
+        if stop and (not active_turn or stop.get("turn_id") in (None, active_turn)):
+            reason = stop["reason"]
     return reason
 
 

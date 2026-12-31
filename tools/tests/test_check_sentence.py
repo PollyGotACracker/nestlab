@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from check_sentence import check_sentence
+from document_validator.sub_sentence import check_sentence
 
 
 class SentenceTests(unittest.TestCase):

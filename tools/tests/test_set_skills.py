@@ -1,13 +1,11 @@
 #!/usr/bin/env python3
-"""임시 폴더에서만 set_skills link가 미설치 도구를 건너뛰는지 검증한다.
-
-실행: python -B tools/tests/test_set_skills.py
-"""
+"""임시 폴더에서 스킬 연결과 미설치 도구 제외를 검증한다."""
 from __future__ import annotations
 
 import contextlib
 import io
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -16,13 +14,12 @@ from pathlib import Path
 
 TOOLS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TOOLS / "common"))
-sys.path.insert(0, str(TOOLS / "set_skills"))
-import sub_link
-import sub_status
+sys.path.insert(0, str(TOOLS))
+from skill_manager import sub_link, sub_status
 from sub_symlink import make_link
 
 
-class Set스킬sTest(unittest.TestCase):
+class SkillManagerTest(unittest.TestCase):
     # 임시 폴더와 skill 원본을 준비한다.
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
@@ -43,6 +40,37 @@ class Set스킬sTest(unittest.TestCase):
             code = sub_link.link()
         self.out = out.getvalue()
         return code
+
+    # 지정 폴더에서 선택한 스킬만 연결하고 같은 이름의 실제 폴더는 보존한다.
+    def test_selected_path(self):
+        other = self.source / "other"
+        other.mkdir()
+        (other / "SKILL.md").write_text("x", encoding="utf-8")
+        target = self.tmp / "custom skills"
+        with (mock.patch.object(sub_status, "SOURCE", self.source),
+              mock.patch.object(sub_link, "make_link", return_value="junction") as create):
+            self.assertEqual(sub_link.link(target, ["demo"]), 0)
+            create.assert_called_once_with(self.source / "demo", target / "demo")
+            (target / "other").mkdir()
+            self.assertEqual(sub_link.link(target, ["other"]), 1)
+            self.assertTrue((target / "other").is_dir())
+            self.assertEqual(create.call_count, 1)
+
+    # 실제 커맨드로 선택 추가, 전체 연결, 검사와 해제를 지정 위치에서 실행한다.
+    def test_path_cli(self):
+        root = self.tmp / "skill folder"
+        target = root / ".agents/skills"
+        command = [sys.executable, "-B", str(TOOLS / "skill_manager/index.py")]
+        options = ["--path", str(root)]
+        subprocess.run(command + ["link", "--add", "wiki", "--path"],
+                       input=f'project\n"{root}"\n'.encode("utf-8"), check=True, capture_output=True)
+        self.assertTrue((target / "wiki" / "SKILL.md").is_file())
+        for name in ("nestlab-review", "wiki"):
+            subprocess.run(command + ["link", "--add", name] + options, check=True, capture_output=True)
+        self.assertEqual(sorted(p.name for p in target.iterdir()), ["nestlab-review", "wiki"])
+        for args in (["link", "--all"], ["check"], ["unlink"]):
+            subprocess.run(command + args + options, check=True, capture_output=True)
+        self.assertEqual(list(target.iterdir()), [])
 
     # 도구 설정 폴더가 없으면 건너뛰는지 확인한다.
     def test_missing_tool_homes_are_skipped(self):

@@ -1,6 +1,5 @@
 """hook 입력에서 역할을 판별하고 대화 기록 위치를 찾는다. 판별 실패는 None이다.
 
-호출자: .agents-shared/hooks/check_tool_use.py, .agents-shared/hooks/check_response_quality.py, .agents-shared/hooks/check_workflow_response.py, .agents-shared/hooks/save_subagent_result.py, .agents-shared/hooks/save_subagent_report.py
 입력: hook 입력 dict, rollout 경로, thread id
 반환:
 - resolve_role, to_role은 역할 이름 또는 None
@@ -9,8 +8,7 @@
 - parent_thread는 thread id 또는 None
 - main_session은 bool
 - 차단 사유 문자열은 없음
-한계: 부모 thread 정보가 없는 기록에서는 하위 세션을 식별할 수 없다.
-"""
+한계: 부모 thread 정보가 없는 기록에서는 하위 세션을 식별할 수 없다."""
 from __future__ import annotations
 
 import json
@@ -28,8 +26,9 @@ from sub_session import CODEX_SESSIONS, iter_session
 def first_line(path: str | None) -> dict:
     try:
         with open(path or "", encoding="utf-8") as f:
-            return json.loads(f.readline()).get("payload") or {}
-    except (OSError, ValueError, AttributeError):
+            payload = json.loads(f.readline()).get("payload")
+            return payload if isinstance(payload, dict) else {}
+    except (OSError, ValueError, AttributeError, RecursionError):
         return {}
 
 
@@ -45,7 +44,8 @@ def resolve_role(data: dict, default_role: str | None = None) -> str | None:
     explicit = data.get("agent_type")
     if explicit in ("default", "default_agent"):
         explicit = None
-    name = (explicit or first_line(data.get("transcript_path")).get("agent_role")
+    recorded = first_line(data.get("transcript_path")).get("agent_role") if not explicit else None
+    name = (explicit or (recorded if isinstance(recorded, str) else None)
             or os.environ.get("NESTLAB_AGENT") or read_folder_agent(Path(data.get("cwd") or os.getcwd())) or default_role)
     return to_role(name)
 

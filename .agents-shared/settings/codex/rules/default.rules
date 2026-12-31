@@ -1,10 +1,3 @@
-# `allow` 줄: 허용
-# `prompt` 줄: 승인 창 표시
-# `forbidden` 줄: 금지
-# 규칙이 없는 커맨드: 권한 프로필 안에서 실행
-# 규칙에 맞는 커맨드는 권한 프로필과 무관하게 이 결정을 따른다.
-# 여러 규칙이 맞으면 가장 엄격한 결정(forbidden > prompt > allow)을 적용한다.
-# 이력 변경, 변경 폐기(`git restore` 제외), 푸시 등 git 커맨드는 `prompt`로 승인받는다.
 
 prefix_rule(pattern=["git", ["status", "diff", "log", "show", "ls-files", "ls-tree"]], decision="allow")
 prefix_rule(pattern=["git", "restore"], decision="allow")

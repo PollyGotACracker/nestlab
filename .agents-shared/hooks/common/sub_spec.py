@@ -1,12 +1,7 @@
 """구현 문서 구현안 절의 hook 관리 칸을 읽고 쓰는 공용 모듈이다.
 
-호출자:
-- .agents-shared/hooks/record_workflow_stage.py(구현안 뒤 사용자 `승인` 메시지로 구현안 원문을 사용자 확인 시각과 구현안 칸에 기록)
-- .agents-shared/hooks/check_tool_use/sub_scope.py(에이전트의 hook 관리 칸 직접 수정 잠금)
-- .agents-shared/hooks/common/sub_task_docs.py(구현 승인 요청 본문 생성)
 입력: 구현 문서의 `구현안 목록` 절 본문 또는 구현 문서 전문
-반환: 칸 값 dict 또는 칸을 바꾼 절 본문
-"""
+반환: 칸 값 dict 또는 칸을 바꾼 절 본문"""
 from __future__ import annotations
 
 import re

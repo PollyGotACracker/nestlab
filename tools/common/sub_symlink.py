@@ -1,7 +1,4 @@
-"""링크(symlink 및 junction)의 판별, 생성, 삭제이다.
-
-사용: set_skills.py, set_agents.py
-"""
+"""심볼릭 링크와 junction을 판별하고 생성하거나 삭제한다."""
 from __future__ import annotations
 
 import os

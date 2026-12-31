@@ -1,11 +1,6 @@
 """hook이 쓰는 작업 문서 경로와 문서 절을 읽는다.
 작업 문서는 작업 폴더의 status, spec, research, refute 파일이며 템플릿은 작업 문서 템플릿 폴더에서 읽는다.
 
-호출자:
-- .agents-shared/hooks/check_tool_use.py와 그 하위 모듈
-- .agents-shared/hooks/check_workflow_response.py
-- .agents-shared/hooks/save_subagent_result.py
-- .agents-shared/hooks/common/sub_document.py, .agents-shared/hooks/common/sub_gate.py
 입력: 작업 ID, 작업 문서 본문, 저장소 경로
 반환:
 - record_leak는 사건 문서 경로나 세션 기록 정보가 든 첫 줄 또는 None
@@ -20,12 +15,12 @@
 - review_done_numbers는 결과가 있는 요구사항 번호 집합
 - measure_pending은 동적 테스트 절의 미완료 항목 이름 목록
 - saved_report는 bool
-- 차단 사유 문자열은 없음
-"""
+- 차단 사유 문자열은 없음"""
 from __future__ import annotations
 
 import re
 import subprocess
+from functools import lru_cache
 from pathlib import Path
 
 from sub_paths import ROOT, SKILL_DIR, TASK_REL, TEMPLATE_DIR
@@ -51,6 +46,14 @@ def record_leak(text: str) -> str | None:
     return next((line.strip()[:120] for line in (text or "").splitlines() if SESSION.search(line)), None)
 
 
+# base의 git 최상위 폴더이다. 저장소가 아니면 예외를 내므로 찾은 결과만 보관하고, 같은 프로세스의 git 실행을 폴더마다 한 번으로 줄인다.
+@lru_cache(maxsize=None)
+def git_root(base: Path) -> Path:
+    result = subprocess.run(["git", "-C", str(base), "rev-parse", "--show-toplevel"],
+                            capture_output=True, text=True, encoding="utf-8", timeout=5, check=True)
+    return Path(result.stdout.strip() or base).resolve()
+
+
 # 도구 원본과 별개로 입력 cwd의 Git 루트 또는 cwd를 사용한다.
 def project_root(cwd: str | Path | None = None) -> Path:
     # 입력 경로 또는 현재 폴더를 기준 폴더로 삼는다.
@@ -58,13 +61,9 @@ def project_root(cwd: str | Path | None = None) -> Path:
 
     # git 최상위 폴더를 찾고, 없으면 기준 폴더를 반환한다.
     try:
-        result = subprocess.run(["git", "-C", str(base), "rev-parse", "--show-toplevel"],
-                                capture_output=True, text=True, encoding="utf-8", timeout=5)
-        if result.returncode == 0 and result.stdout.strip():
-            return Path(result.stdout.strip()).resolve()
+        return git_root(base)
     except (OSError, subprocess.SubprocessError):
-        pass
-    return base
+        return base
 
 
 # 저장소 루트, 작업 ID, 문서 종류(state, input, research, refute)로 작업 문서 경로를 반환한다.
@@ -141,10 +140,8 @@ TEMPLATE_NAMES = {"state": "log-status", "input": "log-spec", "research": "log-r
 OPTION = re.compile(r"^#### (안 \d+\. .+?)[ \t]*$", re.M)
 OPTION_CLAIM = re.compile(r"^[-*] 주장 \d+[:：][ \t]*\[조사 (\d+)\. (안 \d+\. .+?)\][ \t]+\S.*\(출처: \S.+?\)[ \t]*$", re.M)
 
-# 응답 템플릿 이름이다. 응답 생성기의 `--print-template` 인자와 같다.
-RESPONSE_TEMPLATES = ("question-task", "common-stop", "implement-complete", "plan-request",
-                      "plan-design", "plan-report", "plan-confirmed",
-                      "plan-implement", "common-measure", "implement-progress")
+# 응답 생성기의 `--print` 옵션에 지정할 템플릿 이름
+RESPONSE_TEMPLATES = ("question-task", "common-stop", "common-measure")
 # 응답 생성기로 생성할 수 있는 템플릿 이름이다. 질문 템플릿은 질문 도구 입력이다.
 RESPONSE_FORMS = tuple(name for name in RESPONSE_TEMPLATES if not name.startswith("question-"))
 FENCE_LINE = re.compile(r"^\s*(`{3,}|~{3,})")

@@ -18,10 +18,10 @@
   },
   "statusLine": {
     "type": "command",
-    "command": "\"<PYTHON>\" \"<NESTLAB>/.agents-shared/hooks/show_statusline.py\"",
+    "command": "\"<PYTHON>\" \"<NESTLAB>/.agents-shared/hooks/status_bar/index.py\"",
     "padding": 0,
     "refreshInterval": 1,
-    "statusMessage": "Nestlab 에이전트 상태표시줄 이름 표시"
+    "statusMessage": "Nestlab 상태표시줄(Status Bar)"
   },
   "permissions": {
     "defaultMode": "bypassPermissions",
@@ -58,10 +58,10 @@
       "Bash(py -m unittest *)",
       "Bash(python .agents-shared/hooks/tests/test_*.py)",
       "Bash(python -B tools/tests/test_set_hooks.py)",
-      "Bash(python tools/check_doc_rule.py)",
-      "Bash(python tools/set_skills.py check)",
-      "Bash(python ../tools/check_doc_rule.py)",
-      "Bash(python ../tools/set_skills.py check)",
+      "Bash(python tools/document_validator/index.py)",
+      "Bash(python tools/skill_manager/index.py check)",
+      "Bash(python ../tools/document_validator/index.py)",
+      "Bash(python ../tools/skill_manager/index.py check)",
       "Bash(git shortlog *)",
       "Bash(git cat-file *)",
       "Bash(git ls-tree *)",
@@ -190,8 +190,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"<PYTHON>\" \"<NESTLAB>/.agents-shared/hooks/load_agent.py\" --default-role buddy",
-            "statusMessage": "Nestlab 메인 에이전트 지침 및 공통 지침"
+            "command": "\"<PYTHON>\" \"<NESTLAB>/.agents-shared/hooks/agent_loader/index.py\" --default-role buddy",
+            "statusMessage": "Nestlab 에이전트 지침 로더(Agent Loader)"
           }
         ]
       }
@@ -201,14 +201,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"<PYTHON>\" \"<NESTLAB>/.agents-shared/hooks/record_workflow_stage.py\"",
-            "timeout": 10,
-            "statusMessage": "Nestlab 작업 단계 기록"
-          },
-          {
-            "type": "command",
-            "command": "\"<PYTHON>\" \"<NESTLAB>/.agents-shared/hooks/load_agent.py\" --default-role buddy",
-            "statusMessage": "Nestlab 말투 안내"
+            "command": "\"<PYTHON>\" \"<NESTLAB>/.agents-shared/hooks/agent_loader/index.py\" --default-role buddy",
+            "statusMessage": "Nestlab 에이전트 지침 로더(Agent Loader)"
           }
         ]
       }
@@ -218,8 +212,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"<PYTHON>\" \"<NESTLAB>/.agents-shared/hooks/load_agent.py\"",
-            "statusMessage": "Nestlab 서브 에이전트 지침 및 공통 지침"
+            "command": "\"<PYTHON>\" \"<NESTLAB>/.agents-shared/hooks/agent_loader/index.py\"",
+            "statusMessage": "Nestlab 에이전트 지침 로더(Agent Loader)"
           }
         ]
       }
@@ -229,9 +223,9 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"<PYTHON>\" \"<NESTLAB>/.agents-shared/hooks/create_task_worktree.py\"",
+            "command": "\"<PYTHON>\" \"<NESTLAB>/.agents-shared/hooks/worktree_manager/index.py\"",
             "timeout": 60,
-            "statusMessage": "Nestlab 격리 worktree 생성"
+            "statusMessage": "Nestlab Worktree 관리자(Worktree Manager)"
           }
         ]
       }
@@ -242,9 +236,9 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"<PYTHON>\" \"<NESTLAB>/.agents-shared/hooks/check_tool_use.py\" --runner claude",
+            "command": "\"<PYTHON>\" \"<NESTLAB>/.agents-shared/hooks/tool_guard/index.py\" --runner claude",
             "timeout": 10,
-            "statusMessage": "Nestlab 승인, 입력, 쓰기 범위 검사"
+            "statusMessage": "Nestlab 도구 사용 보호(Tool Guard)"
           }
         ]
       },
@@ -253,9 +247,9 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"<PYTHON>\" \"<NESTLAB>/.agents-shared/hooks/save_subagent_report.py\"",
+            "command": "\"<PYTHON>\" \"<NESTLAB>/.agents-shared/hooks/report_recorder/index.py\"",
             "timeout": 10,
-            "statusMessage": "Nestlab 조사 결과 저장"
+            "statusMessage": "Nestlab 서브에이전트 보고 기록기(Report Recorder)"
           }
         ]
       },
@@ -264,9 +258,9 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"<PYTHON>\" \"<NESTLAB>/tools/check_doc_rule.py\" --hook",
+            "command": "\"<PYTHON>\" \"<NESTLAB>/tools/document_validator/index.py\" --hook",
             "timeout": 30,
-            "statusMessage": "Nestlab 지침 검사"
+            "statusMessage": "Nestlab 문서 검증기(Document Validator)"
           }
         ]
       }
@@ -276,9 +270,9 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"<PYTHON>\" \"<NESTLAB>/.agents-shared/hooks/allow_approved_request.py\" --runner claude",
+            "command": "\"<PYTHON>\" \"<NESTLAB>/.agents-shared/hooks/permission_handler/index.py\" --runner claude",
             "timeout": 10,
-            "statusMessage": "Nestlab 승인 창 자동 허용"
+            "statusMessage": "Nestlab 권한 요청 처리기(Permission Handler)"
           }
         ]
       }
@@ -288,9 +282,9 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"<PYTHON>\" \"<NESTLAB>/.agents-shared/hooks/save_subagent_result.py\" --runner claude",
+            "command": "\"<PYTHON>\" \"<NESTLAB>/.agents-shared/hooks/result_recorder/index.py\" --runner claude",
             "timeout": 10,
-            "statusMessage": "Nestlab 결과 원문 저장"
+            "statusMessage": "Nestlab 서브에이전트 결과 기록기(Result Recorder)"
           }
         ]
       }
@@ -301,9 +295,9 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"<PYTHON>\" \"<NESTLAB>/.agents-shared/hooks/record_task_state.py\" --runner claude",
+            "command": "\"<PYTHON>\" \"<NESTLAB>/.agents-shared/hooks/task_tracker/index.py\" --runner claude",
             "timeout": 10,
-            "statusMessage": "Nestlab 작업 상태 기록"
+            "statusMessage": "Nestlab 작업 상태 추적기(Task Tracker)"
           }
         ]
       },
@@ -312,9 +306,9 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"<PYTHON>\" \"<NESTLAB>/.agents-shared/hooks/record_task_state.py\" --runner claude",
+            "command": "\"<PYTHON>\" \"<NESTLAB>/.agents-shared/hooks/task_tracker/index.py\" --runner claude",
             "timeout": 10,
-            "statusMessage": "Nestlab 질문 답 기록"
+            "statusMessage": "Nestlab 작업 상태 추적기(Task Tracker)"
           }
         ]
       },
@@ -323,9 +317,9 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"<PYTHON>\" \"<NESTLAB>/.agents-shared/hooks/return_subagent_path.py\" --runner claude",
+            "command": "\"<PYTHON>\" \"<NESTLAB>/.agents-shared/hooks/report_locator/index.py\" --runner claude",
             "timeout": 10,
-            "statusMessage": "Nestlab 조사 문서 경로 반환"
+            "statusMessage": "Nestlab 보고서 경로 탐색기(Report Locator)"
           }
         ]
       }
@@ -335,38 +329,21 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"<PYTHON>\" \"<NESTLAB>/.agents-shared/hooks/check_workflow_response.py\" --runner claude",
+            "command": "\"<PYTHON>\" \"<NESTLAB>/.agents-shared/hooks/response_validator/index.py\" --runner claude",
             "timeout": 10,
-            "statusMessage": "Nestlab 응답 검사"
+            "statusMessage": "Nestlab 응답 검증기(Response Validator)"
           },
           {
             "type": "command",
-            "command": "\"<PYTHON>\" \"<NESTLAB>/.agents-shared/hooks/check_response_quality.py\" --runner claude",
+            "command": "\"<PYTHON>\" \"<NESTLAB>/.agents-shared/hooks/document_inspector/index.py\" --runner claude",
             "timeout": 10,
-            "statusMessage": "Nestlab 응답 품질 검사"
+            "statusMessage": "Nestlab 문서 검사기(Document Inspector)"
           },
           {
             "type": "command",
-            "command": "\"<PYTHON>\" \"<NESTLAB>/.agents-shared/hooks/check_doc_read.py\" --runner claude",
+            "command": "\"<PYTHON>\" \"<NESTLAB>/.agents-shared/hooks/context_monitor/index.py\" --runner claude",
             "timeout": 10,
-            "statusMessage": "Nestlab 수정 문서 읽기 검사"
-          },
-          {
-            "type": "command",
-            "command": "\"<PYTHON>\" \"<NESTLAB>/.agents-shared/hooks/check_context_size.py\" --runner claude",
-            "timeout": 10,
-            "statusMessage": "Nestlab 컨텍스트 기록 안내"
-          }
-        ]
-      }
-    ],
-    "MessageDisplay": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "\"<PYTHON>\" \"<NESTLAB>/.agents-shared/hooks/show_approval_request.py\"",
-            "timeout": 10
+            "statusMessage": "Nestlab 컨텍스트 모니터(Context Monitor)"
           }
         ]
       }

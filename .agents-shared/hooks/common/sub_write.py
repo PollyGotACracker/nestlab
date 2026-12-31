@@ -1,26 +1,19 @@
 """hook 입력에서 쓰기 대상 경로와 새로 들어가는 내용을 읽고, Bash 쓰기 커맨드를 판정하는 공용 함수이다.
 
-호출자:
-- .agents-shared/hooks/check_tool_use.py
-- .agents-shared/hooks/check_tool_use/ 모듈
-- tools/check_doc_rule.py
 반환:
-- bash_write_reason, git_write_reason, codex_form_reason, description_reason: 차단 사유 문자열 또는 통과 시 None
-- is_write_bash, needs_prompt: bool
+- bash_write_reason, codex_form_reason, description_reason: 차단 사유 문자열 또는 통과 시 None
+- is_write_bash, git_write, needs_prompt: bool
 - command_parts: 하위 커맨드 문자열 목록
 - git_calls: 실행되는 git, gh 호출 문자열 튜플
-- interpreter_kind: "inline", "script" 또는 None
 - targets: 쓰기 대상 Path 목록(쓰기가 아니면 None, 대상을 모르는 쓰기는 빈 목록)
 - added_lines: (새로 들어가는 줄 목록, 쓰기 후 파일 전체 내용 또는 None)
-한계: 정적 패턴 판정이라 임의 프로그램 내부의 쓰기는 판별하지 못한다. 인라인 코드의 쓰기 호출 판정은 문자열 패턴 검사라 함수 이름을 조립하는 코드는 잡지 못한다.
-"""
+한계: 정적 패턴 판정이라 임의 프로그램 내부의 쓰기는 판별하지 못한다. 인라인 코드의 쓰기 호출 판정은 문자열 패턴 검사라 함수 이름을 조립하는 코드는 잡지 못한다."""
 from __future__ import annotations
 
 import json
 import os
 import re
 import shlex
-import tempfile
 from functools import lru_cache
 from itertools import groupby
 from pathlib import Path
@@ -31,13 +24,12 @@ from pathlib import Path
 # 리다이렉트 대상이 &(2>&1)거나 null 장치(/dev/null, $null, NUL)면 쓰기로 보지 않는다.
 SHELLS = ("Bash", "PowerShell")
 RETRY = "호출을 고쳐 다시 실행하거나 필요한 승인을 요청하십시오."
-APPROVAL_RETRY = "승인이 필요하면 변경 대상, 내용과 영향 범위를 설명하고 요청하십시오."
 QUOTED = re.compile(r"\"(?:\\.|[^\"\\])*+\"|'[^']*+'")
 HEREDOC = re.compile(r"<<-?\s*(['\"]?)(\w[\w-]*)\1(?P<rest>[^\n]*)\n.*?\n\s*\2(?![\w-])", re.S)
 WRITE_BASH = re.compile(r"(^|[;&|]\s*)(rm|rmdir|mv|cp|mkdir|touch|tee|Set-Content|Out-File|New-Item|Remove-Item)\b"
                         r"|\bfind\b[^;&|]*\s-delete\b|\bxargs\s+rm\b"
                         r"|\bsed\s+-i\b|\bperl\b[^;&|\n]*?\s(?-i:-[0-9a-z]*i)|(?<![&>])>{1,2}\s*(?!&|/dev/null\b|\$null\b|NUL\b)[^\s>]", re.I)
-PATCH_FILE = re.compile(r"^\*\*\* (?:Add|Update|Delete) File: (.+)$|^\*\*\* Move to: (.+)$", re.M)
+PATCH_FILE = re.compile(r"^[ \t]*\*\*\* (?:(?:Add|Update|Delete) File: (.+)|Move to: (.+))$", re.M)
 
 
 # heredoc 본문을 지운 커맨드를 반환한다. 시작 줄에서 구분자 뒤에 이어지는 커맨드는 유지한다.
@@ -51,10 +43,9 @@ def plain(command: str) -> str:
 
 
 # 따옴표 안과 heredoc 본문을 지운 커맨드에 쓰기 패턴이 있거나 파일을 바꾸는 git 호출이 있으면 True를 반환한다.
-# discard가 False이면 git 변경 폐기 커맨드를 제외한다.
-def is_write_bash(command: str, discard: bool = True) -> bool:
+def is_write_bash(command: str) -> bool:
     return bool(WRITE_BASH.search(plain(command))) or any(
-        GIT_APPLY.match(c) or (discard and GIT_DISCARD.match(c)) for c in git_calls(command))
+        GIT_APPLY.match(c) or GIT_DISCARD.match(c) for c in git_calls(command))
 
 
 # 전용 도구(Claude의 Edit과 Write, Codex의 apply_patch)로 대신할 수 있는 내용 쓰기이다.
@@ -158,19 +149,6 @@ def command_parts(command: str, preserve_quotes: bool = False) -> list[str]:
         return [part for part in parts if part]
     return [PREFIX.sub("", p.strip()) for s in scripts(command) for p in SUBCOMMAND.split(AMPERSAND.sub("", plain(s)))
             if p.strip()]
-
-
-INTERPRETER = re.compile(r"^(?:python3?|py|node)(?:\.exe)?(?=\s|$)")
-
-# 하위 커맨드가 인터프리터 호출이면 "inline"(-c, -e, 표준 입력) 또는 "script"(파일, 모듈)를 반환한다. 아니면 None이다.
-def interpreter_kind(part: str) -> str | None:
-    if not INTERPRETER.match(part):
-        return None
-    if INLINE_CODE.search(part):
-        return "inline"
-    if re.search(r"\s(?:-V|--version|-h|--help)$", part):
-        return None
-    return "script"
 
 
 SHELL = r"(?:ba|z|da|k|mk|a|c|tc|fi)?sh"
@@ -357,20 +335,18 @@ CHECKOUT_PATH = (r"checkout(?! (?:.* )?(?:-[a-zA-Z]*[bBtd][a-zA-Z]*|--orphan|--t
 # 작업 폴더의 변경을 폐기하는 git 커맨드이다.
 GIT_DISCARD = re.compile(GIT + rf"(?:restore|{CHECKOUT_PATH}|reset\b.* --hard)(?= |$)")
 GIT_APPLY = re.compile(GIT + r"apply(?= |$)")
-# 승인 전 메인 세션에서 막는 git 쓰기 하위 커맨드이다.
+# 권한 요청 처리기가 쓰기로 판정하는 git 하위 커맨드이다.
 GIT_WRITE = re.compile(
     GIT + r"(?:commit|add|push|rm|mv|checkout|switch|stash(?!\s+(?:list|show)\b)|tag|pull|fetch|apply|merge|am"
     r"|init|clone|submodule|worktree(?!\s+(?:list|--help)\b)|gc|reset|update-index|read-tree|checkout-index|sparse-checkout|update-ref"
     r"|symbolic-ref|replace|notes|config\s+--(?:add|unset|unset-all|replace-all|rename-section|remove-section|edit)"
     r"|branch\s+(?:-[dDmMcC]|--(?:delete|move|copy|force|set-upstream-to|unset-upstream))"
     r"|remote\s+(?:add|remove|rename|set-url))(?=\s|$)")
-REASON_GIT_WRITE = "승인 전에는 git 쓰기 커맨드를 실행할 수 없습니다. " + APPROVAL_RETRY
 
 
-# git 호출 하나라도 쓰기 커맨드이면 사유를 반환한다. 아니면 None이다. discard가 False이면 변경 폐기 커맨드를 제외한다.
-def git_write_reason(command: str, discard: bool = True) -> str | None:
-    return REASON_GIT_WRITE if any(GIT_WRITE.match(c) and (discard or not GIT_DISCARD.match(c))
-                                   for c in git_calls(command)) else None
+# git 쓰기 하위 커맨드가 있으면 True를 반환한다.
+def git_write(command: str) -> bool:
+    return any(GIT_WRITE.match(c) for c in git_calls(command))
 
 
 # 사용자가 승인 창에서 결정하는 커맨드이다. 설정 원본의 ask, prompt 규칙과 대응하며 `git restore`와 도움말 조회는 제외한다.
@@ -474,7 +450,8 @@ GIT_BASH_TEMP = re.compile(r"(?<![^\s\"'=;&|(<>,])/tmp(?=[/\s\"';&|)<>,]|$)")
 def bash_command(data: dict) -> str:
     cmd = (data.get("tool_input") or {}).get("command")
     cmd = " ".join(cmd) if isinstance(cmd, list) else cmd or ""
-    if os.name == "nt" and data.get("tool_name") == "Bash":
+    if os.name == "nt" and data.get("tool_name") == "Bash" and GIT_BASH_TEMP.search(cmd):
+        import tempfile
         cmd = GIT_BASH_TEMP.sub(lambda _: Path(tempfile.gettempdir()).as_posix(), cmd)
     return cmd
 

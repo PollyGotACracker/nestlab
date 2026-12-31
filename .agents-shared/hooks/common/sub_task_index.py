@@ -1,30 +1,28 @@
-"""작업 문서의 생성·완료 시각과 작업 선택 색인(.agent-logs/task/index.md)을 다룬다.
+"""작업 문서의 생성, 완료 시각과 작업 선택 색인을 다룬다.
 입력은 프로젝트 루트와 작업 ID이며 경계 밖 경로는 거부한다.
 반환: 기록한 문서 본문, 선택된 경과 문서 경로, 색인 편집 차단 사유.
-한계: 작업을 지정한 색인 갱신은 그 작업 한 줄만 바꾸고, 전체 재구성은 모든 경과 문서를 읽기만 한다.
-"""
+한계: 작업을 지정한 색인 갱신은 그 작업 한 줄만 바꾸고, 전체 재구성은 모든 경과 문서를 읽기만 한다."""
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import re
-import tempfile
 
 from sub_paths import INDEX_TEMPLATE, TASK_REL, TASK_INDEX_REL
 
 TASK = r"\d{8}-\d{6}-[a-z0-9]+(?:-[a-z0-9]+)*"
 CURRENT, PENDING, COMPLETE = "## 현재 진행 작업", "## 미완료 작업 목록", "## 완료 작업 목록"
 SECTIONS = (CURRENT, PENDING, COMPLETE)
-ITEM = re.compile(rf"^- \[([^\[\]\n]+)\]\(({TASK})/status\.md\)(?:, (계획|구현|완료))?$")
+ITEM = re.compile(rf"^- \[([^\[\]\n]+)\]\(({TASK})/status\.md\)(?:, (계획|구현|진행 중|완료))?$")
 STAMP = r"(\d{4}\.\d\d\.\d\d \d\d:\d\d:\d\d)"
 REASON_INDEX_SECTION = f"{TASK_INDEX_REL}: `{CURRENT}` 절만 편집하고 다른 절과 HTML 주석은 유지하십시오."
-REASON_INDEX_LINE = (f"{TASK_INDEX_REL}: `{CURRENT}` 절에는 `- [<작업명>](<작업-id>/status.md), <작업 단계>` 형식의 "
+REASON_INDEX_LINE = (f"{TASK_INDEX_REL}: `{CURRENT}` 절에는 `- [<작업명>](<작업-id>/status.md), 진행 중` 형식의 "
                      "줄 하나만 쓰십시오.")
 REASON_INDEX_TASK = f"{TASK_INDEX_REL}: 작업 폴더 {TASK_REL}/{{task}}/status.md가 있는 작업을 선택하십시오."
 
 
-# 지정한 루트 안의 실제 경로만 반환한다.
+# 작업 폴더 밖으로 연결되는 경로를 거부한다.
 def local(root: Path, path: Path) -> Path:
-    if not path.resolve().is_relative_to(root.resolve()):
-        raise ValueError("작업 경로가 현재 프로젝트 밖입니다.")
+    if not path.resolve().is_relative_to(root.resolve() / TASK_REL):
+        raise ValueError("작업 경로가 작업 폴더 밖입니다.")
     return path
 
 
@@ -81,22 +79,21 @@ def selected_status(root: Path) -> Path | None:
     return path if path.is_file() else None
 
 
-# 경과 문서에서 (제목, 단계, 생성 시각, 완료 시각)을 읽는다. 시각이 없으면 작업 ID의 시각으로 대신한다.
+# 경과 문서에서 (제목, 상태, 생성 시각, 완료 시각)을 읽는다. 시각이 없으면 작업 ID의 시각으로 대신한다.
 def status_row(root: Path, task: str) -> tuple[str, str, str, str]:
     path = local(root, root / TASK_REL / task / "status.md")
     text = path.read_text(encoding="utf-8-sig") if path.is_file() else ""
     title = re.search(r"(?m)^# (.+)$", text)
-    stage = re.search(r"(?m)^- 작업 단계:[ \t]*(\S+)", text)
-    phase = stage[1] if stage else "계획"
     fallback = f"{task[:4]}.{task[4:6]}.{task[6:8]} {task[9:11]}:{task[11:13]}:{task[13:15]}"
     created = re.search(rf"(?m)^- 생성 시각: {STAMP}$", text)
     finished = re.search(rf"(?m)^- 완료 시각: {STAMP}$", text)
     label = (title[1] if title else task).replace("[", "(").replace("]", ")")
-    return label, phase, created[1] if created else fallback, finished[1] if finished else fallback
+    state = "완료" if finished or re.search(r"(?m)^- 작업 단계:[ \t]*완료[ \t]*$", text) else "진행 중"
+    return label, state, created[1] if created else fallback, finished[1] if finished else fallback
 
 
 # 절 줄 목록의 항목 줄을 시각 내림차순으로 다시 배치한다. 주석과 목록이 아닌 줄은 항목 앞에 그대로 두고,
-# 항목 형식이 아닌 목록 줄(`- <작업-id>, <단계>` 등)은 지운다.
+# 항목 형식이 아닌 목록 줄은 지운다.
 def place(root: Path, lines: list[str], items: list[str], key: int) -> list[str]:
     others = [line for line in lines if not line.startswith("- ")]
     while others and not others[-1].strip():
@@ -111,7 +108,8 @@ def place(root: Path, lines: list[str], items: list[str], key: int) -> list[str]
 def refresh_index(root: Path, task: str | None = None, current: bool | None = None) -> Path:
     folder = local(root, root / TASK_REL)
     folder.mkdir(parents=True, exist_ok=True)
-    head, sections = split_index(index_text(root))
+    original = index_text(root)
+    head, sections = split_index(original)
     tasks = [task] if task is not None else [p.parent.name for p in sorted(folder.glob("*/status.md"))
                                              if re.fullmatch(TASK, p.parent.name)]
     if task is None:
@@ -119,19 +117,22 @@ def refresh_index(root: Path, task: str | None = None, current: bool | None = No
         for title in SECTIONS:
             sections[title] = [x for x in sections[title] if not ITEM.match(x) or ITEM.match(x)[2] in tasks]
     for name in tasks:
-        label, phase, _, _ = status_row(root, name)
-        line = f"- [{label}]({name}/status.md)" + ("" if phase == "완료" else f", {phase}")
+        label, state, _, _ = status_row(root, name)
+        line = f"- [{label}]({name}/status.md)" + ("" if state == "완료" else ", 진행 중")
         rows = {title: [x for x in body if ITEM.match(x) and ITEM.match(x)[2] != name] for title, body in sections.items()}
         chosen = item_tasks(sections[CURRENT])
-        if phase != "완료" and (current or name in chosen):
+        if state != "완료" and (current or name in chosen):
             rows[CURRENT] = [line]
-        rows[COMPLETE if phase == "완료" else PENDING].append(line)
+        rows[COMPLETE if state == "완료" else PENDING].append(line)
         for title, key in ((CURRENT, 2), (PENDING, 2), (COMPLETE, 3)):
             sections[title] = place(root, sections[title], rows[title], key)
     body = "\n".join(head + [line for title in SECTIONS for line in [title, *sections[title]]]).rstrip("\n") + "\n"
 
     # 임시 파일에 쓴 뒤 교체해 부분 기록을 남기지 않는다.
+    import tempfile
     index = local(root, root / TASK_INDEX_REL)
+    if index.is_file() and body == original:
+        return index
     with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=folder, delete=False) as stream:
         stream.write(body)
         temporary = Path(stream.name)
@@ -159,10 +160,10 @@ def index_edit_reason(root: Path, old: str | None, new: str | None) -> str | Non
     if kept != [line for line in strip(before[1][CURRENT]) if not line.startswith("- ")]:
         return REASON_INDEX_SECTION
     items = [line for line in strip(after[1][CURRENT]) if line.startswith("- ")]
-    if len(items) > 1 or any(not (m := ITEM.match(line)) or not m[3] or m[3] == "완료" for line in items):
+    if len(items) > 1 or any(not (m := ITEM.match(line)) or m[3] not in ("계획", "구현", "진행 중") for line in items):
         return REASON_INDEX_LINE
     for line in items:
         task = ITEM.match(line)[2]
-        if not local(root, root / TASK_REL / task / "status.md").is_file():
+        if not local(root, root / TASK_REL / task / "status.md").is_file() or status_row(root, task)[1] == "완료":
             return REASON_INDEX_TASK.format(task=task)
     return None

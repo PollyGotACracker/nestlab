@@ -1,21 +1,42 @@
 """직접 원본 참조 허용과 누락 경로 및 placeholder 구분을 확인한다."""
 from __future__ import annotations
 
+import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest import mock
 
 TOOLS = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(TOOLS / "check_doc_rule"))
-import sub_rules
-import sub_paths
+CLI = TOOLS / "document_validator" / "index.py"
+sys.path.insert(0, str(TOOLS))
+from document_validator import sub_rules
 
-# 같은 이름의 다른 도구 모듈(sub_config)과 충돌하지 않도록 캐시에서 뺀다.
-for _name in ("sub_config", "sub_paths", "sub_sections", "sub_rules"):
-    sys.modules.pop(_name, None)
-sys.path.remove(str(TOOLS / "check_doc_rule"))
+
+class ValidatorTest(unittest.TestCase):
+    # 외부 프로젝트에서 기본 검사와 유형별 결과, 잘못된 입력을 대조한다.
+    def test_selection(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            doc = root / "SOUL.md"
+            doc.write_text("`missing.md`\n하겠습니다.\n", encoding="utf-8")
+            (root / "notes.md").write_text("## 제목\n", encoding="utf-8")
+            for options, expected, reference, sentence in (
+                ([], 1, True, True),
+                (["--inst", "--target", folder], 1, True, False),
+                (["--instruction"], 1, True, False),
+                (["-i", "-t", str(doc)], 1, True, False),
+                (["--sentence"], 1, False, True),
+                (["-s", "-t", "notes.md"], 0, False, False),
+                (["-t", "missing.md"], 2, False, False),
+            ):
+                with self.subTest(options=options):
+                    result = subprocess.run([sys.executable, "-B", str(CLI), *options], cwd=root,
+                                            capture_output=True, text=True, encoding="utf-8")
+                    self.assertEqual(result.returncode, expected, result.stderr)
+                    self.assertEqual("SOUL.md:1: [검사1" in result.stdout, reference)
+                    self.assertEqual("SOUL.md:2: [오류]" in result.stdout, sentence)
+
 
 class ReferencePathTest(unittest.TestCase):
     def test_existing_assets_missing_paths_and_placeholders(self):
@@ -29,9 +50,8 @@ class ReferencePathTest(unittest.TestCase):
                 path.write_text("# 원본\n", encoding="utf-8")
             source = root / "AGENTS.md"
             source.write_text("## 규칙\n" + "\n".join(f"- `{asset}`" for asset in assets)
-                              + "\n- `.agents-shared/missing.md`\n- `<archive_root>/note.md`\n", encoding="utf-8")
-            with mock.patch.object(sub_rules, "ROOT", root), mock.patch.object(sub_paths, "ROOT", root):
-                found = sub_rules.check_file("AGENTS.md", {".agents-shared"}, {})
+                              + "\n- `.agents-shared/missing.md`\n- `<archive_root>/note.md`\n- `~/.codex/config.toml`\n", encoding="utf-8")
+            found = sub_rules.check_file("AGENTS.md", {".agents-shared"}, {}, root=root)
             self.assertEqual([(kind, value) for _, _, kind, value in found],
                              [(sub_rules.KIND_PATH, ".agents-shared/missing.md")])
 
@@ -49,11 +69,13 @@ class SkillAgentNameTest(unittest.TestCase):
 
 
 class NegativeTest(unittest.TestCase):
-    # 수정 대상 예시 줄과 들여쓴 이어지는 줄은 위반이 아니고, 다른 이름의 예시 목록과 이어지지 않는 줄은 위반이다.
+    # 문제 표현을 인용한 두 종류의 예시와 일반 목록을 구분한다.
     def test_example_negative(self):
         body = ("- 규칙\n  - 수정 대상 예시: `A가 아니라 B`,\n    `A이다. B하지 않는다.`\n"
                 "    - `C하지 않는다`\n- 이어지는 줄 아님\n")
-        self.assertEqual(sub_rules.check_file("AGENTS.md", set(), {}, body), [])
+        for label in ("수정 대상 예시", "문제 대상 예시"):
+            with self.subTest(label=label):
+                self.assertEqual(sub_rules.check_file("AGENTS.md", set(), {}, body.replace("수정 대상 예시", label)), [])
         other = "  - 예시 목록:\n    `A이다. B하지 않는다.`\n"
         self.assertEqual(len(sub_rules.check_file("AGENTS.md", set(), {}, other)), 1)
 
@@ -85,8 +107,7 @@ class PreToolUseHook(unittest.TestCase):
     # --hook 모드를 실행해 (출력 JSON 또는 None)을 반환한다.
     def run_hook(self, data):
         import json
-        import subprocess
-        out = subprocess.run([sys.executable, "-B", str(TOOLS / "check_doc_rule.py"), "--hook"], input=json.dumps(data),
+        out = subprocess.run([sys.executable, "-B", str(CLI), "--hook"], input=json.dumps(data),
                              capture_output=True, text=True, encoding="utf-8", check=True).stdout
         return json.loads(out) if out.strip() else None
 

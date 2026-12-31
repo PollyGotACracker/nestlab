@@ -2,8 +2,7 @@
 
 입력: 없음
 반환: 경로 상수 모듈 `repo_paths`
-한계: tools 안에 같은 이름(sub_paths) 모듈이 있어 파일 경로로 직접 불러온다.
-"""
+한계: tools 안에 같은 이름(sub_paths) 모듈이 있어 파일 경로로 직접 불러온다."""
 import importlib.util
 import sys
 from pathlib import Path

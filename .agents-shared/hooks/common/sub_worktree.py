@@ -2,8 +2,7 @@
 
 입력: 원본 checkout과 linked worktree.
 반환: 반영한 파일과 보류한 파일의 상대 경로 목록. 실행 오류는 ValueError 또는 OSError이다.
-한계: worktree 생성은 runner가 담당하며, 원본 내용이 기준 커밋과 다른 파일은 반영하지 않고 보류한다.
-"""
+한계: worktree 생성은 runner가 담당하며, 원본 내용이 기준 커밋과 다른 파일은 반영하지 않고 보류한다."""
 from __future__ import annotations
 
 import base64
@@ -14,6 +13,7 @@ import subprocess
 import sys
 
 from sub_paths import MANAGE_WORKTREE
+from sub_task_launchers import trusted_launcher
 
 
 # 원본 도구의 apply 단일 호출과 등록된 worktree 경로만 외부 경로 검사 예외로 인정한다.
@@ -23,17 +23,22 @@ def transfer_command(command: str, project: Path) -> bool:
     try:
         args = [value.strip("\"'") for value in shlex.split(command, posix=False)]
         executable = args.pop(0)
-        if executable not in ("python", "python3", "py", "python.exe", "py.exe") and Path(executable).resolve() != Path(sys.executable).resolve():
-            return False
-        if args[:1] == ["-B"]:
-            args.pop(0)
-        script = MANAGE_WORKTREE
-        if (project / args.pop(0)).resolve() != script.resolve():
-            return False
+        if args[:2] == ["task", "worktree"]:
+            if not trusted_launcher(executable, Path.home()):
+                return False
+            del args[:2]
+        else:
+            if executable not in ("python", "python3", "py", "python.exe", "py.exe") and Path(executable).resolve() != Path(sys.executable).resolve():
+                return False
+            if args[:1] == ["-B"]:
+                args.pop(0)
+            if (project / args.pop(0)).resolve() != MANAGE_WORKTREE.resolve():
+                return False
         if args.pop(0) != "apply" or len(args) % 2:
             return False
         options = {}
         for key, value in zip(args[::2], args[1::2]):
+            key = {"-w": "--worktree", "-s": "--source"}.get(key, key)
             if key not in ("--source", "--worktree") or key in options:
                 return False
             options[key] = value

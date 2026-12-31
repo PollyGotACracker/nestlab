@@ -12,7 +12,7 @@ from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import set_discord_config as tool
+from discord_configurator import index as tool
 
 EXAMPLE = json.loads(tool.EXAMPLE_PATH.read_text(encoding="utf-8"))
 USER, GUILD, ROOM, TALK = ("1" * 18, "2" * 18, "3" * 18, "4" * 18)

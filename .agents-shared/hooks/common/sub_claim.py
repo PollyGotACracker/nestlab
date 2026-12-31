@@ -1,12 +1,8 @@
 """출처 없이 측정이나 확인을 주장한 문장을 찾는 공용 함수이다.
 
-호출자:
-- .agents-shared/hooks/check_response_quality.py
-- .agents-shared/hooks/check_tool_use/sub_question.py
 입력: 검사할 전체 텍스트(message)와 코드 블록 및 인용 줄을 뺀 본문(body)
 반환: unsourced_claims는 출처 없는 주장 문장 목록
-한계: 출처가 주장을 실제로 뒷받침하는지는 판정하지 못한다.
-"""
+한계: 출처가 주장을 실제로 뒷받침하는지는 판정하지 못한다."""
 from __future__ import annotations
 
 import re

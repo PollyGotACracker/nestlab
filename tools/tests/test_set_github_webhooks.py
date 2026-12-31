@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import set_github_webhooks as tool
+from github_webhook_registrar import index as tool
 
 URL = "https://discord.com/api/webhooks/1/abc"
 

@@ -1,47 +1,33 @@
-"""작업 문서를 생성하고 문서별 작성 단계를 판정한다."""
+"""작업 ID와 제목으로 요청한 문서만 생성하고 새 파일 경로를 반환한다."""
 import re
 from pathlib import Path
 
 from sub_paths import TASK_REL
+from sub_task_index import TASK, local, refresh_index, stamp_status
 
-STAGES = {"plan": ("status", "research", "refute", "spec")}
-DOCUMENT_STAGES = {"status": ("계획", "구현", "완료"),
-                   "research": ("계획",), "refute": ("계획",), "spec": ("계획", "구현")}
-TASK_ID = re.compile(r"\d{8}-\d{6}-[a-z0-9]+(?:-[a-z0-9]+)*")
-STAGE_LINE = re.compile(r"(?m)^- 작업 단계:[ \t]*(.*)$")
+KINDS = ("status", "research", "refute", "spec")
+TASK_ID = re.compile(TASK)
 
 
-# 문서의 작성 단계가 아니면 차단 사유를 반환한다.
-def document_stage_reason(kind: str, stage: str | None) -> str | None:
-    allowed = DOCUMENT_STAGES[kind]
-    if stage in allowed:
-        return None
-    return f"작업 단계 [{stage or '미지정'}]에서는 {kind}.md를 쓸 수 없습니다. 허용 단계: {', '.join(allowed)}."
-
-
-# 출력 경계를 확인하고 현재 단계에서 빠진 문서만 생성한다.
-def create(root: Path, task: str, title: str, stage: str) -> list[Path]:
+# 출력 경로를 먼저 검사하고 기존 문서를 유지한다. 경과 문서가 있으면 현재 작업으로 선택한다.
+def create(root: Path, task: str, title: str, kinds: tuple[str, ...] = ("status",)) -> list[Path]:
     from sub_docs import template_text
     if not TASK_ID.fullmatch(task):
         raise ValueError("작업 ID는 YYYYMMDD-HHMMSS-kebab-case 형식이어야 합니다.")
     if not title.strip() or "\n" in title or "\r" in title:
         raise ValueError("제목은 비어 있지 않은 한 줄이어야 합니다.")
-    if stage not in STAGES:
-        raise ValueError(f"단계는 {', '.join(STAGES)} 중 하나로 지정하십시오.")
+    if not kinds or any(kind not in KINDS for kind in kinds):
+        raise ValueError(f"문서 종류는 {', '.join(KINDS)} 중에서 지정하십시오.")
     root = root.resolve()
-    folder = root / TASK_REL / task
-    paths = [folder / f"{kind}.md" for kind in STAGES[stage]]
-    status = folder / "status.md"
-    for path in [folder, status, *paths]:
-        if not path.resolve().is_relative_to(root):
-            raise ValueError("저장소 밖 출력 경로는 사용할 수 없습니다.")
+    folder = local(root, root / TASK_REL / task)
+    paths = [local(root, folder / f"{kind}.md") for kind in dict.fromkeys(kinds)]
+    status = local(root, folder / "status.md")
     folder.mkdir(parents=True, exist_ok=True)
     created = []
     for path in paths:
         text = template_text(path.stem).replace("<작업-id>", task).replace("<작업명>", title.strip())
         if path.stem == "status":
-            from sub_task_index import stamp_status
-            text = STAGE_LINE.sub("- 작업 단계: 계획", text, count=1)
+            text = re.sub(r"(?m)^- 작업 단계:.*$", "- 작업 단계: 진행 중", text, count=1)
             text = stamp_status(path, text)
         elif path.stem == "research":
             text = text.replace("# 조사 문서: <조사 주제명>", f"# 조사 문서: {title.strip()}", 1)
@@ -51,7 +37,6 @@ def create(root: Path, task: str, title: str, stage: str) -> list[Path]:
         except FileExistsError:
             continue
         created.append(path)
-    from sub_task_index import refresh_index
-    refresh_index(root)
-    refresh_index(root, task, current=True)
+    if status.is_file():
+        refresh_index(root, task, current=True)
     return created

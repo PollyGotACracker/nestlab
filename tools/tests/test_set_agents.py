@@ -1,8 +1,5 @@
 #!/usr/bin/env python3
-"""임시 폴더에서만 set_agents link가 미설치 도구를 건너뛰는지 검증한다.
-
-실행: python -B tools/tests/test_set_agents.py
-"""
+"""임시 폴더에서만 set_agents link가 미설치 도구를 건너뛰는지 검증한다."""
 from __future__ import annotations
 
 import contextlib
@@ -15,7 +12,7 @@ from unittest import mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import set_agents
+from agent_manager import index as set_agents
 
 
 class SetAgentsTest(unittest.TestCase):

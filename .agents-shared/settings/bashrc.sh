@@ -1,18 +1,19 @@
 # >>> nestlab >>>
-# nestlab 설치 도구가 관리하는 블록이다.
-# claude agent <이름> [인자...]: claude --agent <이름> [인자...]로 실행한다.
-# codex agent <이름> [인자...]: NESTLAB_AGENT=<이름>으로 codex [인자...]를 실행한다.
-# claude는 첫 인자가 agent가 아니면 원래 커맨드에 그대로 전달한다.
-# codex는 --no-daemon을 기본 부착하고 나머지 인자를 그대로 전달한다.
-# 실행 중에는 claude[-이름], codex[-이름]을 터미널 제목으로 보내고, 종료하면 bash로 되돌린다.
-# CLI가 자체 제목으로 덮어쓰지 않도록 두 CLI의 제목 갱신을 끈다.
 nestlab_title() { printf '\e]0;%s\a' "$1"; }
 
 # 경로와 브랜치, 실패한 직전 커맨드의 종료 코드를 입력 줄 위에 표시하고 탭 제목을 bash로 보낸다.
 nestlab_prompt() {
-  local status=$? branch
+  local status=$? branch key
   nestlab_title bash
-  NESTLAB_PATH=$(cygpath -w "$PWD" 2>/dev/null) || NESTLAB_PATH=$PWD
+  # 외부 커맨드인 cygpath는 폴더, PATH, 로캘이나 표시 경로가 바뀌었거나 직전 변환에 실패했을 때만 실행한다.
+  key=$PWD:${PATH-}:${LC_ALL-}:${LC_CTYPE-}:${LANG-}
+  if [ "$key:${NESTLAB_PATH-}" != "${NESTLAB_PATH_KEY-}" ]; then
+    if NESTLAB_PATH=$(cygpath -w "$PWD" 2>/dev/null); then
+      NESTLAB_PATH_KEY=$key:$NESTLAB_PATH
+    else
+      NESTLAB_PATH=$PWD NESTLAB_PATH_KEY=
+    fi
+  fi
   PS1='\n\[\e[1;33m\]${NESTLAB_PATH}\[\e[0m\]'
   if branch=$(git symbolic-ref --short -q HEAD 2>/dev/null || git rev-parse --short HEAD 2>/dev/null); then
     NESTLAB_BRANCH=$branch

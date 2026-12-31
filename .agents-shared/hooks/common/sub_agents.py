@@ -1,16 +1,11 @@
 """에이전트 지침 폴더에서 에이전트 이름을 찾고 폴더 설정의 기본 에이전트를 읽는 공용 함수이다.
 
-호출자:
-- .agents-shared/hooks/load_agent.py
-- .agents-shared/hooks/common/sub_role.py
-- .agents-shared/hooks/show_statusline/sub_provider.py
 입력: 에이전트 지침 파일 경로, 저장소 경로, cwd 경로
 반환:
 - read_agent_name, read_folder_agent는 이름 문자열 또는 None
 - discover_agents는 {역할: 에이전트 이름} dict
 - 차단 사유 문자열은 없음
-한계: read_folder_agent는 cwd 폴더만 보고 상위 폴더는 탐색하지 않는다.
-"""
+한계: read_folder_agent는 cwd 폴더만 보고 상위 폴더는 탐색하지 않는다."""
 from __future__ import annotations
 
 import json

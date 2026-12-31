@@ -1,10 +1,5 @@
 """서브에이전트 호출 입력의 공용 정의이다.
 
-호출자:
-- .agents-shared/hooks/check_tool_use.py
-- .agents-shared/hooks/save_subagent_result.py
-- .agents-shared/hooks/save_subagent_report.py
-- .agents-shared/hooks/common/sub_gate.py
 입력: hook 입력 dict, 호출 본문 문자열
 반환:
 - call_info는 (대상, 입력 본문) 문자열 쌍
@@ -13,8 +8,7 @@
 - task_stage는 `task:` 줄의 단계 이름 또는 빈 문자열
 - ROLES 등 역할 이름 묶음은 집합 상수
 - VERDICT는 반증 판정 줄 정규식
-한계: Codex 도구 이름은 버전마다 달라 정규식이 알려진 이름만 인식한다.
-"""
+한계: Codex 도구 이름은 버전마다 달라 정규식이 알려진 이름만 인식한다."""
 from __future__ import annotations
 
 import re

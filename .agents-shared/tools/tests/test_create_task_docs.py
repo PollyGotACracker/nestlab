@@ -1,4 +1,4 @@
-"""단계별 문서 생성과 경로 및 기존 파일 보존을 검증한다."""
+"""선택한 문서 생성과 경로 및 기존 파일 보존을 검증한다."""
 import sys
 import os
 import subprocess
@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from create_task_docs import create
+from task_document_generator.index import create
 import sub_docs
 import sub_spec
 
@@ -31,15 +31,15 @@ class CreateTaskDocs(unittest.TestCase):
                     self.assertEqual(sub_docs.template_text(kind), expected)
                     self.assertEqual(sub_docs.template_text(name), expected)
 
-    def test_stages_and_existing_bytes_without_skills(self):
+    def test_kinds_and_existing_bytes_without_skills(self):
         with patch.object(sub_docs, "SKILLS", self.root / "missing-skills"):
-            # 계획 단계는 경과, 조사, 반증, 구현 문서를 한 번에 생성하고 색인의 현재 진행 작업으로 선택한다.
-            paths = create(self.root, TASK, "한글 제목", "plan")
-            self.assertEqual([p.name for p in paths], ["status.md", "research.md", "refute.md", "spec.md"])
-            status, research, refute, spec = paths
+            status, = create(self.root, TASK, "한글 제목")
+            self.assertEqual(list(status.parent.iterdir()), [status])
+            research, refute, spec = create(self.root, TASK, "한글 제목", ("research", "refute", "spec", "spec"))
+            self.assertEqual([research.name, refute.name, spec.name], ["research.md", "refute.md", "spec.md"])
             text = status.read_text(encoding="utf-8")
             self.assertIn("# 한글 제목\n", text)
-            self.assertRegex(text, rf"- 작업 ID: {TASK}\n- 생성 시각: \d{{4}}\.\d\d\.\d\d \d\d:\d\d:\d\d\n- 완료 시각: 없음\n- 작업 단계: 계획")
+            self.assertRegex(text, rf"- 작업 ID: {TASK}\n- 생성 시각: \d{{4}}\.\d\d\.\d\d \d\d:\d\d:\d\d\n- 완료 시각: 없음\n- 작업 단계: 진행 중")
             self.assertNotIn("- 작업 상태:", text)
             self.assertIn("# 조사 문서\n", research.read_text(encoding="utf-8"))
             self.assertIn("# 반증 문서", refute.read_text(encoding="utf-8"))
@@ -58,34 +58,55 @@ class CreateTaskDocs(unittest.TestCase):
                 self.assertIn(cell, body)
             self.assertNotIn("## 문제 정의", text)
             index = (self.root / ".agent-logs/task/index.md").read_text(encoding="utf-8")
-            self.assertIn(f"## 현재 진행 작업\n\n<!-- <작업 링크>, <작업 단계> -->\n\n- [한글 제목]({TASK}/status.md), 계획", index)
+            self.assertIn(f"- [한글 제목]({TASK}/status.md)", index.split("## 미완료 작업")[0])
 
-            # 다시 생성하면 기존 문서의 바이트를 보존하고, plan 밖 단계 이름은 거부한다.
+            # 다시 생성해도 기존 문서를 보존하고, 알 수 없는 문서 종류는 거부한다.
             status.write_bytes(b"existing\r\nbytes")
-            self.assertEqual(create(self.root, TASK, "변경 제목", "plan"), [])
+            self.assertEqual(create(self.root, TASK, "변경 제목"), [])
             self.assertEqual(status.read_bytes(), b"existing\r\nbytes")
-            for stage in ("research", "refute", "review", "implement"):
-                with self.subTest(stage=stage), self.assertRaises(ValueError):
-                    create(self.root, TASK, "제목", stage)
+            with self.assertRaises(ValueError):
+                create(self.root, TASK, "제목", ("review",))
+
+    # 추가 문서만 요청하면 경과 문서나 해당 문서로 연결하는 색인을 생성하지 않는다.
+    def test_research_only(self):
+        research, = create(self.root, TASK, "조사", ("research",))
+        self.assertEqual(research.name, "research.md")
+        self.assertEqual(list(research.parent.iterdir()), [research])
+        self.assertFalse((research.parent.parent / "index.md").exists())
+        status, = create(self.root, TASK, "조사")
+        self.assertIn(TASK, (status.parent.parent / "index.md").read_text(encoding="utf-8"))
+
+    # 링크 생성 권한과 무관하게 저장소 안의 로그 폴더 외부로 연결된 경로를 거부한다.
+    def test_redirected_document(self):
+        resolve = Path.resolve
+
+        # 구현 문서만 작업 폴더 밖을 가리키도록 한다.
+        def redirect(path):
+            return resolve(self.root) / "outside.md" if path.name == "spec.md" else resolve(path)
+
+        with patch.object(Path, "resolve", redirect), self.assertRaises(ValueError):
+            create(self.root, TASK, "제목", ("status", "spec"))
+        self.assertFalse((self.root / ".agent-logs").exists())
 
     def test_invalid_id_and_title(self):
         for task in ("", "../escape", TASK + "/../escape", "20261106-130000-../escape"):
             with self.subTest(task=task), self.assertRaises(ValueError):
-                create(self.root, task, "제목", "plan")
+                create(self.root, task, "제목")
         for title in ("", "제목\n## 절"):
             with self.assertRaises(ValueError):
-                create(self.root, TASK, title, "review")
+                create(self.root, TASK, title)
         self.assertFalse((self.root / ".agent-logs").exists())
 
     def test_external_project_cli(self):
-        script = Path(__file__).resolve().parents[1] / "create_task_docs.py"
-        command = [sys.executable, "-B", "-X", "utf8", str(script), "--task", TASK,
-                   "--title", "외부 프로젝트", "--stage", "plan", "--root", str(self.root)]
+        script = Path(__file__).resolve().parents[1] / "task_document_generator/index.py"
+        command = [sys.executable, "-B", "-X", "utf8", str(script), "-t", TASK,
+                   "-T", "외부 프로젝트", "-r", str(self.root)]
         subprocess.run(command, cwd=self.root, check=True, capture_output=True, text=True, encoding="utf-8")
         status = self.root / ".agent-logs" / "task" / TASK / "status.md"
         self.assertIn("# 외부 프로젝트", status.read_text(encoding="utf-8"))
         status.write_bytes(b"existing bytes\r\n")
-        subprocess.run(command, cwd=self.root, check=True, capture_output=True)
+        subprocess.run([*command, "research", "refute"], cwd=self.root, check=True, capture_output=True)
+        self.assertEqual(sorted(p.name for p in status.parent.iterdir()), ["refute.md", "research.md", "status.md"])
         self.assertEqual(status.read_bytes(), b"existing bytes\r\n")
         self.assertFalse((self.root / ".agents-shared").exists())
 
@@ -101,7 +122,7 @@ class CreateTaskDocs(unittest.TestCase):
                 (self.root / ".agent-logs").symlink_to(external, target_is_directory=True)
             try:
                 with self.assertRaises(ValueError):
-                    create(self.root, TASK, "제목", "plan")
+                    create(self.root, TASK, "제목")
                 self.assertEqual(list(external.iterdir()), [preserved])
                 self.assertEqual(preserved.read_bytes(), b"external bytes\r\n")
             finally:
@@ -122,7 +143,7 @@ class CreateTaskDocs(unittest.TestCase):
             except OSError as error:
                 self.skipTest(f"파일 symlink 생성 권한 없음: {error}")
             with self.assertRaises(ValueError):
-                create(self.root, TASK, "제목", "plan")
+                create(self.root, TASK, "제목")
             self.assertEqual(preserved.read_bytes(), b"external file\r\n")
 
 

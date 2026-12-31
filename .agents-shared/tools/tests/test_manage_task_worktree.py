@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 
 HOOKS = Path(__file__).resolve().parents[2] / "hooks"
-sys.path[:0] = [str(HOOKS), str(HOOKS / "common"), str(HOOKS / "check_tool_use")]
+sys.path[:0] = [str(HOOKS), str(HOOKS / "common")]
 import sub_worktree as transfer
 import sub_path
 
@@ -54,7 +54,7 @@ class TaskWorktree(unittest.TestCase):
         # 사용자 설정이 없는 홈에서도 설정 원본의 보안 문서 규칙으로 전달 대상을 거른다.
         temp_env = dict(os.environ, TMPDIR=self.temp.name, TEMP=self.temp.name, TMP=self.temp.name,
                         HOME=self.temp.name, USERPROFILE=self.temp.name)
-        path = subprocess.check_output([sys.executable, "-B", str(HOOKS / "create_task_worktree.py")],
+        path = subprocess.check_output([sys.executable, "-B", str(HOOKS / "worktree_manager/index.py")],
                                        input=json.dumps(data).encode(), env=temp_env)
         tree = Path(path.decode().strip())
         self.assertEqual(self.git("for-each-ref", "refs/nestlab/worktrees/"), "")
@@ -75,7 +75,7 @@ class TaskWorktree(unittest.TestCase):
         def invoke(command):
             data = {"cwd": str(self.source), "agent_type": "worker", "tool_name": "Bash",
                     "tool_input": {"command": command, "description": "작업 공간 준비"}}
-            return subprocess.check_output([sys.executable, "-B", str(HOOKS / "check_tool_use.py"), "--runner", "codex"],
+            return subprocess.check_output([sys.executable, "-B", str(HOOKS / "tool_guard/index.py"), "--runner", "codex"],
                                            input=json.dumps(data).encode()).decode()
         self.assertEqual(invoke("git status"), "")
         result = json.loads(invoke("git worktree add worker"))["hookSpecificOutput"]
@@ -155,7 +155,7 @@ class TaskWorktree(unittest.TestCase):
 
     # director의 apply 호출만 원본과 worktree 루트에서 경로 검사 예외로 인정한다.
     def test_apply_command_allowed_for_director_only(self):
-        script = Path(transfer.__file__).resolve().parents[2] / "tools/manage_task_worktree.py"
+        script = Path(transfer.__file__).resolve().parents[2] / "tools/task_worktree_manager/index.py"
         command = f'python -B "{script}" apply --source "{self.source}" --worktree "{self.tree}"'
         for root in (self.source, self.tree):
             self.assertTrue(transfer.transfer_command(command, root))
@@ -166,12 +166,21 @@ class TaskWorktree(unittest.TestCase):
                      "tool_input": {"command": command, "description": "결과 반영"}}
             self.assertIsNone(sub_path.check_paths(event, "claude"))
         self.assertFalse(transfer.transfer_command(command, self.source.parent))
+        short = command.replace("--source", "-s").replace("--worktree", "-w")
+        self.assertTrue(transfer.transfer_command(short, self.source))
+        self.assertFalse(transfer.transfer_command(short + f' --worktree "{self.tree}"', self.source))
+        task = f'nestlab task worktree apply -s "{self.source}" -w "{self.tree}"'
+        with patch.object(transfer, "trusted_launcher", return_value=True):
+            self.assertTrue(transfer.transfer_command(task, self.source))
+            self.assertFalse(transfer.transfer_command(task + "; other", self.source))
+        with patch.object(transfer, "trusted_launcher", return_value=False):
+            self.assertFalse(transfer.transfer_command(task, self.source))
         self.assertFalse(transfer.transfer_command(command + "; python other.py", self.tree))
         self.assertFalse(transfer.transfer_command(command.replace(" apply ", " prepare "), self.tree))
 
     # --source 생략 시 원본 추론, 비 worktree 거부, CLI의 반영과 보류 출력을 확인한다.
     def test_origin_and_cli(self):
-        script = Path(transfer.__file__).resolve().parents[2] / "tools/manage_task_worktree.py"
+        script = Path(transfer.__file__).resolve().parents[2] / "tools/task_worktree_manager/index.py"
         self.assertEqual(transfer.origin(self.tree), self.source)
         with self.assertRaisesRegex(ValueError, "linked worktree가 아닙니다"):
             transfer.origin(self.source)
@@ -179,7 +188,7 @@ class TaskWorktree(unittest.TestCase):
         self.write(self.tree, "src/a.py", "result\n")
         self.write(self.tree, "src/b.py", "worker b\n")
         self.write(self.source, "src/b.py", "external\n")
-        result = run("apply", "--worktree", str(self.tree))
+        result = run("apply", "-w", str(self.tree))
         self.assertEqual((result.returncode, result.stdout.strip()), (0, "src/a.py"), result.stderr)
         self.assertIn("src/b.py", result.stderr)
         self.assertEqual(run("apply", "--worktree", str(self.source)).returncode, 1)
