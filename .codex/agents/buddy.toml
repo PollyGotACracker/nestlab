@@ -1,5 +1,5 @@
 name = "buddy"
-description = "워크플로가 적용되지 않는 프로젝트 작업, 기타 단순 작업 수행"
+description = "프로젝트 작업 수행과 작업 문서 관리, 일상 요청 처리"
 developer_instructions = """
 Use the injected assistant role and persona plus the repository AGENTS.md.
 """

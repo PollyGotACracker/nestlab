@@ -3,18 +3,16 @@ title: Nestlab 설정 공통 설치
 description: "도구별 연결 전 모든 환경에서 수행하는 nestlab 설정 공통 설치 절차이다."
 type: document
 created: 2026-10-10
-modified: 2026-12-29
+modified: 2026-12-30
 ---
 
 # 공통 설치
 
-공통 설치를 완료한 뒤 [도구별 연결](#도구별-연결)을 진행한다.
-
 ## 준비 사항
 
-- Python 3.11 이상. `python` 커맨드가 없으면 `python3`로 실행한다.
-- Bash. Windows는 Git Bash를 사용한다.
-- 연결할 도구. 설치한 뒤 한 번 실행한다.
+- Python 3.11 이상을 설치한다. `python` 커맨드가 없으면 `python3`로 실행한다.
+- Windows에서는 PowerShell 또는 Git Bash를 사용한다. macOS에서는 Zsh, Linux에서는 Bash를 사용한다. 전역 Bash 설정은 Bash에서 적용한다.
+- 연결할 도구를 설치한 뒤 한 번 실행한다.
 
 ## 저장소 받기
 
@@ -25,22 +23,85 @@ git clone https://github.com/PollyGotACracker/nestlab.git nestlab
 cd nestlab
 ```
 
-이후 커맨드는 `nestlab` 폴더에서 실행한다.
+## nestlab 커맨드 등록
+
+저장소 루트에서 사용할 셸에 맞는 커맨드를 한 번 실행한다. 현재 터미널에서 다른 프로젝트로 이동해도 `nestlab`을 사용할 수 있다.
+
+```powershell
+# Windows PowerShell
+$env:Path = "$PWD\tools;$env:Path"
+```
+
+```bash
+# Windows Git Bash, macOS Zsh, Linux Bash
+source tools/enable_nestlab.sh
+```
+
+## 프로젝트별 설치
+
+기본 대상은 현재 폴더다. 다른 프로젝트를 지정할 때만 `--path`에 프로젝트 절대경로를 입력한다. `--path` 뒤에 값이 없으면 절대경로를 묻는다. `--global`과 `--path`는 함께 사용할 수 없다.
+
+```bash
+# 스킬 목록
+nestlab skill list
+# 훅 목록
+nestlab hook list
+
+# 현재 프로젝트에 전체 스킬 연결
+nestlab skill link --all
+# 현재 프로젝트에 전체 훅 설치
+nestlab hook install --all
+
+# 현재 프로젝트에 선택한 스킬 추가
+nestlab skill link --add wiki nestlab-review
+# 현재 프로젝트에 선택한 훅 추가
+nestlab hook install --add agent_loader stage_recorder
+
+# Windows 절대경로 지정
+nestlab skill link --add wiki --path "C:\Projects\My Project"
+# macOS 절대경로 지정
+nestlab hook install --add agent_loader --path "/Users/me/Projects/My Project"
+
+# 스킬 연결 상태 확인
+nestlab skill check
+# 훅 설치본 확인
+nestlab hook check
+# 공용 스킬 연결 해제
+nestlab skill remove
+# 프로젝트 훅 제거
+nestlab hook remove
+```
+
+스킬은 프로젝트의 `.agents/skills`에 연결한다. 훅은 서로 참조하는 공용 코드를 `.local/share/nestlab`에 복사하고 선택한 기능만 프로젝트의 Claude Code와 Codex 설정에 등록한다. `--add`는 기존 설치 항목을 유지한다.
+
+전역에 적용할 때만 `--global`을 추가한다. 전체 전역 설치는 아래 전역 설정 설치 항목을 참고한다.
+
+```bash
+# 전역 스킬 추가
+nestlab skill link --add wiki --global
+# 전역 훅 추가
+nestlab hook install --add agent_loader --global
+```
 
 ## 전역 설정 설치
 
-Claude Code와 Codex의 설정과 hook, bashrc 실행 함수, Codex 커맨드 규칙을 설치한다. 설치되는 파일은 [전역 설정 설치 내용](#전역-설정-설치-내용)을 참고한다.
+설치하면 Bash 프롬프트와 터미널 제목, Claude Code와 Codex의 훅과 권한 설정이 변경된다. Codex에서 직접 선택한 상태표시줄은 유지되며 `approvals_reviewer` 설정은 삭제된다.
 
-위키를 사용하면 `.agents-shared/settings/wiki-root`에 위키 저장소의 절대경로 한 줄을 저장한 뒤 설치한다.
+위키 저장소를 사용하는 경우에만 아래 커맨드의 `<위키 폴더>`를 실제 폴더의 절대경로로 바꿔 실행한다.
+
+```bash
+# 위키 경로 지정
+nestlab wiki path "<위키 폴더>"
+```
 
 ```bash
 # 전역 설정 설치
-python tools/set_hooks.py install
+nestlab hook install --all --global
 # 현재 셸에 적용
 source ~/.bashrc
 ```
 
-전역 설치 대상은 `.agents-shared/hooks/`의 공용 훅이다. 공용 훅을 수정하면 설치 커맨드를 다시 실행해야 적용된다. 저장소 전용 `hooks/`는 전역 설치에서 제외한다. nestlab에서 에이전트의 전역 설치를 차단하므로 사용자가 터미널에서 직접 설치한다. 설치 커맨드는 hook 테스트를 먼저 실행하고, 실패하면 기존 설치본을 그대로 유지한다.
+공용 훅이 변경되면 터미널에서 설치 커맨드를 다시 실행한다.
 
 ### Codex 작업 상태표시줄 선택
 
@@ -50,84 +111,62 @@ source ~/.bashrc
 
 ## 에이전트 연결
 
-저장소의 에이전트 폴더를 `~/.claude/agents`와 `~/.codex/agents`에 링크로 연결한다.
+Claude Code와 Codex에 에이전트를 연결한다.
 
 ```bash
 # 에이전트 연결
-python tools/set_agents.py link
+nestlab agent link
 ```
 
-- 같은 경로에 다른 파일이나 폴더가 있으면 변경하지 않고 `충돌`로 표시한다.
-- Windows에서 symlink 권한이 없으면 junction을 생성한다.
+같은 이름의 파일이나 폴더가 있으면 그대로 두고 `충돌`로 표시한다.
 
 ## 스킬 연결
 
-공용 스킬 원본(`.agents-shared/skills/`)을 `~/.claude/skills`와 `~/.agents/skills`에 링크로 연결한다. `~/.agents/skills`는 Codex, Cursor, OpenClaw가 공통으로 읽는다.
+Claude Code, Codex, Cursor, OpenClaw에 공용 스킬을 연결한다.
 
 ```bash
-# 스킬 연결 및 이전 경로의 끊어진 링크 갱신
-python tools/set_skills.py link
+# 스킬 연결
+nestlab skill link --all --global
 ```
-
-같은 저장소의 이전 스킬 경로가 사라졌을 때만 해당 링크를 새 원본에 다시 연결한다. 실제 폴더와 다른 원본을 가리키는 링크는 유지한다.
 
 ## 도구별 연결
 
-- 전역 지침 연결과 도구 고유 설정은 각 문서를 따른다.
-  - [Claude Code](claude-code.md)
-  - [Codex](codex.md)
-  - [Cursor](cursor.md)
-  - [OpenClaw](openclaw.md)
-  - [Hermes](hermes.md)
+사용할 도구의 안내에 따라 설정을 마친다.
+
+- [Claude Code](claude-code.md)
+- [Codex](codex.md)
+- [Cursor](cursor.md)
+- [OpenClaw](openclaw.md)
+- [Hermes](hermes.md)
 
 ## 연결 확인
 
-스킬 확인은 연결 상태와 함께 스킬 중복, Hermes 설정 상태도 출력한다.
-
 ```bash
 # 에이전트 연결 확인
-python tools/set_agents.py check
+nestlab agent check
 # 스킬 연결 확인
-python tools/set_skills.py check
+nestlab skill check --global
 ```
 
 ## 연결 해제
 
-이 저장소를 가리키는 링크만 삭제하고, 같은 경로의 다른 파일과 폴더는 유지한다.
+연결을 해제해도 원본 파일은 유지된다.
 
 ```bash
 # 에이전트 연결 해제
-python tools/set_agents.py unlink
+nestlab agent unlink
 # 스킬 연결 해제
-python tools/set_skills.py unlink
+nestlab skill remove --global
 ```
 
 ## 전역 설정 제거
 
-설치한 hook, 설정, 실행 함수와 에이전트용 커맨드를 제거하고, 직접 추가한 설정은 유지한다.
+nestlab이 설치한 훅, 설정, 실행 함수와 커맨드를 제거한다.
 
 ```bash
 # 전역 설정 제거
-python tools/set_hooks.py uninstall
+nestlab hook remove --global
 ```
 
 - 설치 값과 같은 설정은 직접 입력한 값이어도 삭제한다.
-- 설치할 때 덮어쓴 이전 값은 복원하지 않는다.
-
-## 전역 설정 설치 내용
-
-| **설치 위치**                  | **설치 내용**                                                   |
-| ------------------------------ | --------------------------------------------------------------- |
-| `~/.bashrc`                    | `claude agent`, `codex agent` 실행 함수, 터미널 프롬프트와 제목 |
-| `~/.claude/settings.json`      | 기본 에이전트, 권한, hook, 작업 상태표시줄                      |
-| `~/.codex/config.toml`         | 샌드박스와 승인 정책, hook, hooks 기능 활성화, 작업 상태표시줄  |
-| `~/.codex/rules/default.rules` | 커맨드 허용 규칙(읽기 커맨드 포함)                              |
-| `~/.local/bin/`                | 에이전트용 커맨드(작업 지정, 작업 문서 및 응답 템플릿 생성)     |
-| `~/.local/share/nestlab/`      | hook 복사본                                                     |
-
-- `~/.local/bin/`을 PATH에 포함하고 설치 출력의 커맨드 해석 결과를 확인한다.
-- 같은 저장소 폴더에서 다시 실행하면 결과가 같다.
-- hook 복사본을 설치하지 않던 이전 버전을 다른 폴더에서 설치했다면 그 폴더의 hook 항목이 `~/.claude/settings.json`에 남는다. 남은 항목은 직접 삭제한다.
-- `~/.local/share/nestlab/`에 직접 만든 폴더나 링크가 있으면 설치를 중단한다.
-- 설치 원본에 없는 키와 목록 항목은 그대로 두고, 원본과 같은 키는 원본 값으로 덮어쓴다.
-  `~/.codex/config.toml`의 `approvals_reviewer` 줄은 삭제한다.
+- 설치 전 설정값은 자동으로 복원되지 않는다.

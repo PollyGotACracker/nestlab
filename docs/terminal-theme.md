@@ -3,7 +3,7 @@ title: Nestlab 터미널 테마 설치
 description: "VS Code와 Cursor에 nestlab 테마를 적용하는 절차이다."
 type: document
 created: 2026-12-22
-modified: 2026-12-29
+modified: 2026-12-30
 ---
 
 # 터미널 테마 설치
@@ -59,11 +59,19 @@ nestlab 저장소를 VS Code 또는 Cursor로 열면 터미널에 nestlab 프롬
 
 ## 다른 프로젝트 적용
 
-저장소의 터미널 설정을 VS Code와 Cursor 사용자 설정에 병합한다. [전역 설정 설치](setup.md#전역-설정-설치)를 완료한 뒤 nestlab 저장소 폴더에서 실행한다. macOS에서 `python` 커맨드가 없으면 `python3`로 실행한다.
+저장소의 터미널 설정을 VS Code와 Cursor 사용자 설정에 병합한다. [전역 설정 설치](setup.md#전역-설정-설치)를 완료한 뒤 nestlab 저장소 폴더에서 실행한다.
 
 ```bash
 # 터미널 설정 병합
-python tools/set_terminal.py install
+nestlab terminal install
+# 설치 상태 확인
+nestlab terminal check
+```
+
+터미널 설정을 제거할 때만 다음 커맨드를 실행한다. 설치 후 직접 수정한 값은 유지한다.
+
+```bash
+nestlab terminal remove
 ```
 
 | **운영체제** | **설치 위치**                                             |
@@ -83,7 +91,7 @@ python tools/set_terminal.py install
 | :-------- | :---------------------------------------------------- |
 | 프롬프트  | 현재 폴더 경로, git 브랜치, 실패한 커맨드의 종료 코드 |
 | 색상      | 터미널 배경, 글자, 커서, 선택 영역과 ANSI 색상        |
-| 탭 아이콘 | 정육면체 모양의 Bash 아이콘(`terminal-bash`)          |
+| 탭 아이콘 | 정육면체 모양의 Bash 아이콘                           |
 | 커서 모양 | 깜박이는 밑줄                                         |
 | 상태 원   | 커맨드 왼쪽의 실행 상태 원 숨김                       |
 
