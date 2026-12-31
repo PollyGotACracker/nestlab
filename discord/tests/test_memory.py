@@ -462,7 +462,6 @@ class ArchiveTests(MemoryTestBase):
 
         # 동기화 중 새 메시지는 보존하고, 동기화 중 삭제된 메시지는 다시 넣지 않는다.
         def during_sync():
-            # 동기화 중 새 메시지는 보존하고, 동기화 중 삭제된 메시지는 다시 넣지 않는다.
             bot.capture_archive_message(self.runtime, make_message(777, thread, content="동기화 중 새 글"))
             bot.handle_deleted_messages(self.runtime, {502})
 

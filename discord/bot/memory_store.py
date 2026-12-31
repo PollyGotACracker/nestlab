@@ -161,7 +161,6 @@ class MemoryStore:
     ) -> int:
         # 한 트랜잭션에서 건너뛸 메시지를 뺀 기록을 반영하고 개수를 센다.
         count = 0
-        # 한 트랜잭션 안에서 건너뛸 메시지를 뺀 기록을 반영한다.
         with self.conn:
             for message_id, author, content in records:
                 if message_id in skip_ids:

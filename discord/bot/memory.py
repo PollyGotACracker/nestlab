@@ -63,7 +63,6 @@ def memory_query_text(runtime: Any, channel_id: int) -> str:
 
 # 기억 목록을 글자 한도 안의 프롬프트 목록으로 만든다. 없으면 (없음)이다.
 def render_memory_items(rows: list[dict[str, Any]], max_chars: int) -> str:
-    # 기억마다 한 줄 문장을 만들고 글자 수 한도 안에서 이어 붙인다.
     lines: list[str] = []
     used = 0
     # 기억마다 한 줄로 만들고 글자 수 한도 안에서 담는다.
@@ -590,15 +589,17 @@ def save_chat_state(channel_id: int, runtime: "Runtime") -> None:
         return
     # 저장 폴더를 만들고 저장할 데이터를 구성한다.
     CHAT_STATE_DIR.mkdir(parents=True, exist_ok=True)
+    history = runtime.chat_history_for(channel_id)
+    message_ids = [entry[4] for entry in history]
     data = {
         "user_wait": getattr(runtime, "chat_user_wait", {}).get(channel_id),
         "seq": runtime.chat_seq.get(channel_id, 0),
         "summary": getattr(runtime, "chat_summaries", {}).get(channel_id),
-        "history": [list(entry) for entry in runtime.chat_history_for(channel_id)],
+        "history": [list(entry) for entry in history],
         "message_groups": {
             str(message_id): sorted(group)
             for message_id, group in runtime.chat_message_groups.items()
-            if any(item[4] == message_id for item in runtime.chat_history_for(channel_id))
+            if message_id in message_ids
         },
     }
 

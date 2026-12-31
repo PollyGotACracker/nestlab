@@ -9,7 +9,7 @@ import random
 import re
 import shutil
 from collections import OrderedDict, deque
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
@@ -188,7 +188,7 @@ class Runtime:
     memory_startup_started: bool = False
     # 사용자 메시지 ID별 첫 화자 선택 태스크. 모든 봇이 한 번의 모델 호출을 공유한다.
     chat_router_tasks: dict[int, asyncio.Task] = field(default_factory=dict)
-    # 다른 캐릭터 발언의 요지 저장소((채널, seq) -> 요지)와 생성 태스크. 봇들이 한 번의 모델 호출을 공유한다.
+    # 화자 자신을 포함한 캐릭터 발언의 요지 저장소((채널, seq) -> 요지)와 생성 태스크. 봇들이 한 번의 모델 호출을 공유한다.
     chat_digests: dict[tuple[int, int], str] = field(default_factory=dict)
     chat_digest_tasks: dict[tuple[int, tuple[int, ...]], asyncio.Task] = field(default_factory=dict)
 
@@ -521,7 +521,7 @@ class Runtime:
     # 화자 기준 대화 기록을 만든다. 사용자 발언은 원문이고, 화자 자신을 포함한 캐릭터 발언은 요지다.
     # 요지는 발언별로 저장하고 아직 없는 발언 묶음만 한 번 만들어 6개 봇이 공유한다. 실패하면 원문이다.
     async def render_speaker_history(self, channel_id: int, speaker: str) -> str:
-        # 다른 캐릭터의 발언만 선별한다. 없으면 일반 기록 렌더링을 반환한다.
+        # 화자 자신을 포함한 캐릭터의 발언만 선별한다. 없으면 일반 기록 렌더링을 반환한다.
         names = {agent.name for agent in self.config.agents}
         history = self.chat_history_for(channel_id)
         others = [
@@ -1389,7 +1389,6 @@ class AgentBot(discord.Client):
             ])
 
         # 채널 정보와 반응 대상 정보를 정리한다.
-        continuation_rule = ""
         react_target = self.runtime.chat_last_message.get(channel_id)
         react_target_label = self._react_target_label(react_target)
         if isinstance(channel, discord.Thread) and channel.parent is not None:
@@ -1425,8 +1424,7 @@ class AgentBot(discord.Client):
             "$memory": render_prompt_memories(self.runtime, guild_id, memory_query),
             "$react_target_label": react_target_label, "$turn_limit": str(turn_limit),
             "$turn_index": str(turn_index), "$turn_instruction": turn_instruction,
-            "$continuation_rule": continuation_rule, "$speaker_tone": speaker_tone,
-            "$style_rules": style_rules,
+            "$speaker_tone": speaker_tone, "$style_rules": style_rules,
         })
 
         # 이번 턴에 쓸 도구와 MCP 서버를 정한다.

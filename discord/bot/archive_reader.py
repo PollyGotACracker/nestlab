@@ -166,14 +166,14 @@ class ArchiveReader:
 
         # 다음 쪽 여부와 완전성을 계산해 반환한다.
         more = start + per_page < len(files)
+        scope_found = any(entry["path"] == path for entry in entries) or bool(files)
         return {
             "commit_sha": ref, "scope": path, "page": page, "per_page": per_page,
             "entries": [{k: entry.get(k) for k in ("path", "sha", "type", "mode", "size")} for entry in selected],
             "known_files": len(files), "tree_truncated": truncated,
             "truncated": truncated or more, "next_page": page + 1 if more else None,
-            "scope_found": any(entry["path"] == path for entry in entries) or bool(files),
-            "complete": page == 1 and not truncated and not more
-                        and (any(entry["path"] == path for entry in entries) or bool(files)),
+            "scope_found": scope_found,
+            "complete": page == 1 and not truncated and not more and scope_found,
         }
 
     # 고정 commit의 wiki 파일에서 검색어가 들어간 줄을 찾는다.

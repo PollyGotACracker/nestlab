@@ -49,7 +49,7 @@ gh auth login
 2. 저장소 루트에서 실행하고 질문에 값을 입력한다.
 
 ```bash
-python tools/set_github_webhooks.py
+nestlab github webhook
 ```
 
 - 새 저장소를 생성하면 다시 실행한다. 이미 연결한 저장소는 건너뛴다.

@@ -3,7 +3,7 @@ title: Nestlab Discord 봇 GCP 운영
 description: "GCP VM에 설치한 Discord 봇의 업데이트, 점검과 로컬 실행 절차이다."
 type: document
 created: 2026-10-03
-modified: 2026-12-29
+modified: 2026-12-30
 ---
 
 # Discord 봇 GCP 운영
@@ -21,7 +21,7 @@ modified: 2026-12-29
 python3 -m venv .venv || python -m venv .venv
 source .venv/*/activate
 python -m pip install "aiohttp==3.14.3" "claude-agent-sdk==0.2.159" "discord.py==2.7.1"
-python tools/set_discord_config.py
+nestlab discord config
 ```
 
 변경할 값만 입력하고, 기존 값을 유지하려면 `Enter`를 누른다.
@@ -323,15 +323,3 @@ secretmanager.versions.access
 ```
 
 7. `액세스 확인(Check access)`을 누른다. 결과 화면에 `GRANTED` 또는 `DENIED`와 이유가 표시된다.
-
-## 구성 예시
-
-```text
-프로젝트 루트: nestlab/
-가상환경:      nestlab/discord/.venv
-봇 코드:       nestlab/ 아래 로컬 저장소와 같은 상대경로
-규칙 원본:     nestlab/AGENTS.global.md, nestlab/.claude/agents/<role>/SOUL.md
-Secret:        DISCORD_BOT_CONFIG
-Zone:          us-west1-b
-서비스:        discord-bot
-```

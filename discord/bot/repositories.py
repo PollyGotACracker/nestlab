@@ -35,9 +35,17 @@ def mentions(text: str, name: str, owner: str = "") -> bool:
     return re.search(pattern, text, re.IGNORECASE) is not None
 
 
+# 이름이 하나라도 든 문장을 찾는 정규식을 반환한다. 이름별 대조 전에 관계없는 발언을 제외할 때 쓴다.
+def any_name(names: list[str]) -> re.Pattern[str]:
+    return re.compile("|".join(map(re.escape, names)), re.IGNORECASE)
+
+
 # 최신 발언부터 확인해 저장소가 처음 나온 발언의 저장소 이름들과, 그 발언까지의 최신순 발언을 반환한다.
 def find_repositories(entries: list[str], names: list[str], owner: str = "") -> tuple[list[str], list[str]]:
+    named = any_name(names)
     for index in range(len(entries) - 1, -1, -1):
+        if named.search(entries[index]) is None:
+            continue
         found = [name for name in names if mentions(entries[index], name, owner)]
         if found:
             return found, entries[index:][::-1]
@@ -131,7 +139,8 @@ class RepositoryStore:
 
         # 최신 발언부터 가장 긴 이름을 먼저 대조한다. 저장소와 이름이 같은 브랜치는 저장소로 본다.
         candidates = sorted((b for b in branches if b.lower() != name.lower()), key=len, reverse=True)
-        for entry in recent_entries:
+        named = any_name(candidates)
+        for entry in filter(named.search, recent_entries):
             for branch in candidates:
                 if mentions(entry, branch):
                     return branch
