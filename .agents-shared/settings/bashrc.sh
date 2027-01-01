@@ -17,7 +17,7 @@ nestlab_prompt() {
   PS1='\n\[\e[1;33m\]${NESTLAB_PATH}\[\e[0m\]'
   if branch=$(git symbolic-ref --short -q HEAD 2>/dev/null || git rev-parse --short HEAD 2>/dev/null); then
     NESTLAB_BRANCH=$branch
-    PS1+=' \[\e[36m\]git:${NESTLAB_BRANCH}\[\e[0m\]'
+    PS1+=' \[\e[36m\]${NESTLAB_BRANCH}\[\e[0m\]'
   fi
   if (( status )); then
     PS1+=" \[\e[31m\]exit:$status\[\e[0m\]"

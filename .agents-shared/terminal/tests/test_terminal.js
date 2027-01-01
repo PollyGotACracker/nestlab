@@ -1,5 +1,6 @@
 /** 실제 Git Bash의 입력, 한글 출력과 두 CLI의 버전 출력을 검사한다. */
 const assert = require('node:assert/strict');
+const {execFileSync} = require('node:child_process');
 const path = require('node:path');
 const pty = require(path.join(process.argv[2], 'node-pty'));
 
@@ -31,11 +32,12 @@ async function check() {
   clearTimeout(timer);
   assert.equal(prompts.length, 3);
   assert.ok(prompts[0].includes(root));
-  assert.doesNotMatch(prompts[0], /\x1b\[48;|─/);
-  assert.match(prompts[0], /git:/);
+  const git = (...args) => execFileSync('git', args, {cwd:root, encoding:'utf8'}).trim();
+  const branch = git('branch', '--show-current') || git('rev-parse', '--short', 'HEAD');
+  assert.equal(prompts[0].match(/ \x1b\[36m([^\x1b]+)\x1b\[0?m/)?.[1], branch);
   assert.doesNotMatch(prompts[0], /exit:/);
   assert.match(prompts[1], /exit:1/);
-  assert.doesNotMatch(prompts[2], /git:|exit:/);
+  assert.doesNotMatch(prompts[2], /\x1b\[36m|exit:/);
   assert.match(output, /한글:123/);
   assert.match(output, /Claude Code/);
   assert.match(output, /codex-cli/);

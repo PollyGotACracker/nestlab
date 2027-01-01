@@ -98,11 +98,11 @@ nestlab terminal remove
 프롬프트는 정보 줄과 입력 줄(`›`) 두 줄로 표시된다.
 
 ```text
-<저장소 폴더>\hooks git:master exit:1
+<저장소 폴더>\hooks master exit:1
 ›
 ```
 
-- `git:<브랜치>`는 git 저장소 안에서만 표시한다.
+- Git 저장소에서는 경로 뒤에 공백 한 칸을 두고 브랜치명을 표시한다. HEAD가 분리된 상태에서는 짧은 커밋 해시를 표시한다.
 - `exit:<코드>`는 직전 커맨드가 실패했을 때 그 종료 코드를 표시한다.
 
 터미널 탭 제목은 대기 중에는 `bash`, `claude` 또는 `codex` 실행 중에는 CLI 이름을 표시한다. `claude agent <이름>`, `codex agent <이름>`처럼 에이전트를 지정해 실행하면 `claude-<이름>`, `codex-<이름>`으로 표시한다.
