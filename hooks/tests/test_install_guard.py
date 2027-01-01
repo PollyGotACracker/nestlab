@@ -11,6 +11,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "hooks"))
 from install_guard import index as guard
+from sub_protected_path import BUNDLE, HOME
 
 
 class InstallGuardTest(unittest.TestCase):
@@ -36,7 +37,7 @@ class InstallGuardTest(unittest.TestCase):
             "python - <<'PY'\nfrom tools.set_hooks import install_bundle\ninstall_bundle(Path.home())\nPY",
             "@'\nfrom tools import set_hooks\nlive=Path.home()/set_hooks.BUNDLE\nsrc.replace(live/entry)\n'@ | python -B -",
             "python -c \"(Path.home()/'.local'/'share'/'nestlab'/'a').write_text('x')\"",
-            f"""python -c "shutil.copy2('a', '{(guard.HOME / guard.BUNDLE).as_posix()}/a')" """,
+            f"""python -c "shutil.copy2('a', '{(HOME / BUNDLE).as_posix()}/a')" """,
             'cp x "$HOME/.local/share/nestlab/hooks/a.py"', "echo x > ~/.local/share/nestlab/a",
             "cd ~/.local/share/nestlab && cp x hooks/a.py", "tee ~/.codex/rules/default.rules",
             'mv x "$HOME/.local/bin/nestlab-task-docs"', "echo x >> ~/.bashrc",
@@ -134,7 +135,7 @@ class InstallGuardTest(unittest.TestCase):
 
     # 현재 저장소의 하위 폴더와 외부의 동명 저장소에서 같은 도구 호출을 대조한다.
     def test_scope_and_edits(self):
-        path = str(guard.HOME / guard.BUNDLE / "hooks" / "a.py")
+        path = str(HOME / BUNDLE / "hooks" / "a.py")
         with tempfile.TemporaryDirectory() as tmp:
             other = Path(tmp) / ROOT.name
             subprocess.run(["git", "init", "-q", str(other)], check=True)
