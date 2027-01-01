@@ -28,6 +28,7 @@ CASE_TERM = re.compile(r"(?<!\w)(?:(시험|테스트|사용|경계)\s*|사용자
 CASE_NAMES = {"시험": "Test Case 또는 테스트 케이스", "테스트": "Test Case 또는 테스트 케이스",
               "경계": "Edge Case 또는 엣지 케이스", "사용": "Use Case 또는 유스케이스"}
 # 문맥과 관계없이 수정할 표기
+NEGATIVE_ENDING = re.compile(r"하지\s+않는다(?![가-힣])")
 ERRORS = (
     (re.compile(r"[\u2013\u2014]"), "긴 대시를 문장부호나 접속어로 바꾸십시오."),
     (re.compile(r"축이 흔들|내용을 짚|판단을 닫|수정이 닿"), "대상과 실제 행위를 명시하고 한국어 표현으로 변경하십시오."),
@@ -39,6 +40,7 @@ ERRORS = (
 )
 # 문맥과 근거를 대조할 표현
 REVIEWS = (
+    (NEGATIVE_ENDING, "'하지 않는다'가 실제 제한이나 예외를 설명하는 데 필요한지 확인하십시오."),
     (re.compile(r"[가-힣A-Za-z]{2,}·[가-힣A-Za-z]{2,}"), "공통 성분을 생략한 나열인지 확인하십시오."),
     (re.compile(r"(?:이|가) (?:아니라|아닌) |보다는 | 대신 |(?:을|를) 넘어 "), "비교 대상과 차이를 명시할 이유가 있는지 확인하십시오."),
     (re.compile(r"(?:단정|확정|판단|확인|검토|근거)(?:이|가|는|을|를)?\s*(?:할 수 없|하지 않|필요하|부족하|해야 한)"
@@ -129,7 +131,7 @@ def check_sentence(text: str) -> list[tuple[int, str, str]]:
         if heading or table:
             continue
         for sentence in SENTENCE_BREAK.split(LIST_MARK.sub("", line).strip()):
-            if statement and NEGATION.search(sentence) and not CONDITION.search(sentence):
+            if statement and NEGATION.search(sentence) and not CONDITION.search(sentence) and not NEGATIVE_ENDING.search(sentence):
                 issues.append((number, "검토", "긍정 서술 뒤에 이어 붙인 부정 서술이 필요한지 확인하십시오."))
             statement = sentence if AFFIRMATION.search(sentence) and not NEGATION.search(sentence) else ""
     return sorted(issues, key=lambda issue: issue[0])

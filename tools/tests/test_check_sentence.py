@@ -39,6 +39,11 @@ class SentenceTests(unittest.TestCase):
         self.assertEqual(check_sentence("Case 케이스 Test Case 테스트 케이스 Edge Case 엣지 케이스 Use Case 유스케이스"), [])
         self.assertEqual(check_sentence("사용자 사례\n> 사용 사례\n~~~text\n시험 사례\n~~~"), [])
 
+    # 단독 문장과 연속 문장에서 같은 부정 표현을 한 번씩 검출한다.
+    def test_negative_ending(self):
+        body = "색상을 지정하지 않는다.\n설정을 읽는다. 값을 변경하지 않는다.\n`하지 않는다`"
+        self.assertEqual([(n, kind) for n, kind, _ in check_sentence(body)], [(1, "검토"), (2, "검토")])
+
     # 직접 검출하는 표현과 문맥을 검토하는 표현의 판정을 대조한다.
     def test_rules(self):
         for level, samples in (
