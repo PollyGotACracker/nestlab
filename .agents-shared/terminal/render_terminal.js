@@ -1,4 +1,4 @@
-/** 탭별 터미널 출력과 입력을 해당 Git Bash 세션에 전달한다. */
+/** 탭별 터미널 출력과 입력을 해당 Bash 세션에 전달한다. */
 const host = acquireVsCodeApi();
 const get = id => document.getElementById(id);
 const tabs = new Map();
@@ -47,7 +47,7 @@ function select(tab) {
     for (const button of item.buttons) button.classList.toggle('selected', item === tab);
   }
   get('title').textContent = tab.label;
-  get('state').textContent = tab.exited ? '세션 종료' : 'Git Bash';
+  get('state').textContent = tab.exited ? '세션 종료' : 'Bash';
   tab.buttons[0].scrollIntoView({block:'nearest', inline:'nearest'});
   if (innerWidth <= 660) document.querySelector('aside').hidden = true;
   fit(tab.started ? 'resize' : 'open');
@@ -58,7 +58,7 @@ function select(tab) {
 // 새 탭에 독립된 셸을 할당한다.
 function create(app) {
   const id = ++sequence;
-  const label = {bash:'Git Bash',claude:'Claude Code',codex:'Codex'}[app] + ' · ' + id;
+  const label = {bash:'Bash',claude:'Claude Code',codex:'Codex'}[app] + ' · ' + id;
   const pane = get('screen').appendChild(document.createElement('div'));
   pane.className = 'pane';
   const term = new Terminal({theme:terminalTheme(), fontSize:15, fontFamily:'Consolas, "Malgun Gothic", monospace',

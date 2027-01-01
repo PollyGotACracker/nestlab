@@ -1,4 +1,4 @@
-/** Git Bash 세션을 전용 터미널 패널에 표시한다. */
+/** Bash 세션을 전용 터미널 패널에 표시한다. */
 const vscode = require('vscode');
 const path = require('node:path');
 const fs = require('node:fs');
@@ -6,7 +6,8 @@ const crypto = require('node:crypto');
 
 // 편집기 내장 모듈로 터미널 패널을 열고 패널마다 세션을 관리한다.
 function openTerminal() {
-  const modules = path.join(vscode.env.appRoot, 'node_modules');
+  const unpacked = path.join(vscode.env.appRoot, 'node_modules');
+  const modules = fs.existsSync(path.join(unpacked, 'node-pty')) ? unpacked : unpacked + '.asar';
   const pty = require(path.join(modules, 'node-pty'));
   const renderer = path.join(modules, '@xterm', 'xterm');
   const panel = vscode.window.createWebviewPanel('nestlab', 'Nestlab Terminal', vscode.ViewColumn.One, {
@@ -16,7 +17,8 @@ function openTerminal() {
   const view = panel.webview;
   const sessions = new Map();
   const cwd = path.resolve(__dirname, '../..');
-  const bash = path.join(process.env.ProgramFiles, 'Git', 'bin', 'bash.exe');
+  const windows = process.platform === 'win32';
+  const bash = windows ? path.join(process.env.ProgramFiles, 'Git', 'bin', 'bash.exe') : 'bash';
 
   view.onDidReceiveMessage(({id, action, data, cols, rows, app}) => {
     if (!Number.isSafeInteger(id)) return;
@@ -31,7 +33,7 @@ function openTerminal() {
       const child = pty.spawn(bash, ['--rcfile', '.agents-shared/terminal/start_shell.sh', '-i'], {
         cwd, cols, rows,
         env: {...process.env, TERM: 'xterm-256color', COLORTERM: 'truecolor',
-          MSYSTEM: 'MINGW64', CHERE_INVOKING: '1', NESTLAB_START: app}
+          ...(windows ? {MSYSTEM: 'MINGW64', CHERE_INVOKING: '1'} : {}), NESTLAB_START: app}
       });
       sessions.set(id, child);
       child.onData(data => view.postMessage({id, data}));

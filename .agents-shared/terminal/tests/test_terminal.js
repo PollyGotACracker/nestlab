@@ -1,4 +1,4 @@
-/** 실제 Git Bash의 입력, 한글 출력과 두 CLI의 버전 출력을 검사한다. */
+/** 실제 Bash의 입력, 한글 출력과 두 CLI의 버전 출력을 검사한다. */
 const assert = require('node:assert/strict');
 const {execFileSync} = require('node:child_process');
 const path = require('node:path');
@@ -7,10 +7,11 @@ const pty = require(path.join(process.argv[2], 'node-pty'));
 // 모델에 메시지를 보내지 않고 두 CLI의 실행 경로를 검사한다.
 async function check() {
   const root = path.resolve(__dirname, '../../..');
-  const child = pty.spawn(path.join(process.env.ProgramFiles, 'Git/bin/bash.exe'),
+  const windows = process.platform === 'win32';
+  const child = pty.spawn(windows ? path.join(process.env.ProgramFiles, 'Git/bin/bash.exe') : 'bash',
     ['--rcfile', root + '/.agents-shared/terminal/start_shell.sh', '-i'], {
       cwd:root, cols:100, rows:24,
-      env:{...process.env, MSYSTEM:'MINGW64', CHERE_INVOKING:'1', TERM:'xterm-256color',
+      env:{...process.env, ...(windows ? {MSYSTEM:'MINGW64', CHERE_INVOKING:'1'} : {}), TERM:'xterm-256color',
         NESTLAB_START:'bash'}
     });
   let output = '';
