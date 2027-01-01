@@ -11,6 +11,15 @@
             "command": "root=$(git -C \"${CLAUDE_PROJECT_DIR:-.}\" rev-parse --show-toplevel) || exit 2; py=$(command -v python || command -v python3) || exit 2; \"$py\" -B -X utf8 \"$root/hooks/install_guard/index.py\""
           }
         ]
+      },
+      {
+        "matcher": "^(Edit|Write|NotebookEdit)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "root=$(git -C \"${CLAUDE_PROJECT_DIR:-.}\" rev-parse --show-toplevel) || exit 2; py=$(command -v python || command -v python3) || exit 2; \"$py\" -B -X utf8 \"$root/hooks/rule_guard/index.py\""
+          }
+        ]
       }
     ]
   }

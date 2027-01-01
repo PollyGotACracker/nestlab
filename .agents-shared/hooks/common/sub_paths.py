@@ -40,7 +40,6 @@ MANAGE_WORKTREE = SHARED_DIR / "tools" / "task_worktree_manager" / "index.py"
 # 저장소 루트 기준 상대 경로 문자열이다. 정규식과 안내 문구, glob에 쓴다.
 HOOK_REL = f"{SHARED_NAME}/hooks"
 TOOL_REL = f"{SHARED_NAME}/tools"
-RULE_DOCS = ((("hooks/", HOOK_REL + "/"), "rules/hook-rules.md"), (("tools/", TOOL_REL + "/"), "rules/tool-rules.md"))
 TASK_REL = ".agent-logs/task"
 TASK_INDEX_REL = TASK_REL + "/index.md"
 INCIDENT_REL = ".agent-logs/incident"

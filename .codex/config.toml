@@ -11,3 +11,11 @@ matcher = "^(Bash|apply_patch)$"
 type = "command"
 command = 'python3 -B -X utf8 "$(git rev-parse --show-toplevel)/hooks/install_guard/index.py"'
 commandWindows = 'python -B -X utf8 "$(git rev-parse --show-toplevel)/hooks/install_guard/index.py"'
+
+[[hooks.PreToolUse]]
+matcher = "^apply_patch$"
+
+[[hooks.PreToolUse.hooks]]
+type = "command"
+command = 'python3 -B -X utf8 "$(git rev-parse --show-toplevel)/hooks/rule_guard/index.py"'
+commandWindows = 'python -B -X utf8 "$(git rev-parse --show-toplevel)/hooks/rule_guard/index.py"'

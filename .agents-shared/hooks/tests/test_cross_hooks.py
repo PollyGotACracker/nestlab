@@ -111,42 +111,11 @@ class CrossHooks(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertIsNone(self.write(name, (self.folder / name).read_text(encoding="utf-8")))
 
-    # 전용 훅과 공용 훅을 수정할 때 안내한 규칙 문서를 읽으면 쓰기를 허용한다.
-    def test_hook_rule_path(self):
-        data = {"cwd": str(self.root)}
-        for name in ("hooks/install_guard/index.py", ".agents-shared/hooks/tool_guard/index.py"):
-            with self.subTest(name=name), patch.object(sub_scope, "read_session", return_value=[]) as session:
-                paths = [self.root / name]
-                self.assertIn("rules/hook-rules.md", sub_scope.check_write(data, "assistant", paths))
-                session.return_value = [{"calls": [("Read", {"file_path": "rules/hook-rules.md"})]}]
-                self.assertIsNone(sub_scope.check_write(data, "assistant", paths))
-
-    # 기존 읽기 도구와 Codex의 직접 커맨드 및 중첩 커맨드를 구분한다.
-    def test_rule_reads(self):
-        doc = "rules/hook-rules.md"
-        cmd = f"Get-Content -Encoding UTF8 C:/repo/{doc}"
-        for name, args, expected in [
-            ("Read", {"file_path": doc}, True), ("Bash", {"command": f"cat {doc}"}, True),
-            ("PowerShell", {"command": cmd}, True), ("exec_command", {"cmd": cmd}, True),
-            ("exec", {"input": 'await tools.exec_command({cmd:"' + cmd + '"})'}, True),
-            ("exec", {"input": 'await tools.exec_command({cmd:"Write-Output ' + doc + '"})'}, False),
-            ("exec_command", {"cmd": cmd + ".bak"}, False), ("apply_patch", {"input": cmd}, False),
-            ("Grep", {"pattern": ".", "path": doc}, True), ("Bash", {"command": f"rg -n . {doc}"}, True),
-            ("PowerShell", {"command": f"Select-String . {doc}"}, True),
-        ]:
-            with self.subTest(name=name, args=args), patch.object(sub_scope, "read_session", return_value=[{"calls": [(name, args)]}]):
-                self.assertEqual(sub_scope.rules_read({}, doc), expected)
-
-    # 결과가 오류인 읽기 호출은 읽은 것으로 보지 않는다.
-    def test_rule_read_failed_call(self):
-        doc = "rules/hook-rules.md"
-        entries = [{"calls": [("Read", {"file_path": doc})], "ids": ["t1"]}, {"calls": [], "outcomes": {"t1": False}}]
-        with patch.object(sub_scope, "read_session", return_value=entries):
-            self.assertFalse(sub_scope.rules_read({}, doc))
-        entries[1]["outcomes"] = {"t1": True}
-        with patch.object(sub_scope, "read_session", return_value=entries):
-            self.assertTrue(sub_scope.rules_read({}, doc))
-
+    # 외부 저장소에서 같은 이름의 폴더에 Python 파일을 작성할 수 있다.
+    def test_external_write(self):
+        for folder in ("hooks", "tools", ".agents-shared/hooks", ".agents-shared/tools"):
+            with self.subTest(folder=folder):
+                self.assertIsNone(sub_scope.check_write({"cwd": str(self.root)}, "assistant", [self.root / folder / "demo.py"]))
 
     # 조사와 반증 보고는 각 담당의 의견이 있어야 저장 검사를 통과한다.
     def test_report_opinions(self):

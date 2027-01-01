@@ -10,11 +10,11 @@ import re
 from pathlib import Path
 
 from sub_docs import doc_kind, missing_titles, project_root, record_leak, section, strip_comments, template_name, template_text
-from sub_paths import INCIDENT_REL, LOG_DIR, RULE_DOCS, TASK_INDEX_REL, TASK_REL
+from sub_paths import INCIDENT_REL, LOG_DIR, TASK_INDEX_REL, TASK_REL
 from sub_path import REASON_SOURCE_PATH, source_leak
-from sub_session import agent_transcript, read_session, user_messages
+from sub_session import read_session, user_messages
 from sub_judgment import check_raw, check_stop, stop_confirmed
-from sub_write import RETRY, SHELLS, added_lines, read, strings
+from sub_write import RETRY, added_lines, read
 from sub_document import Document, bare
 from sub_gate import R_SOURCE_FORMAT, bad_source
 
@@ -139,48 +139,9 @@ def check_doc(data: dict, path: Path, r: str) -> str | None:
     return None
 
 
-READ_CMD = re.compile(r"\b(?:Get-Content|cat|type|sed|head|less|more|rg|grep|Select-String)\b", re.I)
-
-
-# 쓰기 대상이 저장소 전용 또는 공용 훅, 도구의 .py 파일이면 먼저 읽어야 하는 상세 규칙 문서 경로를 반환한다. 대상이 아니면 None이다.
-def rules_for(r: str) -> str | None:
-    return next((doc for prefix, doc in RULE_DOCS if r.startswith(prefix) and r.endswith(".py")), None)
-
-
-# 세션 기록에 상세 규칙 문서를 읽은 호출이 있으면 True이다. Read, Grep 도구 호출이거나 읽기 커맨드가 문서 경로를 포함한 호출을 읽은 것으로 보며, 결과가 오류인 호출은 제외한다.
-def rules_read(data: dict, doc: str) -> bool:
-    entries = read_session(agent_transcript(data) or data.get("transcript_path") or "")
-    failed = {i for e in entries for i, ok in (e.get("outcomes") or {}).items() if not ok}
-    for e in entries:
-        ids = e.get("ids") or []
-        for n, (name, args) in enumerate(e["calls"]):
-            if n < len(ids) and ids[n] in failed:
-                continue
-            text = "\n".join(strings(args)).replace("\\", "/")
-            if doc not in text:
-                continue
-            if name in ("Read", "Grep") or (name in SHELLS and READ_CMD.search(text)):
-                return True
-            # Codex는 직접 실행한 커맨드와 exec 안의 exec_command 호출을 다르게 기록한다.
-            if name == "exec_command":
-                commands = [args.get("cmd", "")]
-            elif name == "exec":
-                commands = [m[2] for m in re.finditer(
-                    r"""tools\.exec_command\(\s*\{\s*["']?cmd["']?\s*:\s*(["'`])(.*?)\1""",
-                    args.get("input", ""), re.S)]
-            else:
-                continue
-            pattern = READ_CMD.pattern + r"""[^;|\n]*?(?:^|[\s/'"])(?:\./)?""" + re.escape(doc) + r"""(?=$|[\s,'"])"""
-            if any(re.match(pattern, part.strip().replace("\\", "/"), re.I)
-                   for cmd in commands for part in re.split(r"[;\n|]", cmd)):
-                return True
-    return False
-
-
 # 에이전트별 쓰기 범위를 검사한다. 위반이면 deny 사유를, 통과면 None을 반환한다.
 REASON_READONLY = "{role}은 읽기 전용입니다. " + RETRY
 REASON_OUTSIDE_LOG = "director는 .agent-logs/ 내부에만 쓸 수 있습니다."
-REASON_NO_RULES = "{path} 수정 전에 {doc} 문서를 읽고 다시 실행하십시오."
 REASON_RECORD = "작업 문서에 사건 문서 경로와 세션 기록 정보를 쓸 수 없습니다. " + RETRY
 REASON_STAMP = "{name}의 `생성 시각`, `완료 시각` 줄은 hook만 기록합니다. log-status 템플릿을 따르십시오."
 
@@ -204,10 +165,6 @@ def check_write(data: dict, role: str | None, paths: list[Path]) -> str | None:
         r = rel(path, root)
         kind = doc_kind(r)
 
-        # 저장소 전용 및 공용 훅과 도구의 .py 파일은 상세 규칙 문서를 읽은 뒤에만 쓸 수 있다.
-        doc = rules_for(r)
-        if doc and not rules_read(data, doc):
-            return REASON_NO_RULES.format(path=r, doc=doc)
         if kind:
             from sub_docs import structure_reason, constraint_reason, mask_results
             new = added_lines(data, path)[1]
