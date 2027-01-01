@@ -112,6 +112,22 @@ commandWindows = '& "<PYTHON>" "<NESTLAB>/.agents-shared/hooks/report_locator/in
 timeout = 10
 statusMessage = "Nestlab 보고서 경로 탐색기(Report Locator)"
 
+[[hooks.PostToolUse]]
+
+[[hooks.PostToolUse.hooks]]
+type = "command"
+command = '"<PYTHON>" "<NESTLAB>/.agents-shared/hooks/context_monitor/index.py" --runner codex'
+commandWindows = '& "<PYTHON>" "<NESTLAB>/.agents-shared/hooks/context_monitor/index.py" --runner codex'
+timeout = 10
+
+[[hooks.PreCompact]]
+
+[[hooks.PreCompact.hooks]]
+type = "command"
+command = '"<PYTHON>" "<NESTLAB>/.agents-shared/hooks/context_monitor/index.py" --runner codex'
+commandWindows = '& "<PYTHON>" "<NESTLAB>/.agents-shared/hooks/context_monitor/index.py" --runner codex'
+timeout = 10
+
 [[hooks.Stop]]
 
 [[hooks.Stop.hooks]]
@@ -136,6 +152,6 @@ timeout = 10
 statusMessage = "Nestlab 컨텍스트 모니터(Context Monitor)"
 
 [mcp_servers.nestlab_status]
-env_vars = ["NESTLAB_AGENT"]
+env_vars = ["NESTLAB_AGENT", "NESTLAB_TOOL_VIEW"]
 command = "<PYTHON>"
 args = ["-B", "-u", "<NESTLAB>/.agents-shared/hooks/status_bar/index.py", "--codex"]

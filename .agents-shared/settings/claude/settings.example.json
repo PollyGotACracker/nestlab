@@ -291,6 +291,15 @@
     ],
     "PostToolUse": [
       {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"<PYTHON>\" \"<NESTLAB>/.agents-shared/hooks/context_monitor/index.py\" --runner claude",
+            "timeout": 10
+          }
+        ]
+      },
+      {
         "matcher": "Edit|Write",
         "hooks": [
           {
@@ -320,6 +329,17 @@
             "command": "\"<PYTHON>\" \"<NESTLAB>/.agents-shared/hooks/report_locator/index.py\" --runner claude",
             "timeout": 10,
             "statusMessage": "Nestlab 보고서 경로 탐색기(Report Locator)"
+          }
+        ]
+      }
+    ],
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"<PYTHON>\" \"<NESTLAB>/.agents-shared/hooks/context_monitor/index.py\" --runner claude",
+            "timeout": 10
           }
         ]
       }

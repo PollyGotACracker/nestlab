@@ -2,7 +2,6 @@
 """SessionStart, UserPromptSubmit, SubagentStart: 에이전트 지침과 성향을 주입한다."""
 from __future__ import annotations
 import json
-import re
 import sys
 from pathlib import Path
 
@@ -116,15 +115,17 @@ def main() -> int:
     # agent_type이 있는 Claude 실행은 에이전트 지침을 시스템 프롬프트로 받으므로 제외한다.
     if include_role or not payload.get("agent_type"):
         sections.append("# Role\n\n" + strip_frontmatter(role_file.read_text(encoding="utf-8")))
-    # 압축 후 현재 작업의 다음 작업만 복원한다.
+    # 압축 후 다음 작업을 복원하고 누락된 인계 기록의 보완을 요청한다.
     if payload.get("source") == "compact" and role in ("assistant", "director") and main_session(payload):
-        from sub_task_index import selected_status, status_row
-        workspace = Path(payload.get("cwd") or Path.cwd()).resolve()
+        from sub_docs import project_root
+        from sub_task_index import next_work, selected_status, status_row
+        workspace = project_root(payload.get("cwd"))
         status = selected_status(workspace)
-        if status and status_row(workspace, status.parent.name)[1] != "완료":
-            found = re.findall(r"(?m)^- 다음 작업:[ \t]*(.+)$", status.read_text(encoding="utf-8-sig"))
-            if found and found[-1].strip() not in ("", "없음", "기록 없음") and not found[-1].startswith("<"):
-                sections.append("다음 작업: " + found[-1].strip())
+        if not status:
+            sections.append("진행 중인 작업이 있으면 압축 요약을 바탕으로 경과 문서를 작성하십시오.")
+        elif status_row(workspace, status.parent.name)[1] != "완료":
+            work = next_work(status)
+            sections.append("다음 작업: " + work if work else "압축 요약을 바탕으로 경과 문서의 다음 작업을 보완하십시오.")
 
     # 에이전트 지침을 hook 출력으로 내보낸다.
     write_context(event, "\n\n---\n\n".join(sections))
