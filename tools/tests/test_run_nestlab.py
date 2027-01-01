@@ -56,9 +56,11 @@ class NestlabTest(unittest.TestCase):
     def test_actions(self):
         for tool, action in (("skill", "link"), ("hook", "install")):
             self.assertIn(f"nestlab {tool} {action}", self.cli(tool, action, "-h"))
-            self.assertIn("--add", self.cli(tool, action, "--help"))
+            self.assertIn("--all", self.cli(tool, action, "--help"))
+            self.cli(tool, action, expected=2)
+            self.cli(tool, action, "wiki" if tool == "skill" else "agent_loader", "--all", expected=2)
             self.cli(tool, "check", "--all", expected=2)
-            self.cli(tool, "remove", "--add", "unknown", expected=2)
+            self.cli(tool, "unlink" if tool == "skill" else "uninstall", "unknown", expected=2)
         self.assertIn("agent_loader\tNestlab 에이전트 지침 로더(Agent Loader)", self.cli("hook", "list"))
 
     # 위치가 충돌하거나 상대경로이면 설치하지 않는다.
@@ -66,7 +68,7 @@ class NestlabTest(unittest.TestCase):
         for target in ("skill", "hook"):
             self.cli(target, "--all", "--global", "--path", str(self.project), expected=2)
             self.cli(target, "--all", "-p", "relative", expected=2)
-            self.cli(target, "--add", "unknown", expected=2)
+            self.cli(target, "link" if target == "skill" else "install", "unknown", expected=2)
         self.assertFalse(list(self.project.iterdir()))
         self.assertFalse(list((self.home / ".codex").iterdir()))
 
@@ -75,16 +77,17 @@ class NestlabTest(unittest.TestCase):
         for tool, name, entry in (("skill", "wiki", ".agents/skills/wiki/SKILL.md"),
                                   ("hook", "agent_loader", ".local/share/nestlab/selected.json")):
             self.assertIn(name, self.cli(tool, "--list"))
-            self.cli(tool, "install" if tool == "hook" else "link", "--add", name)
+            self.cli(tool, "install" if tool == "hook" else "link", name)
             self.assertTrue((self.project / entry).is_file())
             self.assertFalse((self.home / entry).exists())
             self.cli(tool, "check")
-            self.cli(tool, "-A", name, "-g")
+            self.cli(tool, "install" if tool == "hook" else "link", name, "-g")
             self.assertTrue((self.home / entry).is_file())
-            self.cli(tool, "remove", "--global")
+            teardown = ["unlink", "--all"] if tool == "skill" else ["uninstall"]
+            self.cli(tool, *teardown, "--global")
             self.assertFalse((self.home / entry).exists())
             self.assertTrue((self.project / entry).exists())
-            self.cli(tool, "remove")
+            self.cli(tool, *teardown)
             self.assertFalse((self.project / entry).exists())
 
 

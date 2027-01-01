@@ -113,7 +113,7 @@ def manage(target: Path, action: str, source: dict) -> tuple[str, int]:
                 original[COLORS] = colors
             else:
                 del original[COLORS]
-    if action == "remove":
+    if action == "uninstall":
         if original != user:
             save(target, original)
         history.unlink()
@@ -132,11 +132,11 @@ def manage(target: Path, action: str, source: dict) -> tuple[str, int]:
 # 설치 인자를 확인하고 편집기별 결과를 출력한다.
 def main() -> int:
     parser = argparse.ArgumentParser(prog="nestlab terminal", description=__doc__)
-    parser.add_argument("action", choices=("install", "check", "remove"), help="설치, 상태 확인 또는 제거")
+    parser.add_argument("action", choices=("install", "check", "uninstall"), help="설정 적용, 상태 확인 또는 설치 전 값 복원")
     action = parser.parse_args().action
     result = 0
     try:
-        source = load_source() if action != "remove" else {}
+        source = load_source() if action != "uninstall" else {}
     except (OSError, ValueError) as error:
         print(f"{SOURCE}: {error}", file=sys.stderr)
         return 1

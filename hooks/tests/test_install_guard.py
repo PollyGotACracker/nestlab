@@ -18,10 +18,10 @@ class InstallGuardTest(unittest.TestCase):
     # 설치 도구 호출과 수동 교체를 셸 입력으로만 전달한다.
     def test_install_commands(self):
         for command in (
-            "nestlab hook --all --global", "nestlab.cmd hook remove -g", "nestlab hook -ag",
+            "nestlab hook --all --global", "nestlab.cmd hook uninstall -g", "nestlab hook -ag",
             "nestlab hook install --global", "nestlab hook --global",
             'mv x "$HOME/.local/bin/nestlab"', 'mv x "$HOME/.local/bin/nestlab.cmd"',
-            "python tools/nestlab/index.py hook --global --add agent_loader",
+            "python tools/nestlab/index.py hook install agent_loader --global",
             "python tools/hook_manager/index.py install -g",
             "python -m tools.hook_manager.index uninstall --global",
             "cd tools/hook_manager && python index.py install --global",
@@ -55,7 +55,7 @@ class InstallGuardTest(unittest.TestCase):
     def test_allow_read_and_local_work(self):
         for command in ("python tools/set_hooks.py --help", "python tools/tests/test_set_hooks.py",
                         "nestlab hook --all", "nestlab hook check -g", "nestlab hook --list --global",
-                        "nestlab skill --all", "nestlab hook --add agent_loader",
+                        "nestlab skill --all", "nestlab hook install agent_loader",
                         "nestlab hook install --all", "nestlab task responses --help",
                         "python tools/hook_manager/index.py install --all",
                         "python -m tools.hook_manager.index check -g",

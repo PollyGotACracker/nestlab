@@ -144,7 +144,7 @@ class SetHooksTest(unittest.TestCase):
         with mock.patch.object(Path, "home", return_value=self.home):
             self.assertEqual(set_hooks.main(["check", "--global"]), 1)
             for name in ("agent_loader", "document_inspector"):
-                self.assertEqual(set_hooks.main(["install", "--global", "--add", name]), 0)
+                self.assertEqual(set_hooks.main(["install", "--global", name]), 0)
             self.assertEqual(set_hooks.registered_hooks(self.home), {"agent_loader", "document_inspector"})
             self.assertEqual(set_hooks.main(["check", "--global"]), 0)
             self.assertFalse(self.bashrc.exists())

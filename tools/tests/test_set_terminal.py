@@ -36,7 +36,7 @@ class SetTerminalTest(unittest.TestCase):
                         "workbench.colorCustomizations": {"terminal.background": "#111111"}}
             target.write_text(json.dumps(original), encoding="utf-8")
             self.assertEqual(run(root, "check"), 1)
-            self.assertEqual(run(root, "remove"), 0)
+            self.assertEqual(run(root, "uninstall"), 0)
             self.assertEqual(json.loads(target.read_text(encoding="utf-8")), original)
             self.assertEqual(run(root), 0)
             self.assertEqual(run(root), 0)
@@ -47,12 +47,13 @@ class SetTerminalTest(unittest.TestCase):
             actual["workbench.colorCustomizations"]["terminal.foreground"] = "#222222"
             target.write_text(json.dumps(actual), encoding="utf-8")
             self.assertEqual(run(root, "check"), 1)
-            self.assertEqual(run(root, "remove"), 0)
+            self.assertEqual(run(root, "uninstall"), 0)
             original["terminal.integrated.tabs.title"] = "custom"
             original["workbench.colorCustomizations"]["terminal.foreground"] = "#222222"
             self.assertEqual(json.loads(target.read_text(encoding="utf-8")), original)
             self.assertEqual(run(root, "check"), 1)
 
+    # 설치할 때 기존 편집기 설정과 테마 색상을 보존하는지 확인한다.
     def test_merge_keeps_user_keys(self):
         with tempfile.TemporaryDirectory() as tmp:
             user_dir = Path(tmp) / "Code" / "User"
@@ -86,9 +87,10 @@ class SetTerminalTest(unittest.TestCase):
             colors = set_terminal.read_user(target)[set_terminal.COLORS]
             self.assertEqual(colors["terminal.ansiRed"], "#A00000")
             self.assertEqual(colors["terminal.border"], "#123456")
-            self.assertEqual(run(Path(tmp), "remove"), 0)
+            self.assertEqual(run(Path(tmp), "uninstall"), 0)
             self.assertEqual(set_terminal.read_user(target), {set_terminal.COLORS: {"terminal.border": "#123456", "terminal.ansiRed": "#A00000"}})
 
+    # macOS 사용자 설정 경로에서 설치와 확인이 같은 파일을 대상으로 하는지 검사한다.
     def test_macos_uses_application_support(self):
         with tempfile.TemporaryDirectory() as tmp:
             user_dir = Path(tmp) / "Library" / "Application Support" / "Code" / "User"
@@ -97,6 +99,7 @@ class SetTerminalTest(unittest.TestCase):
             self.assertTrue((user_dir / "settings.json").is_file())
             self.assertEqual(run(Path(tmp), "check", platform="darwin"), 0)
 
+    # 후행 쉼표가 있는 설정을 읽고 기존 배열 값을 보존하는지 확인한다.
     def test_trailing_comma_is_accepted(self):
         with tempfile.TemporaryDirectory() as tmp:
             user_dir = Path(tmp) / "Cursor" / "User"
@@ -107,6 +110,7 @@ class SetTerminalTest(unittest.TestCase):
             result = json.loads(settings.read_text(encoding="utf-8"))
             self.assertEqual(result["a"], [1])
 
+    # 파싱에 실패하면 원본 파일을 유지하는지 확인한다.
     def test_invalid_json_is_preserved(self):
         with tempfile.TemporaryDirectory() as tmp:
             user_dir = Path(tmp) / "Code" / "User"

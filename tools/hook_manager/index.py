@@ -701,10 +701,10 @@ def main(argv=None) -> int:
             if not selected or (record.exists() and current_names(json.loads(read(record))["names"]) - selected):
                 return 1
             return 0
-        if args.user_home and not args.add and (installing or not record.exists()):
+        if args.user_home and not args.selected and (installing or not record.exists()):
             print(*(install() if installing else uninstall()), sep="\n")
         else:
-            print(*project_hooks(root, set(args.add or names), installing, user_home=args.user_home), sep="\n")
+            print(*project_hooks(root, set(args.selected or names), installing, user_home=args.user_home), sep="\n")
     except (OSError, ValueError) as e:
         print(f"{'설치' if installing else '제거'} 실패: {e}", file=sys.stderr)
         return 1

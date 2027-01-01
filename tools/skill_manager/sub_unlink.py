@@ -15,13 +15,11 @@ def is_shared_link(entry: Path) -> bool:
     return target is not None and target.parent == SOURCE
 
 
-# 공용 skill 원본을 가리키는 링크와 원본이 없어진 링크를 지운다.
-# 실제 폴더와 다른 곳을 가리키는 링크는 그대로 두고 충돌로 출력한다.
-# 링크 제거에 실패한 항목은 실패로 출력하고 다음 항목을 계속 처리한다.
-# 충돌과 실패가 없으면 0, 하나라도 있으면 1을 반환한다.
-def unlink(path: Path | None = None) -> int:
+# 지정한 위치에서 선택한 스킬의 링크를 해제하고 이름을 생략하면 전체를 처리한다.
+# 실제 폴더와 다른 원본의 링크는 보존하며, 충돌이나 실패가 있으면 1을, 없으면 0을 반환한다.
+def unlink(path: Path | None = None, names: list[str] | None = None) -> int:
     # 스킬 목록을 읽고 충돌과 실패 수를 센다.
-    skills = read_skills()
+    skills = [s for s in read_skills() if not names or s.name in names]
     conflicts = 0
     failures = 0
 
@@ -54,6 +52,8 @@ def unlink(path: Path | None = None) -> int:
                 print(f"  {skill.name:<20} {state}. 그대로 둠")
         # skill 목록에 없는 이름이나 원본이 없어진 공용 스킬 링크를 지운다.
         # 위에서 제거에 실패한 링크는 다시 시도하지 않는다.
+        if names:
+            continue
         for entry in list(folder.iterdir()):
             if entry in failed or not is_shared_link(entry):
                 continue

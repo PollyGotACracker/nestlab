@@ -1,4 +1,4 @@
-"""스킬과 훅 설치 도구에서 입력한 절대경로를 검사한다."""
+"""훅과 스킬 관리자의 커맨드 인자를 검사하고 적용 대상과 경로를 결정한다."""
 import os
 import sys
 from argparse import ArgumentParser
@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Literal
 
 
-# --path 값이 없으면 입력을 요청하고, 직접 지정한 값이 잘못되면 사용법을 출력한다.
+# 경로 옵션을 생략하면 현재 폴더를 반환한다. 값 없이 옵션만 지정하면 절대경로를 입력받는다.
 def install_path(parser: ArgumentParser, value: str | Literal[True] | None) -> Path:
     if value is None:
         return Path.cwd()
@@ -35,30 +35,45 @@ def add_location(parser: ArgumentParser) -> None:
     location.add_argument("-g", "--global", dest="user_home", action="store_true", help="사용자 전역에 적용")
 
 
-# 설치와 연결에만 선택 옵션을 제공하고 기존 옵션 단독 호출도 해석한다.
+# 관리자 이름과 선택 가능한 이름 목록을 기준으로 인자를 검사하고 파서와 해석한 인자를 반환한다.
 def manager_args(argv, prog: str, names: list[str]):
     hook = prog == "nestlab hook"
     action, label = ("install", "훅 설치") if hook else ("link", "스킬 연결")
     parser = ArgumentParser(prog=prog, allow_abbrev=False)
     actions = parser.add_subparsers(dest="action", required=True)
     actions.add_parser("list", help="선택할 수 있는 이름 목록")
-    setup = actions.add_parser(action, allow_abbrev=False, help=label)
-    choice = setup.add_mutually_exclusive_group()
-    choice.add_argument("-a", "--all", action="store_true", help="전체 선택(기본값)")
-    choice.add_argument("-A", "--add", nargs="+", action="extend", choices=names, metavar="NAME",
-                        help="지정한 이름만 추가")
-    add_location(setup)
+
+    # 훅 제거는 설치 범위 전체에 적용하고 스킬 연결 해제는 이름별 선택도 허용한다.
+    operations = {action: label}
+    if hook:
+        add_location(actions.add_parser("uninstall", allow_abbrev=False, help="선택한 범위의 훅 설치본 전체 제거"))
+    else:
+        operations["unlink"] = "스킬 연결 해제"
+    selectors = {}
+    for mode, description in operations.items():
+        setup = actions.add_parser(mode, allow_abbrev=False, help=description)
+        setup.add_argument("selected", nargs="*", metavar="NAME", help="선택할 이름")
+        setup.add_argument("-a", "--all", action="store_true", help="전체 선택")
+        add_location(setup)
+        selectors[mode] = setup
     add_location(actions.add_parser("check", allow_abbrev=False, help="상태 확인"))
-    add_location(actions.add_parser("remove", allow_abbrev=False, help="훅 제거" if hook else "스킬 연결 해제"))
-    parser.set_defaults(add=None)
+    parser.set_defaults(selected=None)
 
     args = list(sys.argv[1:] if argv is None else argv)
     if not args:
         args = ["--help"]
     elif args[0] in ("-l", "--list"):
         args[0] = "list"
-    elif args[0] == ("uninstall" if hook else "unlink"):
-        args[0] = "remove"
     elif args[0].startswith("-") and args[0] not in ("-h", "--help"):
         args.insert(0, action)
-    return parser, parser.parse_args(args)
+    parsed = parser.parse_args(args)
+
+    # 전체 선택과 개별 이름 지정 중 한 방식만 허용한다.
+    if parsed.action in selectors:
+        setup = selectors[parsed.action]
+        if parsed.all == bool(parsed.selected):
+            setup.error("이름을 지정하거나 --all을 선택하십시오.")
+        for name in parsed.selected:
+            if name not in names:
+                setup.error(f"목록에 없는 이름: {name}")
+    return parser, parsed

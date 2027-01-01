@@ -62,13 +62,15 @@ class SkillManagerTest(unittest.TestCase):
         target = root / ".agents/skills"
         command = [sys.executable, "-B", str(TOOLS / "skill_manager/index.py")]
         options = ["--path", str(root)]
-        subprocess.run(command + ["link", "--add", "wiki", "--path"],
+        subprocess.run(command + ["link", "wiki", "--path"],
                        input=f'project\n"{root}"\n'.encode("utf-8"), check=True, capture_output=True)
         self.assertTrue((target / "wiki" / "SKILL.md").is_file())
         for name in ("nestlab-review", "wiki"):
-            subprocess.run(command + ["link", "--add", name] + options, check=True, capture_output=True)
+            subprocess.run(command + ["link", name] + options, check=True, capture_output=True)
         self.assertEqual(sorted(p.name for p in target.iterdir()), ["nestlab-review", "wiki"])
-        for args in (["link", "--all"], ["check"], ["unlink"]):
+        subprocess.run(command + ["unlink", "wiki"] + options, check=True, capture_output=True)
+        self.assertEqual([p.name for p in target.iterdir()], ["nestlab-review"])
+        for args in (["link", "--all"], ["check"], ["unlink", "--all"]):
             subprocess.run(command + args + options, check=True, capture_output=True)
         self.assertEqual(list(target.iterdir()), [])
 

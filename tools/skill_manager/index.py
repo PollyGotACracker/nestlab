@@ -16,7 +16,7 @@ from skill_manager.sub_status import read_skills
 from skill_manager.sub_unlink import unlink
 
 
-# 커맨드라인 인자로 list, check, link, remove 중 하나를 실행한다.
+# 커맨드라인 인자로 list, check, link, unlink 중 하나를 실행한다.
 # 인자가 잘못되면 사용법을 출력하고 2를 반환한다.
 def main(argv=None) -> int:
     # 입출력 인코딩을 UTF-8로 맞춘다.
@@ -24,7 +24,7 @@ def main(argv=None) -> int:
     sys.stdout.reconfigure(encoding="utf-8")
     sys.stderr.reconfigure(encoding="utf-8")
 
-    commands = {"check": check, "link": link, "remove": unlink}
+    commands = {"link": link, "unlink": unlink}
     names = [s.name for s in read_skills()]
     parser, args = manager_args(argv, "nestlab skill", names)
     if args.action == "list":
@@ -37,7 +37,7 @@ def main(argv=None) -> int:
             folder = root / ".agents" / "skills"
             if root == Path.home().resolve() or folder.resolve() != folder:
                 parser.error("프로젝트 폴더를 지정하거나 전역에 적용하려면 --global을 사용하십시오.")
-        return link(folder, args.add) if args.action == "link" else commands[args.action](folder)
+        return check(folder) if args.action == "check" else commands[args.action](folder, args.selected)
     except OSError as exc:
         print(exc, file=sys.stderr)
         return 1
