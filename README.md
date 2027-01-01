@@ -73,8 +73,8 @@ Discord 채널의 에이전트 봇 목록
 
 Discord 채널의 웹훅 봇 목록
 
-| 이름       | 역할                                                    |
-| ---------- | ------------------------------------------------------- |
+| 이름       | 역할                                                      |
+| ---------- | --------------------------------------------------------- |
 | Hugo(휴고) | 디스코드 webhook 봇: 연결한 repository의 push 이벤트 알림 |
 
 - [Github 웹훅 설정 방법](docs/discord-github-webhook.md)
@@ -87,7 +87,7 @@ Discord 채널의 웹훅 봇 목록
 - [에이전트 연결](docs/setup.md#에이전트-연결)
 - [스킬 연결](docs/setup.md#스킬-연결)
 - [작업 요청과 기록](docs/workflow.md)
-- [터미널 설정](docs/terminal-theme.md)
+- [터미널 설정](docs/terminal.md)
 - [작업 상태표시줄 보기](docs/statusline.md)
 
 ### 저장소 전용 훅과 공용 훅
