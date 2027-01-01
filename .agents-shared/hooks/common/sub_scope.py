@@ -180,7 +180,6 @@ def rules_read(data: dict, doc: str) -> bool:
 # 에이전트별 쓰기 범위를 검사한다. 위반이면 deny 사유를, 통과면 None을 반환한다.
 REASON_READONLY = "{role}은 읽기 전용입니다. " + RETRY
 REASON_OUTSIDE_LOG = "director는 .agent-logs/ 내부에만 쓸 수 있습니다."
-REASON_LOG_PATH = ".agent-logs/에는 task/<작업-id>/의 status.md, research.md, refute.md, implement.md와 incident/<사건-id>.md만 쓸 수 있습니다: {path}"
 REASON_NO_RULES = "{path} 수정 전에 {doc} 문서를 읽고 다시 실행하십시오."
 REASON_RECORD = "작업 문서에 사건 문서 경로와 세션 기록 정보를 쓸 수 없습니다. " + RETRY
 REASON_STAMP = "{name}의 `생성 시각`, `완료 시각` 줄은 hook만 기록합니다. log-status 템플릿을 따르십시오."
@@ -236,10 +235,6 @@ def check_write(data: dict, role: str | None, paths: list[Path]) -> str | None:
             if reason:
                 return reason
             continue
-
-        # .agent-logs/ 아래에는 작업 문서 네 종류와 사건 문서만 쓸 수 있다.
-        if r.startswith(LOG) and not kind and not re.fullmatch(INCIDENT_REL + r"/[\w.\-]+\.md", r):
-            return REASON_LOG_PATH.format(path=r)
 
         # 작업 문서에는 다른 작업 ID를 새로 쓸 수 없다.
         if r.startswith(TASK_REL + "/") and kind:
