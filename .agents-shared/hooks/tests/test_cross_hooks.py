@@ -92,8 +92,12 @@ class CrossHooks(unittest.TestCase):
 
     # director의 작업 문서 쓰기를 PreToolUse hook으로 판정한다. 허용이면 None이다.
     def write(self, name: str, content: str):
+        rows = [user("작업 문서 작성"), {"type": "assistant", "message": {"stop_reason": "tool_use", "content": [
+            {"type": "text", "text": "Write로 경과 문서에 검증 결과를 기록합니다."},
+            {"type": "tool_use", "id": "doc", "name": "Skill", "input": {"skill": "nestlab-implement-doc"}},
+        ]}}, user([{"type": "tool_result", "tool_use_id": "doc", "content": "ok"}])]
         data = {"tool_name": "Write", "tool_input": {"file_path": str(self.folder / name), "content": content},
-                "cwd": str(self.root), "agent_type": "director", "transcript_path": self.transcript([user("시작")])}
+                "cwd": str(self.root), "agent_type": "director", "transcript_path": self.transcript(rows)}
         return tool_hook.check(data, "claude")
 
     # 작업 문서 주석은 자리표시자를 모두 채운 절에서만 지우고, 채우지 않은 절의 작성 안내 주석은 남긴다.
@@ -188,7 +192,7 @@ class CrossHooks(unittest.TestCase):
             if "보존" in text:
                 self.assertIn("## 다음 절\n보존", result)
 
-    # 같은 초과 구간에서는 작업 기록 지시만 생략하고 기준 미만으로 내려간 뒤에는 다시 지시한다.
+    # 같은 초과 구간에서는 안내를 생략하고 기준 미만으로 내려간 뒤에는 다시 지시한다.
     def test_context_reminder_after_compaction(self):
         high = {"type": "assistant", "message": {"usage": {"input_tokens": 200000}}}
         low = {"type": "assistant", "message": {"usage": {"input_tokens": 9000}}}
@@ -199,7 +203,7 @@ class CrossHooks(unittest.TestCase):
             self.assertIn("경과 문서를 작성", context_hook.check(data)[0])
         stop = {"type": "attachment", "attachment": {"type": "hook_blocking_error", "hookName": "Stop",
                 "blockingError": {"blockingError": reason}}}
-        for rows, expected in [([high, stop, high], (None, notice)), ([high, stop, low], (None, None)),
+        for rows, expected in [([high, stop, high], (None, None)), ([high, stop, low], (None, None)),
                                ([high, stop, low, high], (reason, notice))]:
             data["transcript_path"] = self.transcript(rows)
             self.assertEqual(context_hook.check(data), expected)

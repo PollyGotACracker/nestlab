@@ -20,6 +20,7 @@ from sub_role import director_main, main_session, resolve_role, project_session
 from sub_runner import setup_runner
 from sub_path import GitCheckError, check_paths
 from sub_scope import check_write
+from sub_preparation import preparation_reason
 from sub_question import WAITING_HEAD, check_question, waiting_messages
 from sub_session import QUESTION_TOOLS, session_path
 from sub_write import (RETRY, SHELLS, bash_command, bash_write_reason, codex_form_reason, description_reason,
@@ -124,7 +125,7 @@ def check(data: dict, runner: str) -> str | None:
     # 승인 여부와 관계없이 모든 쓰기 대상의 실제 경로를 검사한다.
     paths = targets(data)
     if paths is not None:
-        reason = check_write(data, role, paths)
+        reason = check_write(data, role, paths) or preparation_reason(data, paths)
         if reason:
             return reason
 
