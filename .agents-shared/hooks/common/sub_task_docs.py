@@ -5,7 +5,7 @@ from pathlib import Path
 from sub_paths import TASK_REL
 from sub_task_index import TASK, local, refresh_index, stamp_status
 
-KINDS = ("status", "research", "refute", "spec")
+KINDS = ("status", "research", "refute", "implement")
 TASK_ID = re.compile(TASK)
 
 

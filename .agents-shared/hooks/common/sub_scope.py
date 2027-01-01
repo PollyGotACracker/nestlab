@@ -21,7 +21,7 @@ from sub_gate import R_SOURCE_FORMAT, bad_source
 READONLY = {"researcher"}
 LOG = LOG_DIR.name + "/"
 UNRESOLVED = "중단 판정 미해결"
-TEMPLATE_OF = {"state": "status", "input": "spec", "research": "research", "refute": "refute"}
+TEMPLATE_OF = {"state": "status", "input": "implement", "research": "research", "refute": "refute"}
 
 
 # 저장소 루트 기준 상대 경로를 반환한다. 루트 밖이면 빈 문자열이다.
@@ -180,7 +180,7 @@ def rules_read(data: dict, doc: str) -> bool:
 
 REASON_READONLY = "{role}은 읽기 전용입니다. " + RETRY
 REASON_OUTSIDE_LOG = "director는 .agent-logs/ 내부에만 쓸 수 있습니다."
-REASON_LOG_PATH = ".agent-logs/에는 task/<작업-id>/의 status.md, research.md, refute.md, spec.md와 incident/<사건-id>.md만 쓸 수 있습니다: {path}"
+REASON_LOG_PATH = ".agent-logs/에는 task/<작업-id>/의 status.md, research.md, refute.md, implement.md와 incident/<사건-id>.md만 쓸 수 있습니다: {path}"
 REASON_NO_RULES = "{path}를 쓰기 전에 {doc}를 읽고 다시 실행하십시오."
 
 

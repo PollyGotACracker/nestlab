@@ -9,7 +9,7 @@ from sub_docs import project_root, sibling
 from sub_paths import TASK_REL
 from sub_write import PATCH_FILE, strings
 
-STATUS_PATH = re.compile(rf"{re.escape(TASK_REL)}/[\w.\-]+/(?:status|spec|research|refute)\.md")
+STATUS_PATH = re.compile(rf"{re.escape(TASK_REL)}/[\w.\-]+/(?:status|implement|research|refute)\.md")
 WRITE_TOOLS = ("Write", "Edit", "MultiEdit", "apply_patch", "exec")
 APPLY_CALL = re.compile(r"tools\.apply_patch\(")
 

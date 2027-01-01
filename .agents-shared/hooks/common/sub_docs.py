@@ -1,5 +1,5 @@
 """hook이 쓰는 작업 문서 경로와 문서 절을 읽는다.
-작업 문서는 작업 폴더의 status, spec, research, refute 파일이며 템플릿은 작업 문서 템플릿 폴더에서 읽는다.
+작업 문서는 작업 폴더의 status, implement, research, refute 파일이며 템플릿은 작업 문서 템플릿 폴더에서 읽는다.
 
 입력: 작업 ID, 작업 문서 본문, 저장소 경로
 반환:
@@ -26,10 +26,10 @@ from pathlib import Path
 from sub_paths import ROOT, SKILL_DIR, TASK_REL, TEMPLATE_DIR
 
 # 문서 종류별 작업 폴더 안 파일 이름이다.
-FILE = {"state": "status", "input": "spec", "research": "research", "refute": "refute"}
+FILE = {"state": "status", "input": "implement", "research": "research", "refute": "refute"}
 TASK_ID = re.compile(
-    rf"^input: {re.escape(TASK_REL)}/([\w.\-]+)/(?:status|spec|research|refute)\.md\s*$", re.M)
-DOC_PATH = re.compile(rf"^{re.escape(TASK_REL)}/[\w.\-]+/(status|spec|research|refute)\.md$")
+    rf"^input: {re.escape(TASK_REL)}/([\w.\-]+)/(?:status|implement|research|refute)\.md\s*$", re.M)
+DOC_PATH = re.compile(rf"^{re.escape(TASK_REL)}/[\w.\-]+/(status|implement|research|refute)\.md$")
 LOOP_ROW = re.compile(r"^\| *(\d+) *\|", re.M)
 HEADING = re.compile(r"^(#{1,6}) (.*)$")
 TOKEN = re.compile(r"\"(?:\\.|[^\"\\])*\"|'[^']*'|[^\s;&|<>()=\"']+")
@@ -134,7 +134,7 @@ def saved_report(report: str, cwd: str | Path | None = None, refute: bool = Fals
 
 SKILLS = SKILL_DIR
 TEMPLATES = TEMPLATE_DIR
-TEMPLATE_NAMES = {"state": "log-status", "input": "log-spec", "research": "log-research", "refute": "log-refute",
+TEMPLATE_NAMES = {"state": "log-status", "input": "log-implement", "research": "log-research", "refute": "log-refute",
                   "nestlab-log-incident": "log-incident"}
 # 조사 결과의 대안과 반증 대상 주장
 OPTION = re.compile(r"^#### (안 \d+\. .+?)[ \t]*$", re.M)
@@ -370,7 +370,7 @@ def template_name(skill: str) -> str:
 
 
 # 독립 원본의 파일 전체 내용을 반환한다. 알 수 없는 템플릿은 오류로 보고한다.
-# 작업 문서 종류 이름(status, spec, research, refute, incident)은 `log-` 템플릿으로 연결한다.
+# 작업 문서 종류 이름(status, implement, research, refute, incident)은 `log-` 템플릿으로 연결한다.
 def template_text(skill: str) -> str:
     name = template_name(skill)
     if name not in (*TEMPLATE_NAMES.values(), *RESPONSE_TEMPLATES):

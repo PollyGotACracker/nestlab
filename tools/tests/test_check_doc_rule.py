@@ -93,7 +93,7 @@ class RecordIdTest(unittest.TestCase):
         src = ('"""모듈 설명 20261114-170000-workflow-entry-guards 참조."""\n'
                "# 사건 20261114-1700-0a1b2c3d 기록\n"
                "x = 1  # 보강 (요구사항 23)\n"
-               "# 문서는 .agent-logs/task/20261114-170000-a/spec.md 를 본다\n"
+               "# 문서는 .agent-logs/task/20261114-170000-a/implement.md 를 본다\n"
                "# .agent-logs/ 폴더와 .agent-logs/task/index.md 일반 언급\n"
                "y = '20261114-170000-workflow-entry-guards (요구사항 1)'\n")
         found = sub_rules.check_file("hooks/demo.py", set(), {}, src)

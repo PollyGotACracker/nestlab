@@ -81,7 +81,7 @@ class CrossHooks(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name).resolve()
-        create(self.root, TASK, "교차", ("status", "research", "refute", "spec"))
+        create(self.root, TASK, "교차", ("status", "research", "refute", "implement"))
         self.folder = self.root / ".agent-logs" / "task" / TASK
         self.seq = 0
 
@@ -107,7 +107,7 @@ class CrossHooks(unittest.TestCase):
 
     # 생성기 템플릿으로 만든 작업 문서 네 종류의 원문 쓰기는 PreToolUse hook을 통과한다.
     def test_generated_docs_pass_write_hook(self):
-        for name in ("status.md", "spec.md", "research.md", "refute.md"):
+        for name in ("status.md", "implement.md", "research.md", "refute.md"):
             with self.subTest(name=name):
                 self.assertIsNone(self.write(name, (self.folder / name).read_text(encoding="utf-8")))
 
@@ -257,7 +257,7 @@ class CrossHooks(unittest.TestCase):
                     command = f"{path.name} task responses --print question-task"
                     self.assertIsNone(tool_hook.script_reason(command, self.root))
                     self.assertTrue(permission.task_docs_command(f"{path.name} task select -t {TASK}", self.root))
-                    self.assertTrue(permission.task_docs_command(f"{path.name} task docs -t {TASK} -T 제목 spec", self.root))
+                    self.assertTrue(permission.task_docs_command(f"{path.name} task docs -t {TASK} -T 제목 implement", self.root))
                     self.assertFalse(permission.task_docs_command(f"{path.name} hook --help", self.root))
                     self.assertFalse(permission.task_docs_command(f"{path.name} task unknown --help", self.root))
                     path.write_bytes(b"modified")

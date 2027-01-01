@@ -226,7 +226,7 @@ modified: 2026-12-31
 | 경과 문서       | `.agent-logs/task/<작업-id>/status.md`               | 작업 진행, 논의와 판단 과정 기록            |
 | 조사 문서       | `.agent-logs/task/<작업-id>/research.md`             | 조사에서 확인할 내용과 대안 후보 결과 기록  |
 | 반증 문서       | `.agent-logs/task/<작업-id>/refute.md`               | 조사에서 찾은 대안을 반증한 결과 기록       |
-| 구현 문서       | `.agent-logs/task/<작업-id>/spec.md`                 | 구현 및 검증 항목과 결과 기록               |
+| 구현 문서       | `.agent-logs/task/<작업-id>/implement.md`            | 구현 및 검증 항목과 결과 기록               |
 | 사건 문서       | `.agent-logs/incident/<사건-id>.md`                  | 에이전트의 위반 내용과 개선안 기록          |
 
 ## 응답 규칙
@@ -350,7 +350,7 @@ modified: 2026-12-31
 - 모든 에이전트는 역할별 권한 안에서 다음 작업에 해당하는 nestlab 커맨드를 우선 사용한다.
   - 문서 작성 및 수정 후 검사: `nestlab doc validate --target <대상>`
   - 작업 문서 생성: `nestlab task docs --task <작업 ID> --title "<작업명>" [문서 종류 ...]`
-    종류를 생략하면 경과 문서만 생성한다. 필요한 종류는 `status`, `research`, `refute`, `spec` 중에서 지정한다.
+    종류를 생략하면 경과 문서만 생성한다. 필요한 종류는 `status`, `research`, `refute`, `implement` 중에서 지정한다.
   - 기존 작업 선택: `nestlab task select --task <작업 ID>`
   - 공용 응답 생성과 템플릿 조회: `nestlab task responses <이름>`, `nestlab task responses --print <이름>`
   - 격리한 변경분의 원본 반영: `nestlab task worktree apply --worktree <경로>`

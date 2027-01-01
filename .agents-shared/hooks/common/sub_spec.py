@@ -9,7 +9,7 @@ import textwrap
 
 from sub_docs import FENCE_LINE, template_section
 
-TEMPLATE = "spec"
+TEMPLATE = "implement"
 NUMBER = re.compile(r"### 구현안 (\d+)\. ")
 LINKED = re.compile(r"^-?\s*요구사항 (\d+)\.")
 LOCKED = ("사용자 확인 시각", "기대 결과")

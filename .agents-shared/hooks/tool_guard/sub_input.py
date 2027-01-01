@@ -17,8 +17,8 @@ from sub_role import resolve_role
 from sub_session import iter_session
 from sub_write import read
 
-DOC_LINE = re.compile(rf"^input: ({re.escape(TASK_REL)}/[\w.\-]+/(?:status|spec|research|refute)\.md)\s*$", re.M)
-DOCUMENT = re.compile(rf"^input: {re.escape(TASK_REL)}/[\w.\-]+/(research|refute|spec)\.md$")
+DOC_LINE = re.compile(rf"^input: ({re.escape(TASK_REL)}/[\w.\-]+/(?:status|implement|research|refute)\.md)\s*$", re.M)
+DOCUMENT = re.compile(rf"^input: {re.escape(TASK_REL)}/[\w.\-]+/(research|refute|implement)\.md$")
 ITEM_LINE = re.compile(r"^item: research \d+$")
 # 구현과 재구현 배정을 요구사항 단위로 나눠 병렬 배정하는 줄이다.
 REQ_LINE = re.compile(r"^item: requirement \d+(?:, \d+)*$")
@@ -51,8 +51,8 @@ def format_reason(prompt: str, target: str = "") -> str | None:
     if role in ROLE_STAGES and stage not in ROLE_STAGES[role]:
         return REASON_STAGE_ROLE.format(role=role, task=stage)
     doc = DOCUMENT.match(lines[1])
-    if not doc or doc[1] != STAGE_FILE.get(stage, "spec"):
-        return REASON_DOCUMENT.format(task=stage, file=STAGE_FILE.get(stage, "spec"))
+    if not doc or doc[1] != STAGE_FILE.get(stage, "implement"):
+        return REASON_DOCUMENT.format(task=stage, file=STAGE_FILE.get(stage, "implement"))
     rest = lines[2:]
     if stage in WORKTREE_STAGES:
         if len(rest) > 1 or (rest and not WORKTREE_LINE.fullmatch(rest[0])):

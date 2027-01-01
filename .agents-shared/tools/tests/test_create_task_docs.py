@@ -25,7 +25,7 @@ class CreateTaskDocs(unittest.TestCase):
     def test_document_templates_match_independent_sources(self):
         templates = Path(__file__).resolve().parents[2] / "templates" / "workflow"
         with patch.object(sub_docs, "SKILLS", self.root / "missing-skills"):
-            for kind, name in {"state": "status", "input": "spec", "research": "research", "refute": "refute"}.items():
+            for kind, name in {"state": "status", "input": "implement", "research": "research", "refute": "refute"}.items():
                 with self.subTest(kind=kind, name=name):
                     expected = (templates / f"log-{name}.md").read_text(encoding="utf-8").rstrip("\n")
                     self.assertEqual(sub_docs.template_text(kind), expected)
@@ -35,21 +35,21 @@ class CreateTaskDocs(unittest.TestCase):
         with patch.object(sub_docs, "SKILLS", self.root / "missing-skills"):
             status, = create(self.root, TASK, "한글 제목")
             self.assertEqual(list(status.parent.iterdir()), [status])
-            research, refute, spec = create(self.root, TASK, "한글 제목", ("research", "refute", "spec", "spec"))
-            self.assertEqual([research.name, refute.name, spec.name], ["research.md", "refute.md", "spec.md"])
+            research, refute, implement = create(self.root, TASK, "한글 제목", ("research", "refute", "implement", "implement"))
+            self.assertEqual([research.name, refute.name, implement.name], ["research.md", "refute.md", "implement.md"])
             text = status.read_text(encoding="utf-8")
             self.assertIn("# 한글 제목\n", text)
             self.assertRegex(text, rf"- 작업 ID: {TASK}\n- 생성 시각: \d{{4}}\.\d\d\.\d\d \d\d:\d\d:\d\d\n- 완료 시각: 없음\n- 작업 단계: 진행 중")
             self.assertNotIn("- 작업 상태:", text)
             self.assertIn("# 조사 문서\n", research.read_text(encoding="utf-8"))
             self.assertIn("# 반증 문서", refute.read_text(encoding="utf-8"))
-            self.assertIn("# 구현 문서", spec.read_text(encoding="utf-8"))
-            self.assertEqual(sub_docs.missing_titles(spec.read_text(encoding="utf-8"), "spec"), [])
+            self.assertIn("# 구현 문서", implement.read_text(encoding="utf-8"))
+            self.assertEqual(sub_docs.missing_titles(implement.read_text(encoding="utf-8"), "implement"), [])
             fields = {"요구사항": "요구사항 3. 요청", "목표": "확정 목표.", "문제": "문제",
                       "대상": "파일", "범위": "수정", "경계": "없음", "구현 내용": "구현한다.",
                       "기대 결과": "확정 결과.", "한계": "없음 (출처: https://example.com/a)", "잠재 위험": "없음",
                       "사후 실측": "Stop hook 실측", "사후 실측 사유": "모델 응답 확인"}
-            body = sub_spec.apply(sub_docs.section(spec.read_text(encoding="utf-8"), "구현안 목록"),
+            body = sub_spec.apply(sub_docs.section(implement.read_text(encoding="utf-8"), "구현안 목록"),
                                   [("confirm", 1, "요구", fields, "2026-11-16 10:00:00")], {1: "요구"})
             self.assertTrue(sub_spec.cells(body)[1].startswith("2026-11-16 10:00:00\n--\n- 확정 결과.\n--\n"))
             self.assertIn("### 구현안 1. 요구\n", body)
@@ -82,10 +82,10 @@ class CreateTaskDocs(unittest.TestCase):
 
         # 구현 문서만 작업 폴더 밖을 가리키도록 한다.
         def redirect(path):
-            return resolve(self.root) / "outside.md" if path.name == "spec.md" else resolve(path)
+            return resolve(self.root) / "outside.md" if path.name == "implement.md" else resolve(path)
 
         with patch.object(Path, "resolve", redirect), self.assertRaises(ValueError):
-            create(self.root, TASK, "제목", ("status", "spec"))
+            create(self.root, TASK, "제목", ("status", "implement"))
         self.assertFalse((self.root / ".agent-logs").exists())
 
     def test_invalid_id_and_title(self):

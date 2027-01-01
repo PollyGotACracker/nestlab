@@ -29,7 +29,7 @@ PROMPT_KEYS = ("prompt", "message")
 VERDICT = re.compile(r"^[\s\-*]*주장\s*(\d+)\s*[:：]\s*(지지|반증|미확인)\s*\|\s*출처\s*[:：]\s*(.+?)[\s*]*$")
 # 배정 요청은 소문자 키 두 줄 `task: <단계 이름>`, `input: <문서 경로>`이다.
 STAGE_NAMES = ("research", "refute", "implement", "verify", "reimplement", "reverify")
-# 단계가 읽는 작업 문서 파일 이름이다. 나머지 단계는 spec.md이다.
+# 단계가 읽는 작업 문서 파일 이름이다. 나머지 단계는 implement.md이다.
 STAGE_FILE = {"research": "research", "refute": "refute"}
 # Codex 에이전트 이름의 역할 이름이다.
 AGENT_ROLES = {"jelly": "worker", "pepper": "documenter", "nico": "researcher", "ricky": "reviewer"}
@@ -55,7 +55,7 @@ def task_prompt(text: str) -> str:
     if not m:
         return ""
     stage, day, clock, name = m.groups()
-    file = STAGE_FILE.get(stage, "spec")
+    file = STAGE_FILE.get(stage, "implement")
     return f"task: {stage}\ninput: {TASK_REL}/{day}-{clock}-{name.replace('_', '-')}/{file}.md"
 
 

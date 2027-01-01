@@ -51,10 +51,10 @@ modified: 2027-01-01
 | :-----------: | :--------------------- | :-----------: | :----------------------------------------- |
 |   research    | researcher             |  research.md  | 조사                                       |
 |    refute     | reviewer               |   refute.md   | 조사 결과 반증                             |
-|   implement   | worker 또는 documenter |    spec.md    | 코드, 설정, 문서, 지침과 스킬 구현 및 작성 |
-|    verify     | reviewer               |    spec.md    | 결과물 검증                                |
-|  reimplement  | worker 또는 documenter |    spec.md    | 재구현 요청의 수정                         |
-|   reverify    | reviewer               |    spec.md    | 재검증 요청의 확인                         |
+|   implement   | worker 또는 documenter | implement.md  | 코드, 설정, 문서, 지침과 스킬 구현 및 작성 |
+|    verify     | reviewer               | implement.md  | 결과물 검증                                |
+|  reimplement  | worker 또는 documenter | implement.md  | 재구현 요청의 수정                         |
+|   reverify    | reviewer               | implement.md  | 재검증 요청의 확인                         |
 
 ## 작업 기록 규칙
 
@@ -97,7 +97,7 @@ modified: 2027-01-01
 
    ```text
    task: implement
-   input: .agent-logs/task/<작업-id>/spec.md
+   input: .agent-logs/task/<작업-id>/implement.md
    ```
 
    일부 항목만 배정할 때는 `item: requirement <번호>[, <번호>]` 줄을 추가한다.
@@ -108,7 +108,7 @@ modified: 2027-01-01
 
    ```text
    task: verify
-   input: .agent-logs/task/<작업-id>/spec.md
+   input: .agent-logs/task/<작업-id>/implement.md
    worktree: <worktree 절대 경로>
    ```
 

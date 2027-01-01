@@ -680,7 +680,7 @@ def check_paths(data: dict, runner: str) -> str | None:
 REASON_SOURCE_PATH = "출처로 쓸 수 없는 경로나 식별자가 있습니다: `{found}`. 저장소 안 추적 파일의 `파일:행`이나 URL만 쓰십시오."
 PATH_TOKEN = re.compile(r"[\w.\-~:\\/]+")
 LINE_SUFFIX = re.compile(r":\d+(?:-\d+)?$")
-TASK_DOC_NAME = re.compile(r"^(?:status|research|refute|spec)\.md$")
+TASK_DOC_NAME = re.compile(r"^(?:status|research|refute|implement)\.md$")
 URL_TEXT = re.compile(r"https?://\S+")
 
 

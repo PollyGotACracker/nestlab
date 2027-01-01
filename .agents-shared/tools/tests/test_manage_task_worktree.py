@@ -41,9 +41,9 @@ class TaskWorktree(unittest.TestCase):
 
     # 배정 시점의 미추적 구현 문서와 미커밋 파일을 전달하고 그 뒤에 바뀐 원본은 보존한다.
     def test_prepared_worktree(self):
-        spec = ".agent-logs/task/t/spec.md"
-        (self.source / spec).parent.mkdir(parents=True)
-        self.write(self.source, spec, "spec")
+        implement = ".agent-logs/task/t/implement.md"
+        (self.source / implement).parent.mkdir(parents=True)
+        self.write(self.source, implement, "implement")
         self.write(self.source, ".env", "sample")
         self.write(self.source, "src/a.py", "staged\n")
         self.git("add", "src/a.py")
@@ -58,7 +58,7 @@ class TaskWorktree(unittest.TestCase):
                                        input=json.dumps(data).encode(), env=temp_env)
         tree = Path(path.decode().strip())
         self.assertEqual(self.git("for-each-ref", "refs/nestlab/worktrees/"), "")
-        self.assertEqual((tree / spec).read_text(), "spec")
+        self.assertEqual((tree / implement).read_text(), "implement")
         self.assertEqual((tree / "src/a.py").read_text(), "working\n")
         self.assertFalse((tree / ".env").exists())
         self.assertEqual(before, [self.git(*args) for args in (("rev-parse", "HEAD"), ("branch", "--show-current"),

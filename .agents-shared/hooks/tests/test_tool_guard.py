@@ -997,7 +997,7 @@ class CheckToolUse(ToolGuardCase):
         subprocess.run(["git", "-C", str(self.root), "worktree", "add", "-q", "--detach", str(tree)], check=True)
         self.addCleanup(subprocess.run, ["git", "-C", str(self.root), "worktree", "remove", "--force", str(tree)])
         plain.mkdir()
-        spec = str(Path(TASK_DOC).parent / "spec.md").replace("\\", "/")
+        implement = str(Path(TASK_DOC).parent / "implement.md").replace("\\", "/")
 
         # 배정 요청 본문으로 reviewer 세션의 Bash 호출을 판정한다.
         def check(prompt: str, command: str):
@@ -1014,10 +1014,10 @@ class CheckToolUse(ToolGuardCase):
                                       (tree, "", False)):
             for command in (f"cd {folder.as_posix()} && git status", f"git -C {folder.as_posix()} diff"):
                 with self.subTest(folder=folder.name, line=bool(line), command=command):
-                    reason = check(f"task: verify\ninput: {spec}{line}", command)
+                    reason = check(f"task: verify\ninput: {implement}{line}", command)
                     self.assertEqual(reason is None, allowed, reason)
-        self.assertIsNone(sub_input.format_reason(f"task: verify\ninput: {spec}\nworktree: {tree.as_posix()}", "ricky"))
-        self.assertTrue(sub_input.format_reason(f"task: implement\ninput: {spec}\nworktree: {tree.as_posix()}", "jelly"))
+        self.assertIsNone(sub_input.format_reason(f"task: verify\ninput: {implement}\nworktree: {tree.as_posix()}", "ricky"))
+        self.assertTrue(sub_input.format_reason(f"task: implement\ninput: {implement}\nworktree: {tree.as_posix()}", "jelly"))
 
     # 입력 문서가 있는 서브에이전트는 입력 문서 작업 폴더 경계로 이동할 수 없고 그 밖의 저장소 경로로는 이동할 수 있다.
     def test_subagent_move_to_task_folder_denied(self):
@@ -1090,7 +1090,7 @@ class CheckToolUse(ToolGuardCase):
         with patch.object(permission, "TASK_DOCS_HOME", self.root), \
                 patch("sub_task_launchers.shutil.which", return_value=str(launcher)):
             docs = f"nestlab task docs -t {task} -T 제목"
-            for command in (docs, docs + " research spec", f"nestlab task select -t {task}",
+            for command in (docs, docs + " research implement", f"nestlab task select -t {task}",
                             "nestlab doc validate -s -t docs", "nestlab task responses --print question-task",
                             """'["값"]' | nestlab task responses common-stop""",
                             """printf '%s' '["값"]' | nestlab task responses common-measure"""):
@@ -1127,7 +1127,7 @@ class CheckToolUse(ToolGuardCase):
 
     # 일반 요청은 허용하고 작업 문서 배정은 형식을 검사한다.
     def test_send_message_to_subagent(self):
-        doc = ".agent-logs/task/20261221-000000-move/spec.md"
+        doc = ".agent-logs/task/20261221-000000-move/implement.md"
         valid = f"task: reimplement\ninput: {doc}"
         transcript = self.root / "main.jsonl"
         spawn = {"type": "tool_use", "id": "t1", "name": "Agent", "input": {"name": "fixer", "subagent_type": "jelly", "prompt": valid}}
