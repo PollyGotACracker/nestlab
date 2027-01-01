@@ -283,6 +283,22 @@ class SetHooksTest(unittest.TestCase):
             self.assertNotIn("<PYTHON>", text)
             self.assertIn(self.bundle.as_posix(), text)
 
+    # 두 셸의 프로필에서 재설치 후 관리 블록 하나와 제거 후 사용자 본문을 확인한다.
+    def test_prompt_profiles(self):
+        profiles = {self.home / ".zshrc": "prompt.zsh", self.home / "profile.ps1": "prompt.ps1"}
+        for path, source in profiles.items():
+            path.write_bytes("# 사용자 설정\r\n".encode())
+            shutil.copyfile(set_hooks.SETTINGS / source, self.settings / source)
+        with mock.patch.object(set_hooks, "prompt_profiles", return_value=profiles):
+            self.run_install()
+            self.run_install()
+            for path, source in profiles.items():
+                self.assertEqual(set_hooks.read(path).count(BEGIN), 1)
+                self.assertIn(set_hooks.read(self.settings / source).strip(), set_hooks.read(path))
+            set_hooks.uninstall(self.settings, self.bashrc, self.home)
+            for path in profiles:
+                self.assertEqual(path.read_bytes(), "# 사용자 설정\r\n".encode())
+
     # bashrc 블록이 추가와 교체되고 사용자 줄이 보존되는지 확인한다.
     def test_bashrc_block_is_appended_replaced_and_user_lines_kept(self):
         self.bashrc.parent.mkdir(parents=True, exist_ok=True)

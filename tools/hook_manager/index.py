@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -408,12 +409,46 @@ def report(bashrc: Path, claude: Path, config: Path, rules: Path, home: Path) ->
     return lines
 
 
-# hook 설치본, bashrc 블록, 설정 원본, 전역 설정을 설치하고 결과 줄 목록을 반환한다.
+# 셸별 프로필 경로와 프롬프트 원본을 반환한다. 별도 홈에서 실행하면 실제 사용자 환경과 분리한다.
+def prompt_profiles(home: Path) -> dict[Path, str]:
+    profiles = {}
+    env = os.environ if home == Path.home() else {}
+    zshrc = Path(env.get("ZDOTDIR") or home) / ".zshrc"
+    if zshrc.is_file() or shutil.which("zsh"):
+        profiles[zshrc] = "prompt.zsh"
+    if sys.platform == "win32":
+        documents = home / "Documents"
+        profiles[documents / "WindowsPowerShell/profile.ps1"] = "prompt.ps1"
+        pwsh = documents / "PowerShell/profile.ps1"
+    else:
+        pwsh = Path(env.get("XDG_CONFIG_HOME") or home / ".config") / "powershell/profile.ps1"
+    if pwsh.is_file() or shutil.which("pwsh"):
+        profiles[pwsh] = "prompt.ps1"
+    return profiles
+
+
+# 셸 프로필의 nestlab 블록만 교체하거나 제거하고 사용자 본문의 인코딩과 줄바꿈을 보존한다.
+def update_prompt(path: Path, source: Path | None) -> None:
+    original = path.read_bytes() if path.exists() else b""
+    encoding = "utf-16" if original.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8"
+    text = original.decode(encoding)
+    newline = "\r\n" if "\r\n" in text else "\n"
+    current = text.replace("\r\n", "\n")
+    result = put_block(current, wrap(read(source))) if source else drop_block(current)
+    if current != result:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(result.replace("\n", newline).encode(encoding))
+
+
+# hook 설치본, 셸 프로필과 전역 설정을 설치하고 결과 줄 목록을 반환한다.
 def install(settings: Path = SETTINGS, bashrc: Path = BASHRC, home: Path | None = None) -> list[str]:
     # hook 설치본과 bashrc 블록을 넣고 예제 파일에서 실제 설정 파일을 만든다.
     home = home or Path.home()
     code = install_bundle(home)
     write(bashrc, put_block(read(bashrc), read(settings / "bashrc.sh").strip("\n")))
+    for profile, filename in prompt_profiles(home).items():
+        if (settings / filename).is_file():
+            update_prompt(profile, settings / filename)
     old = json.loads(read(settings / "claude/settings.json") or "{}")  # 지난 설치 내용, 덮어쓰기 전에 읽는다.
     for src, dst in FILLED:
         write(settings / dst, fill(read(settings / src), settings, code))
@@ -483,6 +518,9 @@ def uninstall(settings: Path = SETTINGS, bashrc: Path = BASHRC, home: Path | Non
         if BLOCK_RE.search(read(path)):
             write(path, drop_block(read(path)))
             lines.append(f"- {name}: nestlab 블록 제거")
+
+    for profile in prompt_profiles(home):
+        update_prompt(profile, None)
 
     # 실행 파일과 hook 설치본을 지운다.
     lines += remove_task_docs(home)
