@@ -27,7 +27,6 @@ def create(root: Path, task: str, title: str, kinds: tuple[str, ...] = ("status"
     for path in paths:
         text = template_text(path.stem).replace("<작업-id>", task).replace("<작업명>", title.strip())
         if path.stem == "status":
-            text = re.sub(r"(?m)^- 작업 단계:.*$", "- 작업 단계: 진행 중", text, count=1)
             text = stamp_status(path, text)
         elif path.stem == "research":
             text = text.replace("# 조사 문서: <조사 주제명>", f"# 조사 문서: {title.strip()}", 1)

@@ -25,7 +25,7 @@ class SelectCurrentTask(unittest.TestCase):
         create(self.root, TASK, "첫 작업")
         create(self.root, other, "둘째 작업")
         index = self.root / ".agent-logs/task/index.md"
-        self.assertIn(f"- [둘째 작업]({other}/status.md), 진행 중", index.read_text(encoding="utf-8").split("## 미완료 작업")[0])
+        self.assertIn(f"- [둘째 작업]({other}/status.md), 계획", index.read_text(encoding="utf-8").split("## 미완료 작업")[0])
         status = self.root / ".agent-logs/task/{}/status.md".format(TASK)
         before = status.read_bytes()
         run = lambda *args: subprocess.run([sys.executable, "-B", "-X", "utf8", str(script), *args, "--root", str(self.root)],
@@ -33,7 +33,7 @@ class SelectCurrentTask(unittest.TestCase):
         result = run("-t", TASK)
         self.assertEqual(result.returncode, 0, result.stderr)
         current = index.read_text(encoding="utf-8").split("## 미완료 작업")[0]
-        self.assertIn(f"- [첫 작업]({TASK}/status.md), 진행 중", current)
+        self.assertIn(f"- [첫 작업]({TASK}/status.md), 계획", current)
         self.assertNotIn(other, current)
         self.assertEqual(status.read_bytes(), before)
         selected = index.read_bytes()
@@ -47,18 +47,18 @@ class SelectCurrentTask(unittest.TestCase):
         self.assertEqual(missing.returncode, 2)
         self.assertIn("경과 문서가 없는 작업", missing.stderr)
 
-    # 이전 색인의 계획 및 구현 항목을 읽고, 경과 문서를 수정하지 않고 색인만 갱신한다.
-    def test_legacy_index(self):
+    # 생성기를 다시 실행하면 경과 문서의 단계를 보존하고 색인에 반영한다.
+    def test_stage_index(self):
         status, = create(self.root, TASK, "기존 작업")
         index = status.parent.parent / "index.md"
-        for stage in ("계획", "구현"):
+        for stage in ("계획", "구현", "검증"):
             with self.subTest(stage=stage):
                 status.write_text(f"# 기존 작업\n- 작업 단계: {stage}\n", encoding="utf-8")
                 before = status.read_bytes()
-                index.write_text(index.read_text(encoding="utf-8").replace(", 진행 중", f", {stage}"), encoding="utf-8")
+                create(self.root, TASK, "기존 작업")
                 self.assertTrue(selected_status(self.root).samefile(status))
                 refresh_index(self.root, TASK)
-                self.assertIn(f"({TASK}/status.md), 진행 중", index.read_text(encoding="utf-8"))
+                self.assertIn(f"({TASK}/status.md), {stage}", index.read_text(encoding="utf-8"))
                 self.assertEqual(status.read_bytes(), before)
         status.write_text("# 기존 작업\n- 완료 시각: 2026.12.30 15:00:00\n", encoding="utf-8")
         refresh_index(self.root, TASK)

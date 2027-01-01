@@ -11,10 +11,11 @@ from sub_paths import INDEX_TEMPLATE, TASK_REL, TASK_INDEX_REL
 TASK = r"\d{8}-\d{6}-[a-z0-9]+(?:-[a-z0-9]+)*"
 CURRENT, PENDING, COMPLETE = "## 현재 진행 작업", "## 미완료 작업 목록", "## 완료 작업 목록"
 SECTIONS = (CURRENT, PENDING, COMPLETE)
-ITEM = re.compile(rf"^- \[([^\[\]\n]+)\]\(({TASK})/status\.md\)(?:, (계획|구현|진행 중|완료))?$")
+STAGES = ("계획", "구현", "검증", "완료")
+ITEM = re.compile(rf"^- \[([^\[\]\n]+)\]\(({TASK})/status\.md\)(?:, ({'|'.join(STAGES)}|진행 중))?$")
 STAMP = r"(\d{4}\.\d\d\.\d\d \d\d:\d\d:\d\d)"
 REASON_INDEX_SECTION = f"{TASK_INDEX_REL}: `{CURRENT}` 절만 편집하고 다른 절과 HTML 주석은 유지하십시오."
-REASON_INDEX_LINE = (f"{TASK_INDEX_REL}: `{CURRENT}` 절에는 `- [<작업명>](<작업-id>/status.md), 진행 중` 형식의 "
+REASON_INDEX_LINE = (f"{TASK_INDEX_REL}: `{CURRENT}` 절에는 `- [<작업명>](<작업-id>/status.md), <작업 단계>` 형식의 "
                      "줄 하나만 쓰십시오.")
 REASON_INDEX_TASK = f"{TASK_INDEX_REL}: 작업 폴더 {TASK_REL}/{{task}}/status.md가 있는 작업을 선택하십시오."
 
@@ -79,6 +80,16 @@ def selected_status(root: Path) -> Path | None:
     return path if path.is_file() else None
 
 
+# 경과 문서의 마지막 다음 작업을 반환한다. 미작성 값과 템플릿은 제외한다.
+def next_work(status: Path) -> str:
+    text = status.read_text(encoding="utf-8-sig")
+    entries = re.findall(r"(?m)^### 다음 작업[ \t]*\n([\s\S]*?)(?=^#|\Z)", text)
+    if not entries:
+        entries = re.findall(r"(?m)^- 다음 작업:[ \t]*(.*)$", text)
+    value = " ".join(entries[-1].split()) if entries else ""
+    return "" if value in ("없음", "기록 없음") or value.startswith("<") else value
+
+
 # 경과 문서에서 (제목, 상태, 생성 시각, 완료 시각)을 읽는다. 시각이 없으면 작업 ID의 시각으로 대신한다.
 def status_row(root: Path, task: str) -> tuple[str, str, str, str]:
     path = local(root, root / TASK_REL / task / "status.md")
@@ -88,7 +99,8 @@ def status_row(root: Path, task: str) -> tuple[str, str, str, str]:
     created = re.search(rf"(?m)^- 생성 시각: {STAMP}$", text)
     finished = re.search(rf"(?m)^- 완료 시각: {STAMP}$", text)
     label = (title[1] if title else task).replace("[", "(").replace("]", ")")
-    state = "완료" if finished or re.search(r"(?m)^- 작업 단계:[ \t]*완료[ \t]*$", text) else "진행 중"
+    stage = re.search(rf"(?m)^- 작업 단계:[ \t]*({'|'.join(STAGES)})[ \t]*$", text)
+    state = "완료" if finished else stage[1] if stage else "계획"
     return label, state, created[1] if created else fallback, finished[1] if finished else fallback
 
 
@@ -118,7 +130,7 @@ def refresh_index(root: Path, task: str | None = None, current: bool | None = No
             sections[title] = [x for x in sections[title] if not ITEM.match(x) or ITEM.match(x)[2] in tasks]
     for name in tasks:
         label, state, _, _ = status_row(root, name)
-        line = f"- [{label}]({name}/status.md)" + ("" if state == "완료" else ", 진행 중")
+        line = f"- [{label}]({name}/status.md)" + ("" if state == "완료" else f", {state}")
         rows = {title: [x for x in body if ITEM.match(x) and ITEM.match(x)[2] != name] for title, body in sections.items()}
         chosen = item_tasks(sections[CURRENT])
         if state != "완료" and (current or name in chosen):
@@ -160,7 +172,7 @@ def index_edit_reason(root: Path, old: str | None, new: str | None) -> str | Non
     if kept != [line for line in strip(before[1][CURRENT]) if not line.startswith("- ")]:
         return REASON_INDEX_SECTION
     items = [line for line in strip(after[1][CURRENT]) if line.startswith("- ")]
-    if len(items) > 1 or any(not (m := ITEM.match(line)) or m[3] not in ("계획", "구현", "진행 중") for line in items):
+    if len(items) > 1 or any(not (m := ITEM.match(line)) or m[3] not in STAGES[:-1] for line in items):
         return REASON_INDEX_LINE
     for line in items:
         task = ITEM.match(line)[2]
