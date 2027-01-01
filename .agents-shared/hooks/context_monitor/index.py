@@ -9,7 +9,6 @@ HOOKS = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(HOOKS / "common"), str(HOOKS)]
 
 from sub_docs import project_root
-from sub_paths import TASK_REL
 from sub_role import main_session, resolve_role
 from sub_runner import setup_runner
 from sub_session import claude_stop, session_path
@@ -17,7 +16,7 @@ from sub_task_index import selected_status, status_row
 
 LIMIT = 200_000
 CONTEXT_LIMIT = f"컨텍스트가 {LIMIT:,} 토큰 이상입니다."
-CONTEXT_REASON = f"{CONTEXT_LIMIT} 대화에만 있는 작업 정보를"
+CONTEXT_REASON = f"{CONTEXT_LIMIT} 경과 문서를"
 
 
 # 마지막 사용량과 현재 초과 구간의 Claude 작업 기록 지시 여부를 반환한다. 손상된 줄은 건너뛴다.
@@ -73,11 +72,12 @@ def check(data: dict, runner: str = "claude") -> tuple[str | None, str | None]:
         return None, notice
     root = project_root(data.get("cwd"))
     status = selected_status(root)
-    if not status or status_row(root, status.parent.name)[1] == "완료":
+    if status and status_row(root, status.parent.name)[1] == "완료":
         return None, notice
     if notified:
         return None, NOTICE
-    return f"{CONTEXT_REASON} {TASK_REL}/{status.parent.name}/status.md에 기록하십시오.", NOTICE
+    action = "갱신하십시오." if status else "작성하십시오."
+    return f"{CONTEXT_REASON} {action}", NOTICE
 
 
 # Stop 입력을 검사하고 결과를 JSON으로 출력한다. Claude는 알림을 systemMessage로, Codex는 차단 사유에 담는다. 검사 오류는 통과한다.

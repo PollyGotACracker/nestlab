@@ -26,14 +26,15 @@ class WorkflowFlow(unittest.TestCase):
                                          input=json.dumps(data).encode())
         return json.loads(output)["hookSpecificOutput"]["additionalContext"]
 
-    # 작업이 없으면 컨텍스트 사용량이 기준을 초과해도 문서 생성을 요구하지 않는다.
+    # 선택한 문서가 없으면 진행 중인 작업에 한해 기록을 안내하고 문서 생성은 에이전트에게 맡긴다.
     def test_simple_work(self):
         with tempfile.TemporaryDirectory() as temp, patch.object(monitor, "context_usage", return_value=(200000, False)):
             root = Path(temp).resolve()
             for role in ("assistant", "director"):
                 data = {"cwd": temp, "agent_type": role, "tool_name": "Write", "tool_input": {"file_path": "memo.md"}}
                 record_tool(data, "claude")
-                self.assertIsNone(monitor.check(data)[0])
+                for runner in ("claude", "codex"):
+                    self.assertEqual(monitor.check(data, runner)[0], "컨텍스트가 200,000 토큰 이상입니다. 경과 문서를 작성하십시오.")
                 self.assertFalse((root / ".agent-logs").exists())
 
     # 기록한 작업은 압축 후 두 역할에 다음 작업만 전달한다. 완료한 작업은 복원하지 않는다.

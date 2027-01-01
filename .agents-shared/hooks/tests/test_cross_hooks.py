@@ -225,10 +225,9 @@ class CrossHooks(unittest.TestCase):
         low = {"type": "assistant", "message": {"usage": {"input_tokens": 9000}}}
         data = {"cwd": str(self.root), "agent_type": "director", "transcript_path": self.transcript([high])}
         reason, notice = context_hook.check(data)
-        self.assertIn("작업 정보를", reason)
-        self.assertIn("status.md", reason)
+        self.assertEqual(reason, "컨텍스트가 200,000 토큰 이상입니다. 경과 문서를 갱신하십시오.")
         with patch.object(context_hook, "selected_status", return_value=None):
-            self.assertIsNone(context_hook.check(data)[0])
+            self.assertIn("경과 문서를 작성", context_hook.check(data)[0])
         stop = {"type": "attachment", "attachment": {"type": "hook_blocking_error", "hookName": "Stop",
                 "blockingError": {"blockingError": reason}}}
         for rows, expected in [([high, stop, high], (None, notice)), ([high, stop, low], (None, None)),
