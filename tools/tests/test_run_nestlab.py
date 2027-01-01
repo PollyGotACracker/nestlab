@@ -41,13 +41,16 @@ class NestlabTest(unittest.TestCase):
             shutil.copyfile(CLI.parents[2] / rel, repo / rel)
         wiki = repo / "wiki folder"
         wiki.mkdir()
-        target.write_bytes(b"old")
         command = [sys.executable, "-B", str(repo / "tools/nestlab/index.py"), "wiki", "path"]
+        self.assertEqual(subprocess.run(command, cwd=self.home, env=self.env, capture_output=True).returncode, 1)
         for value, code in ((str(wiki), 0), ("relative", 2), (str(repo / "missing"), 2),
                             (str(target), 2), (wiki.anchor, 2)):
             result = subprocess.run([*command, value], cwd=repo, env=self.env, capture_output=True)
             self.assertEqual(result.returncode, code, result.stderr)
             self.assertEqual(target.read_text(encoding="utf-8"), wiki.resolve().as_posix() + "\n")
+
+        result = subprocess.run(command, cwd=self.home, env=self.env, capture_output=True, check=True)
+        self.assertEqual(result.stdout.decode("utf-8").strip(), wiki.resolve().as_posix())
 
     # 동작별 도움말과 허용 옵션을 구분한다.
     def test_actions(self):
