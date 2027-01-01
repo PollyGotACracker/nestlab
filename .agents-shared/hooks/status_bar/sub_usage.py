@@ -2,6 +2,7 @@
 from collections import Counter
 import json
 import math
+import os
 import re
 from pathlib import Path
 
@@ -45,7 +46,7 @@ def targets(item, name):
     if name in ("Plugin", "plugin"):
         yield "Plugin", args.get("plugin") or args.get("name") or name
         return
-    if name in ("Read", "exec_command", "Bash", "shell_command"):
+    if name in ("Read", "exec_command", "exec", "Bash", "PowerShell", "shell_command"):
         command = args.get("file_path") or args.get("cmd") or args.get("command") or args.get("input")
         if isinstance(command, str):
             for line in command.replace("\\", "/").splitlines():
@@ -64,12 +65,31 @@ def label(value):
 APPLIED_KINDS = {"Skill", "Doc"}
 
 
+# 실행기가 기록한 오류 플래그와 종료 코드를 판별한다.
+def failed(item):
+    output = item.get("output")
+    if isinstance(output, str):
+        if re.search(r"(?m)^Process exited with code -?[1-9]\d*\s*$", output):
+            return True
+        if output.startswith("{"):
+            try:
+                output = json.loads(output)
+            except ValueError:
+                output = None
+    result = output if isinstance(output, dict) else {}
+    meta = result.get("metadata")
+    return bool(item.get("is_error") or item.get("error") or item.get("status") in ("failed", "error")
+                or item.get("exit_code") or item.get("exitCode") or result.get("isError")
+                or (isinstance(meta, dict) and meta.get("exit_code")))
+
+
 # 세션별로 호출 식별자, 결과 대기 상태와 이번 요청의 호출을 보관한다.
 class Usage:
     def __init__(self):
         self.offset = 0
         self.calls = {}
         self.pending = set()
+        self.errors = set()
         self.turn = set()
         self.finished = False
         self.tokens = self.window = 0
@@ -84,6 +104,7 @@ class Usage:
                     self.offset = 0
                     self.calls.clear()
                     self.pending.clear()
+                    self.errors.clear()
                     self.turn.clear()
                     self.finished = False
                     self.tokens = self.window = 0
@@ -139,6 +160,7 @@ class Usage:
     # 새 요청은 이전 요청의 대기 표시와 분리하고 세션 누계는 유지한다.
     def start_turn(self):
         self.pending.clear()
+        self.errors.clear()
         self.turn.clear()
         self.finished = False
 
@@ -147,12 +169,15 @@ class Usage:
         if not isinstance(item, dict) or not isinstance(item.get("id"), str):
             return
         key = item["id"]
+        if failed(item):
+            self.errors.add(key)
         if item.get("type") == "McpToolCall" and item.get("server") and item.get("tool"):
             entries = [("MCP", label(f"{item['server']}.{item['tool']}"))]
             plugin = item.get("pluginId")
             if isinstance(plugin, str) and plugin:
                 entries.append(("Plugin", label(plugin.split("@", 1)[0])))
         elif item.get("type") == "CommandExecution":
+            self.pending.discard(key)
             command = item.get("command")
             if not isinstance(command, list) or not command or not isinstance(command[-1], str):
                 return
@@ -177,6 +202,8 @@ class Usage:
             return
         if kind.endswith(("_call_output", "tool_result")):
             self.pending.discard(key)
+            if failed(item):
+                self.errors.add(key)
             return
         if key in self.calls or not kind.endswith(("_call", "tool_use")):
             return
@@ -205,23 +232,34 @@ class Usage:
         active = set() if self.finished else {entry for key in self.pending | applied for entry in self.calls[key]}
         total = Counter(entry for entries in self.calls.values() for entry in entries)
 
-        # 이름 앞에 점, 뒤에 세션 호출 횟수를 붙인다. 결과를 기다리는 항목과 이번 요청에 적용한 스킬은 초록색,
-        # 그 밖의 항목은 회색이다.
+        # 같은 도구를 다시 호출하면 최근 호출의 오류 상태를 표시한다.
+        latest = {entry: key for key, entries in self.calls.items() for entry in entries}
+        errors = {entry for entry, key in latest.items() if key in self.errors}
+        flag = os.environ.get("NESTLAB_TOOL_VIEW")
+        expanded = flag and Path(flag).is_file()
+
+        # 이름 앞에 점, 뒤에 세션 호출 횟수를 표시한다.
         def item(entries, text):
             text = f"● {text} {sum(total[entry] for entry in entries)}"
+            if errors.intersection(entries):
+                return ("danger", text)
             return ("success", text) if active.intersection(entries) else ("idle", text)
 
-        # 유형마다 최근에 호출한 항목부터 모든 항목을 표시한다.
+        # 접힌 상태에서는 실행 중인 항목과 오류만 표시한다.
         recent = {entry: index for index, entries in enumerate(self.calls.values()) for entry in entries}
 
         def group(kind):
-            entries = sorted((entry for entry in recent if entry[0] == kind), key=recent.get, reverse=True)
+            entries = sorted((entry for entry in recent if entry[0] == kind and
+                              (expanded or entry in active or entry in errors)), key=recent.get, reverse=True)
+            if not entries and not expanded:
+                return []
             if not entries and kind == "Doc":
                 return []
             return [("label", kind)] + ([item([entry], entry[1]) for entry in entries] or [("idle", "-")])
 
         first = [ctx, ("label", f"agent:{agent or 'default'}")] + group("Subagent")
         builtin = [entry for entry in recent if entry[0] == "Built-in"]
-        if builtin:
+        if builtin and (expanded or active.intersection(builtin) or errors.intersection(builtin)):
             first.append(item(builtin, "Built-in"))
-        return [first, [token for kind in LIST_KINDS for token in group(kind)]]
+        second = [token for kind in LIST_KINDS for token in group(kind)]
+        return [first, second] if second else [first]

@@ -65,6 +65,10 @@ function create(app) {
     cursorStyle:'bar', cursorBlink:true, lineHeight:1.2, minimumContrastRatio:4.5});
   term.open(pane);
   term.attachCustomKeyEventHandler(event => {
+    if (event.ctrlKey && event.altKey && !event.shiftKey && event.code === 'KeyU') {
+      if (event.type === 'keydown' && !event.repeat) host.postMessage({action:'toggleTools', id});
+      return false;
+    }
     if (event.type === 'keydown' && event.ctrlKey && event.key === 'c' && term.hasSelection()) {
       host.postMessage({action:'copy', id, data:term.getSelection()});
       return false;

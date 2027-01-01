@@ -28,7 +28,8 @@ class StatusTest(unittest.TestCase):
 
     # 사용자 환경의 Codex 기록 위치와 에이전트 지정을 임시 값으로 바꾼 환경 변수를 반환한다.
     def env(self, columns="", agent=""):
-        return dict(os.environ, CODEX_HOME=str(self.home), ORCA_PANE_KEY="", COLUMNS=columns, NESTLAB_AGENT=agent)
+        return dict(os.environ, CODEX_HOME=str(self.home), ORCA_PANE_KEY="", COLUMNS=columns, NESTLAB_AGENT=agent,
+                    NESTLAB_TOOL_VIEW=str(self.home / "expanded"))
 
     # Codex 상태 요청을 보내고 첫 행의 에이전트 표시를 반환한다.
     @staticmethod
@@ -57,12 +58,12 @@ class StatusTest(unittest.TestCase):
         out = self.invoke([data], bom=True)
         self.assertIn("\033[93mCTX ███████░░░ 70%\033[0m", out)
         self.assertIn("\033[92m● Built-in 2\033[0m", out)
-        self.assertIn("\033[90m● a.find 1\033[0m", out)
-        self.assertIn("\033[36mMCP\033[0m", out)
-        self.assertEqual(self.plain(out),
-                         ["CTX ███████░░░ 70%  agent:buddy  Subagent  -  ● Built-in 2", "Skill  -  MCP  ● a.find 1  Plugin  -"])
+        self.assertEqual(self.plain(out), ["CTX ███████░░░ 70%  agent:buddy  ● Built-in 2"])
+        (self.home / "expanded").touch()
+        self.assertIn("\033[90m● a.find 1\033[0m", self.invoke([data]))
+        (self.home / "expanded").unlink()
         empty = self.invoke([{}])
-        self.assertEqual(self.plain(empty), ["CTX --%  agent:default  Subagent  -", "Skill  -  MCP  -  Plugin  -"])
+        self.assertEqual(self.plain(empty), ["CTX --%  agent:default"])
 
     # 컨텍스트, Subagent, 내장 도구 줄 뒤에 목록 유형 줄을 두고, 폭을 넘을 때만 유형 이름과 첫 항목을 함께 넘긴다.
     def test_categories(self):
@@ -87,7 +88,7 @@ class StatusTest(unittest.TestCase):
                   for i, name in enumerate(names)]
         path.write_text(json.dumps({"type": "assistant", "message": {"content": blocks}}), encoding="utf-8")
         out = self.plain(self.invoke([{"transcript_path": str(path)}]))[1]
-        self.assertIn("Skill  ● a 2  ● e 1  ● d 1  ● c 1  ● b 1  MCP", out)
+        self.assertEqual(out, "Skill  ● a 2  ● e 1  ● d 1  ● c 1  ● b 1")
 
     # 대화 기록의 컨텍스트와 MCP 네임스페이스를 반영한다.
     def test_recorded_usage(self):
@@ -98,10 +99,11 @@ class StatusTest(unittest.TestCase):
                                                      "name": "list", "call_id": "a"}}]
         path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
         out = self.invoke([{"transcript_path": str(path)}])
-        self.assertEqual(self.plain(out), ["CTX █░░░░░░░░░ 12.3%  agent:default  Subagent  -", "Skill  -  MCP  ● files.list 1  Plugin  -"])
+        self.assertEqual(self.plain(out), ["CTX █░░░░░░░░░ 12.3%  agent:default", "MCP  ● files.list 1"])
 
     # 결과를 기다리는 호출과 이번 요청에 열람한 스킬 문서는 초록색, 결과 도착이나 요청 종료 뒤에는 회색으로 표시한다.
     def test_turn_evidence(self):
+        (self.home / "expanded").touch()
         path = self.home / "events.jsonl"
         call = {"type": "function_call", "namespace": "mcp__files", "name": "list", "call_id": "a"}
         item = {"type": "McpToolCall", "id": "a", "server": "files", "tool": "list", "pluginId": "drive@test"}
@@ -130,6 +132,7 @@ class StatusTest(unittest.TestCase):
 
     # 결과가 바로 돌아오는 Skill 호출은 요청이 끝날 때까지 초록색으로 표시하고, 다음 요청에서는 회색으로 표시한다.
     def test_skill_applied(self):
+        (self.home / "expanded").touch()
         path = self.home / "skill.jsonl"
         rows = [{"type": "user", "message": {"content": "start"}},
                 {"type": "assistant", "message": {"content": [
@@ -144,8 +147,34 @@ class StatusTest(unittest.TestCase):
             stream.write(json.dumps({"type": "assistant", "message": {"content": [], "stop_reason": "end_turn"}}) + "\n")
         self.assertIn("\033[90m● format 1\033[0m", self.invoke([data]))
 
+    # 접힌 상태에서도 실패한 호출은 빨간색으로 표시하고 재시도에 성공하면 숨긴다.
+    def test_failed_call(self):
+        path = self.home / "sessions/rollout-test-one.jsonl"
+        rows = []
+        for key, error in (("a", True), ("b", False)):
+            rows += [{"type": "assistant", "message": {"content": [
+                {"type": "tool_use", "name": "mcp__files__list", "id": key}]}},
+                     {"type": "user", "message": {"content": [
+                         {"type": "tool_result", "tool_use_id": key, "is_error": error}]}}]
+            path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+            out = self.invoke([{"transcript_path": str(path)}])
+            if error:
+                self.assertIn("\033[91m● files.list 1\033[0m", out)
+            else:
+                self.assertEqual(self.plain(out), ["CTX --%  agent:default"])
+
+        rows = [{"type": "response_item", "payload": {"type": "function_call", "call_id": "1", "name": "shell"}},
+                {"type": "response_item", "payload": {"type": "function_call_output", "call_id": "1",
+                                                      "output": "Process exited with code 1\nOutput:"}}]
+        path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+        params = {"uri": "ui://nestlab/footer", "_meta": {"com.openai/codex-statusline-state": {"thread": {"id": "one"}}}}
+        reply = json.loads(self.invoke([{"id": 1, "method": "resources/read", "params": params}], "--codex"))
+        node = json.loads(reply["result"]["contents"][0]["text"])["children"][0]["children"][-1]
+        self.assertEqual(node["props"]["color"], "red")
+
     # 동일 프로세스에서 대화를 전환해도 도구 수와 에이전트 이름이 섞이지 않고 두 행의 UI 트리로 반환한다.
     def test_codex(self):
+        (self.home / "expanded").touch()
         path = self.home / "sessions/rollout-test-one.jsonl"
         rows = [{"type": "session_meta", "payload": {"agent_role": "researcher"}},
                 {"type": "response_item", "payload": {"type": "custom_tool_call", "name": "patch", "call_id": "a"}},

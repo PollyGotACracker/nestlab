@@ -10,6 +10,7 @@ const colors = {
   '--vscode-terminal-ansiBrightBlue': '#00ccee'
 };
 const terminals = [];
+const messages = [];
 let update;
 const element = {
   appendChild: child => child, querySelector: () => ({}),
@@ -21,7 +22,7 @@ const document = {
   getElementById: id => id === 'add' ? add : element, createElement: () => ({...element})
 };
 vm.runInNewContext(fs.readFileSync(require.resolve('../render_terminal'), 'utf8'), {
-  document, window: {addEventListener() {}}, innerWidth: 900, acquireVsCodeApi: () => ({}),
+  document, window: {addEventListener() {}}, innerWidth: 900, acquireVsCodeApi: () => ({postMessage: m => messages.push(m)}),
   getComputedStyle: () => ({getPropertyValue: key => colors[key] ?? ''}),
   MutationObserver: class {
     constructor(callback) { update = callback; }
@@ -30,10 +31,15 @@ vm.runInNewContext(fs.readFileSync(require.resolve('../render_terminal'), 'utf8'
   ResizeObserver: class { observe() {} },
   Terminal: class {
     constructor(options) { this.options = options; terminals.push(this); }
-    open() {} attachCustomKeyEventHandler() {} onData() {} focus() {}
+    open() {} attachCustomKeyEventHandler(handler) { this.key = handler; } onData() {} focus() {}
   }
 });
 const initial = terminals[0].options.theme;
+const shortcut = {type:'keydown', ctrlKey:true, altKey:true, code:'KeyU'};
+assert.equal(terminals[0].key(shortcut), false);
+assert.equal(terminals[0].key({...shortcut, repeat:true}), false);
+assert.equal(terminals[0].key({...shortcut, altKey:false}), true);
+assert.equal(messages.filter(m => m.action === 'toggleTools').length, 1);
 assert.equal(initial.background, '#111111');
 assert.equal(initial.cursor, '#eeeeee');
 assert.equal(initial.red, '#cc0000');
