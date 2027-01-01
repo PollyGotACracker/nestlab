@@ -111,6 +111,16 @@ class CrossHooks(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertIsNone(self.write(name, (self.folder / name).read_text(encoding="utf-8")))
 
+    # 전용 훅과 공용 훅을 수정할 때 안내한 규칙 문서를 읽으면 쓰기를 허용한다.
+    def test_hook_rule_path(self):
+        data = {"cwd": str(self.root)}
+        for name in ("hooks/install_guard/index.py", ".agents-shared/hooks/tool_guard/index.py"):
+            with self.subTest(name=name), patch.object(sub_scope, "read_session", return_value=[]) as session:
+                paths = [self.root / name]
+                self.assertIn("rules/hook-rules.md", sub_scope.check_write(data, "assistant", paths))
+                session.return_value = [{"calls": [("Read", {"file_path": "rules/hook-rules.md"})]}]
+                self.assertIsNone(sub_scope.check_write(data, "assistant", paths))
+
     # 기존 읽기 도구와 Codex의 직접 커맨드 및 중첩 커맨드를 구분한다.
     def test_rule_reads(self):
         doc = "rules/hook-rules.md"

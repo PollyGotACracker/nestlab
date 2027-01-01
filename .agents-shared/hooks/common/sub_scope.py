@@ -10,7 +10,7 @@ import re
 from pathlib import Path
 
 from sub_docs import doc_kind, missing_titles, project_root, record_leak, section, strip_comments, template_name, template_text
-from sub_paths import HOOK_REL, INCIDENT_REL, LOG_DIR, TASK_INDEX_REL, TASK_REL, TOOL_REL
+from sub_paths import INCIDENT_REL, LOG_DIR, RULE_DOCS, TASK_INDEX_REL, TASK_REL
 from sub_path import REASON_SOURCE_PATH, source_leak
 from sub_session import agent_transcript, read_session, user_messages
 from sub_judgment import check_raw, check_stop, stop_confirmed
@@ -140,7 +140,6 @@ def check_doc(data: dict, path: Path, r: str) -> str | None:
 
 
 READ_CMD = re.compile(r"\b(?:Get-Content|cat|type|sed|head|less|more|rg|grep|Select-String)\b", re.I)
-RULE_DOCS = ((("hooks/", HOOK_REL + "/"), "rules/hook-rules.md"), (("tools/", TOOL_REL + "/"), "rules/tool-rules.md"))
 
 
 # 쓰기 대상이 저장소 전용 또는 공용 훅, 도구의 .py 파일이면 먼저 읽어야 하는 상세 규칙 문서 경로를 반환한다. 대상이 아니면 None이다.
@@ -178,16 +177,15 @@ def rules_read(data: dict, doc: str) -> bool:
     return False
 
 
+# 에이전트별 쓰기 범위를 검사한다. 위반이면 deny 사유를, 통과면 None을 반환한다.
 REASON_READONLY = "{role}은 읽기 전용입니다. " + RETRY
 REASON_OUTSIDE_LOG = "director는 .agent-logs/ 내부에만 쓸 수 있습니다."
 REASON_LOG_PATH = ".agent-logs/에는 task/<작업-id>/의 status.md, research.md, refute.md, implement.md와 incident/<사건-id>.md만 쓸 수 있습니다: {path}"
-REASON_NO_RULES = "{path}를 쓰기 전에 {doc}를 읽고 다시 실행하십시오."
-
-
+REASON_NO_RULES = "{path} 수정 전에 {doc} 문서를 읽고 다시 실행하십시오."
 REASON_RECORD = "작업 문서에 사건 문서 경로와 세션 기록 정보를 쓸 수 없습니다. " + RETRY
 REASON_STAMP = "{name}의 `생성 시각`, `완료 시각` 줄은 hook만 기록합니다. log-status 템플릿을 따르십시오."
 
-# 에이전트별 쓰기 범위를 검사한다. 위반이면 deny 사유를, 통과면 None을 반환한다.
+
 def check_write(data: dict, role: str | None, paths: list[Path]) -> str | None:
     # 읽기 전용 에이전트는 모든 쓰기를 차단한다.
     if role in READONLY:
