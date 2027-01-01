@@ -9,12 +9,12 @@ from pathlib import Path
 HOOKS = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(HOOKS / "common"), str(HOOKS), str(Path(__file__).resolve().parent)]
 
-from sub_evidence import PASS, PLAN, REQUEST, NO_TEST, FAILED_TEST, evidence
+from sub_evidence import PASS, PLAN, REQUEST, NO_TEST, FAILED_TEST, evidence, investigation
 from sub_role import main_session
 from sub_runner import setup_runner
-from sub_claim import REASON_SOURCE, split_sentences, unsourced_claims
+from sub_claim import REASON_SOURCE, URL, split_sentences, unsourced_claims
 from sub_form import body_of
-from sub_session import QUOTE_MASK, plain, read_session, transcript_of, turn
+from sub_session import QUOTE_MASK, plain, read_session, transcript_of, turn, user_messages
 
 
 # 유형별 인정 표현 정규식
@@ -127,6 +127,35 @@ def admissions(text: str, user: str = "", pattern: re.Pattern = ADMIT) -> list[s
     return sorted({hit for _, hit in scan(text, user, pattern)})
 
 
+# 지침 위반 및 재발 방지 요청의 판정 조건
+VIOLATION = re.compile(r"(?:지침|규칙|스킬|지시|절차).{0,35}?(?:위반|무시|어기|어겨|어긴|어겼|안\s*지|지키지|미준수|누락|안\s*듣)")
+CAUSE = re.compile(r"왜|이유|원인")
+PREVENTION = re.compile(r"재발|예방|방지|대책|해결|개선|막을|방안|방법|어떻게")
+REASON_INVESTIGATE = "지침 위반 대응 누락: "
+REMEDY = re.compile(r"(?:대책|해결안|개선안|방지책|대안|제안)\s*[:：]|(?:검사|분리|비교|대조|수정|변경|교체|차단|검증|추가|제거|적용|기록|제안)(?:합|하면|해야|해요|한다|했|할 수)")
+
+
+# 지침 위반 원인과 재발 대책을 함께 묻는 요청에서 빠진 조사와 답변 항목을 반환한다.
+def investigation_gap(user: str, body: str, current: list[dict]) -> str | None:
+    if not (VIOLATION.search(user) and CAUSE.search(user) and PREVENTION.search(user)):
+        return None
+    found = investigation(current)
+    missing = []
+    if "local" not in found:
+        missing.append("세션 기록과 관련 지침 및 훅 조사")
+    if "web" not in found:
+        if not ("attempt" in found and re.search(r"(?:웹|검색|접속).{0,30}(?:실패|오류|차단)", body)):
+            missing.append("웹 해결 방법 조사")
+    elif not URL.search(body):
+        missing.append("웹 원문 출처")
+    text = plain(body)
+    if not re.search(r"원인|이유|때문|탓에|따라서|으므로|해서|여서", text):
+        missing.append("위반 원인")
+    if not any(REMEDY.search(line) for line in text.splitlines() if not line.lstrip().startswith("#")):
+        missing.append("조사 결과에 따른 해결안")
+    return REASON_INVESTIGATE + ", ".join(missing) if missing else None
+
+
 # 메인 응답을 검사하고 재작성 사유 또는 None을 반환한다.
 def check(data: dict, runner: str = "claude") -> str | None:
     data = {**data, "transcript_path": transcript_of(data, runner)}
@@ -145,8 +174,15 @@ def check(data: dict, runner: str = "claude") -> str | None:
     user, _, current = turn(read_session(data["transcript_path"]))
     background = bool(data.get("background_tasks"))
     if not background:
-        if STOP_REQUEST.search(user):
+        request = "\n".join([user, *user_messages(current)])
+        if STOP_REQUEST.search(request):
             return None
+        # 다른 훅에 따른 재시도에서도 검사하되 같은 안내는 한 턴에 한 번만 반환한다.
+        stops = [(e.get("stop") or {}).get("reason", "") for e in current if e.get("stop")]
+        if not any(e.get("broken") for e in current) and (stops or not data.get("stop_hook_active")):
+            gap = investigation_gap(plain(body_of(request)), body, current)
+            if gap and not any(REASON_INVESTIGATE in reason for reason in stops):
+                return gap
         # 제안 절이나 에이전트의 제안, 의견 문장이 있는 응답은 같은 턴의 웹 조사나 저장소 확인이 없으면 한 번 block한다.
         if PROPOSAL.search(plain(message)) and not researched(current) and not data.get("stop_hook_active"):
             return REASON_PROPOSAL
@@ -245,10 +281,10 @@ DECLARE = re.compile(
     r"|(?:명심|기억해\s*두|주의[하해]|조심[하해]|유의[하해]|신경\s*쓰)[^.\n]*?(?:겠습니다|겠어요|게요)"
     r"|(?:합의|동의|확인|승인)[^.\n]{0,20}전에는 [^.\n]*?않습니다|다시는 [^.\n]*?(?:않|없)")
 
-# 첫 응답의 책임 회피와 미확인 표현
+# 연구 결과나 대상의 상태를 서술하는 부정형은 단독으로 책임 회피로 판정하지 않는다.
 SHIFT = re.compile(
     r"추가로 (?!하실 일)[^.\n]*?은 없|해결됐다고 할 수 없|이미 충분"
-    r"|미확인(?!\s*(?:표기|표현|단어|문자열))|확인하지 않|확인되지 않")
+    r"|(?:제가|저는)\s+[^.\n]*?확인하지 않")
 
 
 # 작업 불가 표현과 이번 턴의 조사 도구 이름이다. Agent 호출은 web-fetch 유형만 웹 조사로 본다.

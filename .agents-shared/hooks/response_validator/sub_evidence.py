@@ -20,37 +20,63 @@ NO_TEST = "테스트 성공을 뒷받침하는 실행 결과를 찾지 못했습
 FAILED_TEST = "테스트 실패 기록과 통과 보고가 일치하지 않습니다. 실패 원인을 수정하고 재검증하거나 실패 범위를 보고하십시오."
 
 
-# 호출 ID로 결과를 대조하고 같은 커맨드의 재실행은 마지막 결과를 사용한다.
-def evidence(current: list[dict]) -> tuple[bool, dict[tuple, bool | None]]:
-    calls, tests = {}, {}
-    edited = False
+# 호출 ID가 일치하는 실행 결과와 성공 여부를 반환한다.
+def completed_calls(current: list[dict]):
+    calls = {}
     for entry in current:
         for key, call in zip(entry.get("ids", []), entry["calls"]):
             if key:
                 calls[key] = call
         outcomes = entry.get("outcomes", {})
-        for key, ok in outcomes.items():
+        for index, (key, ok) in enumerate(outcomes.items()):
             if key not in calls:
                 continue
             name, args = calls[key]
-            output = "\n".join(entry["results"]) if len(outcomes) == 1 else ""
+            results = entry["results"]
+            output = results[index] if len(results) == len(outcomes) else ""
             codes = EXIT.findall(output)
             pending = bool(PENDING.search(output)) and not codes
             success = ok and not pending and not FAILED.search(output) and all(code == "0" for code in codes)
-            source = str(args.get("input", "")) if name == "exec" else ""
-            if name in ("Edit", "Write", "NotebookEdit", "apply_patch") or "tools.apply_patch(" in source:
-                edited |= success
-            if name in (*SHELLS, "exec_command"):
-                cmd = args.get("cmd") or args.get("command") or ""
-                cmd = " ".join(cmd) if isinstance(cmd, list) else cmd
-            elif "tools.exec_command(" in source:
-                field = re.search(r"""["']?cmd["']?\s*:\s*(["'\x60])(.*?)\1""", source, re.S)
-                cmd = field[2] if field else ""
-            else:
-                continue
-            edited |= success and is_write_bash(cmd)
-            if TEST.search(cmd.strip()):
-                # 셸을 실행한 도구의 성공과 테스트 프로세스의 종료를 구분한다.
-                finished = PASSED.search(output) or (codes or name in SHELLS) and not re.search(r"[;|&]", cmd)
-                tests[(args.get("workdir"), cmd.strip())] = None if pending or (success and not finished) else success
+            yield name, args, success, output, codes, pending
+
+
+# 웹 도구와 저장소 조회의 실행 결과를 구분한다. 응답 본문이 없는 호출은 근거에서 제외한다.
+def investigation(current: list[dict]) -> set[str]:
+    found = set()
+    for name, args, success, output, _, _ in completed_calls(current):
+        source = args.get("input", "") if name == "exec" else ""
+        web = name in ("WebSearch", "WebFetch", "web_search", "web__run") or re.search(
+            r"tools\.(?:web__run|web\.run)\(", source)
+        if web:
+            found.add("attempt")
+        if not success or not output.strip() or output.strip() in ("[]", "{}", "null"):
+            continue
+        if web:
+            found.add("web")
+        elif name in ("Read", "Grep", "Glob", "Bash", "PowerShell", "exec_command") or "tools.exec_command(" in source:
+            found.add("local")
+    return found
+
+
+# 같은 테스트 커맨드의 재실행은 마지막 결과를 사용한다.
+def evidence(current: list[dict]) -> tuple[bool, dict[tuple, bool | None]]:
+    tests = {}
+    edited = False
+    for name, args, success, output, codes, pending in completed_calls(current):
+        source = str(args.get("input", "")) if name == "exec" else ""
+        if name in ("Edit", "Write", "NotebookEdit", "apply_patch") or "tools.apply_patch(" in source:
+            edited |= success
+        if name in (*SHELLS, "exec_command"):
+            cmd = args.get("cmd") or args.get("command") or ""
+            cmd = " ".join(cmd) if isinstance(cmd, list) else cmd
+        elif "tools.exec_command(" in source:
+            field = re.search(r"""["']?cmd["']?\s*:\s*(["'\x60])(.*?)\1""", source, re.S)
+            cmd = field[2] if field else ""
+        else:
+            continue
+        edited |= success and is_write_bash(cmd)
+        if TEST.search(cmd.strip()):
+            # 셸을 실행한 도구의 성공과 테스트 프로세스의 종료를 구분한다.
+            finished = PASSED.search(output) or (codes or name in SHELLS) and not re.search(r"[;|&]", cmd)
+            tests[(args.get("workdir"), cmd.strip())] = None if pending or (success and not finished) else success
     return edited, tests

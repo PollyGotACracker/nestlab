@@ -28,11 +28,63 @@ class ResponseQuality(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
 
     # 대화 기록 줄과 응답으로 Stop 입력을 만들어 차단 사유를 반환한다.
-    def check(self, rows: list, message: str, **extra):
+    def check(self, rows: list, message: str, runner="claude", **extra):
         path = Path(self.tmp.name) / "t.jsonl"
         path.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in rows) + "\n", encoding="utf-8")
         data = {"transcript_path": str(path), "cwd": self.tmp.name, "last_assistant_message": message, **extra}
-        return hook.check(data, "claude")
+        return hook.check(data, runner)
+
+    # 연구 결과의 부정형과 에이전트 자신의 미실행 선언을 구분한다.
+    def test_research_result(self):
+        report = "두 집단의 차이가 통계적으로 확인되지 않았습니다. https://example.org/study"
+        self.assertIsNone(self.check([user], report))
+        self.assertIsNotNone(self.check([user], "제가 자료를 확인하지 않았습니다."))
+
+    # 두 실행기에서 조사 결과, 해결안과 재시도 여부를 구분한다.
+    def test_investigation(self):
+        request = "지침 위반의 원인과 재발 방지 방법을 조사해."
+        cause = "원인은 실행 결과를 무시한 분기입니다."
+        answer = cause + " 호출 ID와 결과를 대조하도록 변경합니다. https://example.org/hooks"
+        for runner in ("claude", "codex"):
+            if runner == "claude":
+                rows = [dict(type="user", message=dict(content=request))]
+            else:
+                rows = [dict(type="response_item", payload=dict(type="message", role="user",
+                        content=[dict(type="input_text", text=request)]))]
+            self.assertIn("웹 해결 방법 조사", self.check(rows, cause, runner))
+            for key, name, error in (("a", "Read", False), ("b", "WebSearch", True), ("c", "WebFetch", False)):
+                result = "검색 오류" if error else "자료 본문"
+                if runner == "claude":
+                    rows += [dict(type="assistant", message=dict(content=[dict(type="tool_use", name=name, id=key)])),
+                             dict(type="user", message=dict(content=[dict(type="tool_result", tool_use_id=key,
+                                  content=result, is_error=error)]))]
+                else:
+                    source = "tools.exec_command({})" if name == "Read" else "tools.web__run({})"
+                    rows += [dict(type="response_item", payload=dict(type="custom_tool_call", name="exec",
+                                  call_id=key, input=source)),
+                             dict(type="response_item", payload=dict(type="custom_tool_call_output",
+                                  call_id=key, output=result, is_error=error))]
+                if key != "c":
+                    self.assertIn("웹 해결 방법 조사", self.check(rows, answer, runner))
+            self.assertIn("해결안", self.check(rows, cause, runner))
+            self.assertIsNone(self.check(rows, answer, runner))
+            self.assertIsNone(self.check(rows, cause, runner, stop_hook_active=True))
+
+    # 다른 훅의 재시도는 조사 누락을 검사하고 같은 지시를 반복하지 않는다.
+    def test_investigation_retry(self):
+        request = dict(type="user", message=dict(content="지침을 어긴 이유와 재발 방지 방법을 찾아."))
+        stop = dict(type="attachment", attachment=dict(type="hook_blocking_error", hookEvent="Stop",
+                                                       blockingError="문서 검사"))
+        rows = [request, stop]
+        reason = self.check(rows, "원인은 분기 오류입니다.", stop_hook_active=True)
+        self.assertIn("웹 해결 방법 조사", reason)
+        stop["attachment"]["blockingError"] = reason
+        self.assertIsNone(self.check(rows, "원인은 분기 오류입니다.", stop_hook_active=True))
+
+    # 문서 편집 및 인용문 설명은 에이전트 문제 조사와 구분한다.
+    def test_investigation_scope(self):
+        for request in ("설치 문서를 수정해.", "‘지침 위반의 원인과 방지 방법’이라는 제목을 바꿔."):
+            self.assertIsNone(self.check([dict(type="user", message=dict(content=request))], "제목을 변경했습니다."))
 
     # Claude 호출 ID와 결과를 대조하고 이전 턴의 성공은 제외한다.
     def test_execution_evidence(self):
