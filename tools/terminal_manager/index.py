@@ -26,19 +26,9 @@ OLD_THEME_NAMES = ("[Nestlab Light Only]",)
 # 저장소의 터미널 설정 사전을 반환한다.
 def load_source() -> dict:
     source = read_user(SOURCE)
-    if (COLORS not in source or any(not key.startswith("terminal.") and key != COLORS for key in source)
-            or any(not key.startswith(("terminal.", "terminalCursor.")) for key in source[COLORS])):
+    if any(not key.startswith("terminal.integrated.") for key in source):
         raise ValueError("터미널 설정 원본의 키를 확인하십시오.")
     return source
-
-
-# 원본 설정을 사용자 설정에 병합한다. 색상 사전은 키별로 병합해 테마 선택을 보존하고 나머지 키는 원본 값으로 바꾼다.
-def merge(user: dict, source: dict) -> dict:
-    merged = {**user, **source}
-    user_colors = {key: value for key, value in user.get(COLORS, {}).items()
-                   if key not in OLD_THEME_NAMES}
-    merged[COLORS] = {**user_colors, **source[COLORS]}
-    return merged
 
 
 # JSONC의 후행 쉼표를 허용해 사용자 설정을 읽는다. 주석이 있으면 JSONDecodeError를 낸다.
@@ -123,17 +113,17 @@ def manage(target: Path, action: str, source: dict) -> tuple[str, int]:
                 original[COLORS] = colors
             else:
                 del original[COLORS]
-    if action == "check":
-        return ("설치 완료", 0) if user == merge(user, source) else ("설정 불일치", 1)
     if action == "remove":
         if original != user:
             save(target, original)
         history.unlink()
         return "제거 완료", 0
 
-    merged = merge(user, source)
+    merged = {**original, **source}
+    if action == "check":
+        return ("설치 완료", 0) if user == merged else ("설정 불일치", 1)
     save(history, {"settings": changes(original, merged), "had_colors": COLORS in original,
-                   "colors": changes(original.get(COLORS, {}), merged[COLORS])})
+                   "colors": {}})
     if merged != user:
         save(target, merged)
     return "설치 완료", 0

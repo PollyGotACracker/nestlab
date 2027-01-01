@@ -1,19 +1,49 @@
-/** 테마 종류 전환 시 사용자 설정의 라이트 팔레트만 바뀌고 다른 설정을 보존하는지 검사한다. */
+/** 편집기 테마 색상을 새 탭과 열려 있는 모든 탭에 반영하는지 검사한다. */
 const assert = require('node:assert/strict');
-const {selectTheme} = require('../select_theme');
-const source = '{"editor.fontSize": 14, "workbench.colorCustomizations": {"[*]": {"editor.background": "#111111"},},}';
-const auto = selectTheme(source, '자동');
-const light = selectTheme(auto, '라이트');
-const dark = selectTheme(light, '다크');
-const colors = text => JSON.parse(text)['workbench.colorCustomizations'];
+const fs = require('node:fs');
+const vm = require('node:vm');
 
-assert.equal(colors(auto)['[*Light*]']['terminal.background'], '#F2EBE6');
-assert.deepEqual(colors(auto)['[*]'], {'editor.background': '#111111'});
-assert.equal(colors(light)['[*]']['terminal.background'], '#F2EBE6');
-assert.equal(colors(light)['[*Light*]'], undefined);
-assert.deepEqual(colors(dark), {'[*]': {'editor.background': '#111111'}});
-assert.equal(JSON.parse(dark)['editor.fontSize'], 14);
-assert.equal(selectTheme(dark, '자동'), auto);
-assert.throws(() => selectTheme(auto, '기타'));
-assert.throws(() => selectTheme(auto, 'toString'));
-assert.throws(() => selectTheme('{ // 주석\n}', '다크'));
+const colors = {
+  '--vscode-editor-background': '#111111',
+  '--vscode-terminal-foreground': '#eeeeee',
+  '--vscode-terminal-ansiRed': '#cc0000',
+  '--vscode-terminal-ansiBrightBlue': '#00ccee'
+};
+const terminals = [];
+let update;
+const element = {
+  appendChild: child => child, querySelector: () => ({}),
+  classList: {toggle() {}}, scrollIntoView() {}
+};
+const add = {};
+const document = {
+  documentElement: {}, querySelectorAll: () => [], querySelector: () => element,
+  getElementById: id => id === 'add' ? add : element, createElement: () => ({...element})
+};
+vm.runInNewContext(fs.readFileSync(require.resolve('../render_terminal'), 'utf8'), {
+  document, window: {addEventListener() {}}, innerWidth: 900, acquireVsCodeApi: () => ({}),
+  getComputedStyle: () => ({getPropertyValue: key => colors[key] ?? ''}),
+  MutationObserver: class {
+    constructor(callback) { update = callback; }
+    observe(root) { assert.equal(root, document.documentElement); }
+  },
+  ResizeObserver: class { observe() {} },
+  Terminal: class {
+    constructor(options) { this.options = options; terminals.push(this); }
+    open() {} attachCustomKeyEventHandler() {} onData() {} focus() {}
+  }
+});
+const initial = terminals[0].options.theme;
+assert.equal(initial.background, '#111111');
+assert.equal(initial.cursor, '#eeeeee');
+assert.equal(initial.red, '#cc0000');
+assert.equal(initial.brightBlue, '#00ccee');
+colors['--vscode-terminal-background'] = '#223344';
+colors['--vscode-terminalCursor-foreground'] = '#ff9900';
+add.onclick();
+assert.equal(terminals[1].options.theme.background, '#223344');
+colors['--vscode-terminal-background'] = '#aabbcc';
+update();
+assert.equal(terminals[0].options.theme.background, '#aabbcc');
+assert.equal(terminals[1].options.theme.background, '#aabbcc');
+assert.equal(terminals[0].options.theme.cursor, '#ff9900');

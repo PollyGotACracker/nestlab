@@ -3,14 +3,26 @@ const host = acquireVsCodeApi();
 const get = id => document.getElementById(id);
 const tabs = new Map();
 let active, sequence = 0;
-let palette = JSON.parse(document.body.dataset.palette);
 
-// 화면 틀의 다크 또는 라이트 색상과 모든 탭의 터미널 색상을 팔레트로 바꾼다.
-function applyPalette(next) {
-  palette = next;
-  document.body.dataset.theme = palette.mode;
-  document.body.style.setProperty('--screen', palette.theme.background);
-  for (const tab of tabs.values()) tab.term.options.theme = palette.theme;
+// 편집기 테마의 CSS 변수를 xterm 색상으로 변환한다.
+function terminalTheme() {
+  const style = getComputedStyle(document.documentElement);
+  const color = key => style.getPropertyValue('--vscode-' + key).trim() || undefined;
+  const background = color('terminal-background') || color('editor-background');
+  const foreground = color('terminal-foreground') || color('editor-foreground');
+  const theme = {
+    background, foreground,
+    cursor: color('terminalCursor-foreground') || foreground,
+    cursorAccent: color('terminalCursor-background') || background,
+    selectionBackground: color('terminal-selectionBackground') || color('editor-selectionBackground'),
+    selectionForeground: color('terminal-selectionForeground'),
+    selectionInactiveBackground: color('terminal-inactiveSelectionBackground')
+  };
+  for (const name of ['Black', 'Red', 'Green', 'Yellow', 'Blue', 'Magenta', 'Cyan', 'White']) {
+    theme[name.toLowerCase()] = color('terminal-ansi' + name);
+    theme['bright' + name] = color('terminal-ansiBright' + name);
+  }
+  return theme;
 }
 
 // 실제 글꼴의 셀 크기에 맞춰 화면과 가상 터미널의 행과 열을 일치시킨다.
@@ -49,7 +61,7 @@ function create(app) {
   const label = {bash:'Git Bash',claude:'Claude Code',codex:'Codex'}[app] + ' · ' + id;
   const pane = get('screen').appendChild(document.createElement('div'));
   pane.className = 'pane';
-  const term = new Terminal({theme:palette.theme, fontSize:15, fontFamily:'Consolas, "Malgun Gothic", monospace',
+  const term = new Terminal({theme:terminalTheme(), fontSize:15, fontFamily:'Consolas, "Malgun Gothic", monospace',
     cursorStyle:'bar', cursorBlink:true, lineHeight:1.2, minimumContrastRatio:4.5});
   term.open(pane);
   term.attachCustomKeyEventHandler(event => {
@@ -72,7 +84,6 @@ function create(app) {
 }
 
 window.addEventListener('message', ({data}) => {
-  if (data.palette) return applyPalette(data.palette);
   const tab = tabs.get(data.id);
   if (!tab) return;
   if (data.data) tab.term.write(data.data);
@@ -108,6 +119,9 @@ get('close').onclick = () => {
   if (tabs.size) select([...tabs.values()].pop());
   else create('bash');
 };
-applyPalette(palette);
+new MutationObserver(() => {
+  const theme = terminalTheme();
+  for (const tab of tabs.values()) tab.term.options.theme = theme;
+}).observe(document.documentElement, {attributes:true, attributeFilter:['style']});
 new ResizeObserver(() => fit()).observe(get('screen'));
 create('bash');

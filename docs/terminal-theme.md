@@ -1,19 +1,18 @@
 ---
-title: Nestlab 터미널 테마 설치
-description: "VS Code와 Cursor에 nestlab 테마를 적용하는 절차이다."
+title: Nestlab 터미널 설정
+description: "VS Code와 Cursor에 터미널 설정을 적용하는 절차이다."
 type: document
 created: 2026-12-22
-modified: 2026-12-30
+modified: 2027-01-01
 ---
 
-# 터미널 테마 설치
+# 터미널 설정
 
-nestlab 저장소를 VS Code 또는 Cursor로 열면 터미널에 nestlab 프롬프트와 색상이 적용된다.
+터미널 색상은 편집기의 사용자 테마를 따른다. nestlab은 색상 설정을 추가하지 않는다.
 
 ## 준비 사항
 
 - Bash (macOS: 기본 bash, Windows: Git Bash)
-- Node.js
 - Python 3.11 이상
 
 ## 저장소 터미널
@@ -24,25 +23,6 @@ nestlab 저장소를 VS Code 또는 Cursor로 열면 터미널에 nestlab 프롬
 
 - 적용되는 항목은 [터미널 표시 항목](#터미널-표시-항목)을 참고한다.
 - macOS에서 `claude`, `codex`를 찾지 못하면 `~/.zprofile`의 PATH 설정을 `~/.bash_profile`에도 추가한다.
-
-## 터미널 테마 선택
-
-1. 명령 팔레트(macOS `Cmd+Shift+P`, Windows `Ctrl+Shift+P`)에서 `Tasks: Run Task`를 실행한다.
-2. `Nestlab: 터미널 테마 선택`을 선택한다.
-3. 아래 테마 종류 중 하나를 선택한다.
-
-| **테마 종류** | **터미널 색상**                             |
-| :-----------: | :------------------------------------------ |
-|     다크      | 다크 팔레트                                 |
-|    라이트     | 라이트 팔레트                               |
-|     자동      | 편집기 테마 이름에 `Light`가 있으면 라이트  |
-
-```text
-# Claude Code 배경 맞추기: 라이트
-/config theme=light-ansi
-# Claude Code 배경 맞추기: 다크
-/config theme=dark-ansi
-```
 
 ## 전체 창 터미널 (Windows)
 
@@ -81,7 +61,8 @@ nestlab terminal remove
 |   Windows    | `%APPDATA%\Code\User\settings.json`                       |
 |   Windows    | `%APPDATA%\Cursor\User\settings.json`                     |
 
-- 터미널 설정과 터미널 색상은 저장소 값으로 바뀌고, 사용자 설정의 다른 항목은 유지된다.
+- 재설치하면 이전 설치 이력과 일치하는 색상만 설치 전 상태로 복원한다. 설치 후 직접 변경한 색상은 유지한다.
+- 이전 테마 선택 기능으로 적용한 라이트 색상은 설치 이력에 없다. 편집기 사용자 설정의 `workbench.colorCustomizations`에서 `[*]`와 `[*Light*]`의 기존 팔레트 값을 확인하고 직접 지정한 색상을 제외한 이전 팔레트 값만 제거한다.
 - 편집기 사용자 폴더가 없으면 해당 편집기를 건너뛴다.
 - 사용자 설정 파일에 주석이 있으면 삭제한 뒤 실행한다.
 
@@ -90,7 +71,7 @@ nestlab terminal remove
 | **항목**  | **적용 내용**                                         |
 | :-------- | :---------------------------------------------------- |
 | 프롬프트  | 현재 폴더 경로, git 브랜치, 실패한 커맨드의 종료 코드 |
-| 색상      | 터미널 배경, 글자, 커서, 선택 영역과 ANSI 색상        |
+| 색상      | 편집기 테마의 기본색과 사용자 설정                    |
 | 탭 아이콘 | 정육면체 모양의 Bash 아이콘                           |
 | 커서 모양 | 깜박이는 밑줄                                         |
 | 상태 원   | 커맨드 왼쪽의 실행 상태 원 숨김                       |

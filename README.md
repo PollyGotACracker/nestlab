@@ -87,7 +87,7 @@ Discord 채널의 웹훅 봇 목록
 - [에이전트 연결](docs/setup.md#에이전트-연결)
 - [스킬 연결](docs/setup.md#스킬-연결)
 - [작업 요청과 기록](docs/workflow.md)
-- [터미널 테마 설치](docs/terminal-theme.md)
+- [터미널 설정](docs/terminal-theme.md)
 - [작업 상태표시줄 보기](docs/statusline.md)
 
 ### 저장소 전용 훅과 공용 훅
@@ -134,7 +134,7 @@ Discord 채널의 웹훅 봇 목록
 │   ├── settings/                  # Claude Code와 Codex 설정 원본
 │   ├── skills/<skill>/SKILL.md    # 공용 스킬 원본
 │   ├── templates/workflow/        # 작업 문서와 질문, 보고, 승인 요청 템플릿 원본
-│   ├── terminal/                  # 터미널 테마와 실행 스크립트
+│   ├── terminal/                  # 터미널 설정과 실행 스크립트
 │   └── tools/                     # 공용 실행 도구
 ├── .claude/                       # Claude Code 설정
 │   ├── agents/<role>/
