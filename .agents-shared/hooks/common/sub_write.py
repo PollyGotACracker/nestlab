@@ -366,10 +366,34 @@ REASON_CD = "{token}은 저장소 밖이거나 정할 수 없는 작업 위치�
 UNKNOWN_GIT_DIR = re.compile(r"(?:(?<!\S)-C[ \t]*|--(?:git-dir|work-tree)[= \t]+|\bGIT_(?:DIR|WORK_TREE)=)[^\s;&|]*[$%`]")
 
 
+# 정규화한 gh api 호출에서 조회로 식별할 수 없는 요청은 승인을 요구한다.
+def api_prompt(call: str) -> bool:
+    if not call.startswith("gh api "):
+        return False
+    args = call.split()[2:]
+    read_method = payload = False
+    words = iter(args)
+    for word in words:
+        option, _, value = word.partition("=")
+        if option == "--method" or word.startswith("-X"):
+            method = word[2:].lstrip("=") if word.startswith("-X") else value
+            if read_method or (method or next(words, "")) not in ("GET", "HEAD"):
+                return True
+            read_method = True
+        elif option in ("--field", "--raw-field", "--input") or word.startswith(("-f", "-F")):
+            payload = True
+        elif option in ("-H", "--header", "--hostname", "-p", "--preview", "--cache", "-t", "--template", "-q", "--jq"):
+            if "=" not in word and next(words, "-").startswith("-"):
+                return True
+        elif word.startswith(("$", "%", "`")) or re.match(r"^-[isv]+[fFX]", word):
+            return True
+    return payload and not read_method
+
+
 # 승인 창에서 결정할 호출이 있으면 True를 반환한다. 대상 폴더를 알 수 없는 git restore도 포함한다.
 def needs_prompt(command: str) -> bool:
     calls = git_calls(command)
-    return any(PROMPT.match(c) for c in calls) or bool(
+    return any(PROMPT.match(c) or api_prompt(c) for c in calls) or bool(
         UNKNOWN_GIT_DIR.search(command) and any(re.match(r"git restore(?= |$)", c) for c in calls))
 
 
@@ -378,7 +402,8 @@ CODEX_LITERAL = re.compile(r"'[^']*'|\"[^\"$`\\]*\"")
 CODEX_UNSPLIT = re.compile(r"[$`<>*?(){}\[\]~^#\\\"'\n]|(?<!\S)=|(?<!&)&(?!&)")
 CODEX_PROMPT_RULE = re.compile(r'^prefix_rule\(pattern=(\[.*\]), decision="prompt"', re.M)
 REASON_CODEX_FORM = ("이 형식은 승인 창을 표시할 수 없습니다. 변수, 리다이렉트, 주석과 전역 옵션을 제거하고 "
-                     "`git <하위 커맨드> <강제 옵션> <나머지 인자>` 또는 `gh pr <하위 커맨드> <인자>` 순서의 단독 커맨드로 실행하십시오. "
+                     "`git <하위 커맨드> <강제 옵션> <나머지 인자>`, `gh pr <하위 커맨드> <인자>`, "
+                     "`gh api --method <HTTP 메서드> <엔드포인트>` 순서의 단독 커맨드로 실행하십시오. "
                      "특수 문자가 있는 인자는 `'HEAD~1'`처럼 작은따옴표로 감싸고, 파일 복원은 `git restore <옵션> <경로>`로 실행하십시오. "
                      "작업 위치는 workdir로 지정하십시오.")
 

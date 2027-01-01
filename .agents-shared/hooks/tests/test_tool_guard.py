@@ -835,6 +835,27 @@ class CheckToolUse(ToolGuardCase):
                 self.assertEqual(self.pre(command)[0], "deny")
         self.assertEqual(self.pre("git -C hooks restore ."), (None, ""))
 
+    # GitHub API 조회와 변경 요청을 두 실행 환경의 승인 규칙과 대조한다.
+    def test_api_prompt(self):
+        for args in ("repos/a/b", "--help", "-X GET search/issues -f q=test", "repos/a/b --method=HEAD"):
+            for runner in ("claude", "codex"):
+                with self.subTest(args=args, runner=runner):
+                    self.assertEqual(self.pre("gh api " + args, runner), (None, ""))
+        for args in ("-X POST repos/a/b/pulls", "--method PUT repos/a/b/pulls/1/merge",
+                     "-X PATCH repos/a/b/git/refs/heads/main", "--method DELETE repos/a/b/git/refs/heads/topic",
+                     "repos/a/b/pulls -f title=test", "repos/a/b --input body.json", "graphql -F query=@doc",
+                     "repos/a/b --method=PATCH", "repos/a/b -X $method"):
+            with self.subTest(args=args):
+                command = "gh api " + args
+                self.assertEqual(self.pre(command)[0], "ask")
+                self.assertIsNone(self.permit(command))
+                if args.startswith(("-X ", "--method ")):
+                    self.assertIsNone(self.permit(command, "codex"))
+                    self.assertIsNone(self.pre(command, "codex")[0])
+                else:
+                    self.assertEqual(self.permit(command, "codex")["behavior"], "deny")
+                    self.assertEqual(self.pre(command, "codex")[0], "deny")
+
     # Codex는 규칙이 승인 창을 띄우는 형식만 통과시키고 다른 형식은 고칠 형식과 함께 차단한다.
     def test_codex_prompt_forms(self):
         for command in ("git push --force origin main", "git rebase x", "git -c a.b=c status", "ls && git clean -fd", "gh pr new",
