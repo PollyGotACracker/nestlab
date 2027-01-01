@@ -398,7 +398,7 @@ def build_request_system_prompt(
     )
 
 
-# 저장소 루트의 공통 지침에서 frontmatter를 빼고 첫 가로선 앞까지의 본문을 반환한다. 가로선이 없으면 본문 전체이다.
+# 전역 지침에서 frontmatter와 첫 구분선 이후의 프로젝트 지침을 제외한다.
 def read_common_rules(root: Path) -> str:
     text = (root / COMMON_RULES_FILE).read_text(encoding="utf-8").strip()
     if text.startswith("---"):

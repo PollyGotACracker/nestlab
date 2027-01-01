@@ -152,6 +152,8 @@ class ChatSystemPromptTests(unittest.TestCase):
         for agent in agents:
             with self.subTest(role=agent.role):
                 for prompt in (build_chat(agent, agents), build_request(agent, agents)):
+                    for section in ("## 자료 조사 및 근거 확인 절차", "## 의견 및 사실 검증 절차"):
+                        self.assertEqual(prompt.count(section), 1)
                     for heading in headings:
                         if heading in style_headings and "# Discord chat channel" in prompt:
                             continue  # 채팅은 이 절을 턴 프롬프트 끝에 둔다.
