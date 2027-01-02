@@ -58,7 +58,7 @@ class SetDiscordConfigTests(unittest.TestCase):
         self.assertEqual(len(config["agents"]), 6)
         self.assertTrue(all(agent["model"].startswith("codex/") for agent in config["agents"]))
 
-    # 페퍼가 있으면 포럼과 위키 저장소를 묻고, 이미 입력한 채널은 다시 묻고 소유자는 앞의 값을 쓰는지 확인한다.
+    # 페퍼가 있으면 포럼과 지식 저장소를 묻고, 이미 입력한 채널은 다시 묻고 소유자는 앞의 값을 쓰는지 확인한다.
     def test_archive_forum(self) -> None:
         config, output = self.build(None, [
             USER, GUILD, ROOM, ROOM, "", "", "", "", "", "tok", "", "", "me", "", TALK, "me/wiki", "wiki", "ghtoken",
@@ -78,17 +78,15 @@ class SetDiscordConfigTests(unittest.TestCase):
         self.assertNotIn("archive_repository", config)
         self.assertIn("건너뜁니다", output)
 
-    # 기존 설정에서 Enter만 누르면 값을 유지하고 이전 모델 형식만 바꾸는지 확인한다.
+    # 기존 설정에서 Enter만 누르면 값을 유지하는지 확인한다.
     def test_existing_config_is_kept(self) -> None:
         current = json.loads(json.dumps(EXAMPLE))
         current.update(
             allowed_user_ids=[USER], allowed_guild_ids=[GUILD], chat_channels=[],
-            request_channels=[TALK, {"id": ROOM, "model": "claude-x"}], archive_forum_id=TALK,
+            request_channels=[TALK, {"id": ROOM, "model": "claude/claude-x"}], archive_forum_id=TALK,
         )
-        current["chat"]["model"] = "claude-y"
         config, _ = self.build(current, [""] * 30)
         self.assertEqual(config["request_channels"], [TALK, {"id": ROOM, "model": "claude/claude-x"}])
-        self.assertEqual(config["chat"]["model"], "claude/claude-y")
         self.assertEqual(config["agents"], EXAMPLE["agents"])
         self.assertEqual(config["archive_repository"], EXAMPLE["archive_repository"])
 

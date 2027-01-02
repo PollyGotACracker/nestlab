@@ -165,15 +165,6 @@ def check_github_token(text: str) -> str:
     return "" if re.fullmatch(r"\w+", text, re.ASCII) else "토큰 형식이 올바르지 않습니다."
 
 
-# 서비스 이름이 없는 이전 형식의 모델에 claude/를 추가한다.
-def add_model_service(config: dict[str, Any]) -> None:
-    channels = [item for item in config["request_channels"] if isinstance(item, dict)]
-    for section in (config["chat"], config.get("summary", {}), *config["agents"], *channels):
-        for key in ("model", "router_model"):
-            if key in section and "/" not in section[key]:
-                section[key] = f"claude/{section[key]}"
-
-
 # 질문을 차례로 진행해 새 설정을 반환한다. current는 기존 설정이며 없으면 None이다.
 def build_config(current: dict[str, Any] | None, example: dict[str, Any]) -> dict[str, Any]:
     config = json.loads(json.dumps(current or example))
@@ -182,7 +173,6 @@ def build_config(current: dict[str, Any] | None, example: dict[str, Any]) -> dic
             config.pop(key, None)
         for key in ("allowed_user_ids", "allowed_guild_ids", "request_channels", "chat_channels", "agents"):
             config[key] = []
-    add_model_service(config)
 
     # 서버, 사용자와 채널을 묻는다.
     print("\n== 1/4 Discord ID ==")

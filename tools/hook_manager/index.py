@@ -211,10 +211,10 @@ def prune_json(dst: dict, old: dict) -> None:
             del dst[key]
 
 
-# Claude hook 설정에서 이 저장소나 설치본(code)의 파일을 실행하는 hook을 지운다. 그 hook만 있던 그룹과 이벤트도 지운다.
-# 지난 설치 스냅숏에 없는 이전 nestlab 그룹도 지우므로 재설치 후 같은 hook이 중복 등록되지 않는다.
+# Claude hook 설정에서 설치본(code)의 파일을 실행하는 hook을 지운다. 그 hook만 있던 그룹과 이벤트도 지운다.
+# 지난 설치 스냅숏에 없는 nestlab 그룹도 지우므로 재설치 후 같은 hook이 중복 등록되지 않는다.
 def drop_nestlab_hooks(hooks: dict, code: Path) -> None:
-    roots = (ROOT.as_posix() + "/", code.as_posix() + "/")
+    prefix = code.as_posix() + "/"
     for event in list(hooks):
         if not isinstance(hooks[event], list):
             continue
@@ -222,7 +222,7 @@ def drop_nestlab_hooks(hooks: dict, code: Path) -> None:
         for group in hooks[event]:
             entries = group.get("hooks") if isinstance(group, dict) else None
             if isinstance(entries, list):
-                rest = [h for h in entries if not (isinstance(h, dict) and any(root in str(h.get("command", "")) for root in roots))]
+                rest = [h for h in entries if not (isinstance(h, dict) and prefix in str(h.get("command", "")))]
                 if not rest and entries:
                     continue
                 group = {**group, "hooks": rest}
@@ -495,15 +495,7 @@ def uninstall(settings: Path = SETTINGS, bashrc: Path = BASHRC, home: Path | Non
     claude = home / paths.CLAUDE_HOME_NAME / "settings.json"
     if claude.exists():
         data = json.loads(read(claude) or "{}")
-        snapshot = json.loads(installed["claude/settings.json"] or "{}")
-        # 설치 기록이 없으면 이전 진입점과 일치하는 상태표시줄 커맨드도 제거한다.
-        status = snapshot.get("statusLine", {})
-        if owned and isinstance(status, dict) and isinstance(data.get("statusLine"), dict):
-            prefix = f"{code.as_posix()}/{paths.HOOK_REL}/"
-            previous = status.get("command", "").replace(prefix + "status_bar/index.py", prefix + "show_statusline.py")
-            if previous and data["statusLine"].get("command") == previous:
-                status["command"] = previous
-        prune_json(data, snapshot)
+        prune_json(data, json.loads(installed["claude/settings.json"] or "{}"))
         if isinstance(data.get("hooks"), dict):
             drop_nestlab_hooks(data["hooks"], code)
             if not data["hooks"]:
@@ -534,28 +526,6 @@ def uninstall(settings: Path = SETTINGS, bashrc: Path = BASHRC, home: Path | Non
 
 # 공용 훅 폴더명과 독립 실행 도구 이름
 ENTRY = re.compile(rf"<NESTLAB>/(?:{re.escape(paths.HOOK_REL)}|tools)/(\w+)(?:/index)?\.py")
-
-# 폴더별 진입점 도입 전의 설치 기록과 실행 경로에 남은 이름
-LEGACY_NAMES = {
-    "check_doc_rule": "document_validator",
-    "load_agent": "agent_loader",
-    "create_task_worktree": "worktree_manager",
-    "show_statusline": "status_bar",
-    "check_context_size": "context_monitor",
-    "check_doc_read": "document_inspector",
-    "check_response_quality": "response_validator",
-    "check_tool_use": "tool_guard",
-    "allow_approved_request": "permission_handler",
-    "record_task_state": "task_tracker",
-    "save_subagent_result": "result_recorder",
-    "save_subagent_report": "report_recorder",
-    "return_subagent_path": "report_locator",
-}
-
-
-# 이전 설치에서 선택한 훅을 현재 이름으로 변환한다.
-def current_names(names: list[str]) -> set[str]:
-    return {LEGACY_NAMES.get(name, name) for name in names}
 
 
 # Claude Code와 Codex의 설정 예제에 등록한 훅을 중복 없이 반환한다.
@@ -604,14 +574,45 @@ def selected_settings(names: set[str], code: Path) -> tuple[dict, str]:
     return json.loads(fill(json.dumps(data), code=code)), fill("".join(blocks), code=code)
 
 
-# 설정에 등록된 설치본의 커맨드와 상태표시줄에서 훅 이름을 구한다.
-def registered_hooks(root: Path) -> set[str]:
-    code = (root / BUNDLE).resolve().as_posix()
+# Claude Code 설정과 Codex 설정에서 설치본(code)을 실행하는 항목을 (도구, 이벤트, 훅 이름)으로 반환한다.
+def registrations(claude: dict, codex: dict, code: Path) -> set[tuple[str, str, str]]:
+    found = set()
+    for runner, data, status in (("Claude Code", claude, claude.get("statusLine")),
+                                 ("Codex", codex, codex.get("mcp_servers", {}).get("nestlab_status"))):
+        for event, entry in {**data.get("hooks", {}), "statusLine": status}.items():
+            text = json.dumps(entry, ensure_ascii=False).replace(code.as_posix() + "/", "<NESTLAB>/")
+            found.update((runner, event, name) for name in ENTRY.findall(text))
+    return found
+
+
+# 지정 폴더의 설정에 등록된 훅을 (도구, 이벤트, 훅 이름)으로 반환한다.
+def registered_events(root: Path) -> set[tuple[str, str, str]]:
     claude = json.loads(read(root / paths.CLAUDE_HOME_NAME / "settings.json") or "{}")
     codex = tomllib.loads(read(root / paths.CODEX_HOME_NAME / "config.toml"))
-    entries = [claude.get("hooks"), claude.get("statusLine"), codex.get("hooks"),
-               codex.get("mcp_servers", {}).get("nestlab_status")]
-    return current_names(ENTRY.findall(json.dumps(entries, ensure_ascii=False).replace(code + "/", "<NESTLAB>/")))
+    return registrations(claude, codex, (root / BUNDLE).resolve())
+
+
+# 지정 폴더의 설정에 등록된 훅 이름을 반환한다.
+def registered_hooks(root: Path) -> set[str]:
+    return {name for *_, name in registered_events(root)}
+
+
+# 지난 설치 내용 중 현재 설정에서 누락된 등록을 반환한다. 선택 기록이 없으면 전역 전체 설치의 설정 파일과 대조하고,
+# 설정 파일도 없으면 모든 훅의 설치 예시와 대조한다. 설정 폴더가 없는 도구는 설치 대상이 아니므로 제외한다.
+def missing_hooks(root: Path) -> list[tuple[str, str, str]]:
+    code = (root / BUNDLE).resolve()
+    record = code / "selected.json"
+    generated = [SETTINGS / name for _, name in FILLED]
+    if record.exists():
+        state = json.loads(read(record))
+        claude, codex = state["claude"], state["codex"]
+    elif all(path.is_file() for path in generated):
+        claude, codex = json.loads(read(generated[0])), read(generated[1])
+    else:
+        claude, codex = selected_settings(set(available_hooks()), code)
+    homes = {"Claude Code": root / paths.CLAUDE_HOME_NAME, "Codex": root / paths.CODEX_HOME_NAME}
+    missing = registrations(claude, tomllib.loads(codex), code) - registered_events(root)
+    return sorted(entry for entry in missing if homes[entry[0]].is_dir())
 
 
 # 지정 폴더의 설정과 설치본만 변경한다. 선택 설치는 기존 선택 목록에 이름을 추가한다.
@@ -634,7 +635,7 @@ def project_hooks(root: Path, names: set[str], installing: bool, *, user_home: b
         return [f"설치본 없음: {code}"]
 
     previous = json.loads(read(record)) if record.exists() else {"names": [], "claude": {}, "codex": ""}
-    names = current_names(previous["names"]) | names if installing else set()
+    names = set(previous["names"]) | names if installing else set()
     data = json.loads(read(claude) or "{}")
     text = read(config)
     old, old_config = previous["claude"], previous["codex"]
@@ -651,9 +652,11 @@ def project_hooks(root: Path, names: set[str], installing: bool, *, user_home: b
     elif BLOCK_RE.search(text):
         raise ValueError("기존 Codex 설치 블록을 보존합니다. 설치 위치를 확인하십시오.")
 
+    # 현재 설치본에 진입점이 있는 훅만 등록하고 나머지 이름은 결과에 표시한다.
+    excluded = names.difference(available_hooks())
+    names -= excluded
     new, example = selected_settings(names, code)
-    previous_status = f"{code.as_posix()}/{paths.HOOK_REL}/show_statusline.py"
-    if "statusLine" in data and not (legacy and previous_status in str(data["statusLine"])):
+    if "statusLine" in data:
         new.pop("statusLine", None)
     merge_json(data, new)
     if example:
@@ -676,7 +679,10 @@ def project_hooks(root: Path, names: set[str], installing: bool, *, user_home: b
     if not installing:
         shutil.rmtree(code)
         return [f"훅 제거 완료: {code}"]
-    return [f"훅 설치 완료: {code}", hook_labels(names)]
+    result = [f"훅 설치 완료: {code}", hook_labels(names)]
+    if excluded:
+        result.append(f"지원하지 않는 훅 제외: {', '.join(sorted(excluded))}")
+    return result
 
 
 # 인자에 따라 설치하거나 제거하고 결과를 출력한다.
@@ -696,17 +702,18 @@ def main(argv=None) -> int:
             if not code.is_dir() or foreign_bundle(code):
                 print(f"훅 미설치: {code}")
                 return 1
-            selected = registered_hooks(root)
+            selected, missing = registered_hooks(root), missing_hooks(root)
             print(f"훅 설치본: {code}", hook_labels(selected) or "등록된 훅 없음", sep="\n")
-            if not selected or (record.exists() and current_names(json.loads(read(record))["names"]) - selected):
-                return 1
-            return 0
+            for entry in missing:
+                print("등록 누락:", *entry)
+            return int(not selected or bool(missing))
         if args.user_home and not args.selected and (installing or not record.exists()):
             print(*(install() if installing else uninstall()), sep="\n")
         else:
             print(*project_hooks(root, set(args.selected or names), installing, user_home=args.user_home), sep="\n")
     except (OSError, ValueError) as e:
-        print(f"{'설치' if installing else '제거'} 실패: {e}", file=sys.stderr)
+        label = {"install": "설치", "check": "확인"}.get(args.action, "제거")
+        print(f"{label} 실패: {e}", file=sys.stderr)
         return 1
     return 0
 

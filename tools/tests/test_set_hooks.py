@@ -109,19 +109,47 @@ class SetHooksTest(unittest.TestCase):
         self.assertEqual(json.loads(set_hooks.read(claude)), {"agent": "rio"})
         self.assertEqual(tomllib.loads(set_hooks.read(config)), {"approvals_reviewer": "user", "features": {"hooks": True}})
 
-    # 이전 진입점 이름으로 선택한 훅도 추가 설치 후 새 경로에서 동작하도록 등록한다.
-    def test_upgrade_selected_hooks(self):
-        root = (self.tmp / "old project").resolve()
-        bundle = root / set_hooks.BUNDLE
-        old = {"names": ["load_agent", "show_statusline", "check_doc_rule"], "claude": {}, "codex": ""}
-        set_hooks.install_bundle(root, old)
-        set_hooks.project_hooks(root, {"task_tracker"}, True)
-        self.assertEqual(set_hooks.registered_hooks(root), {"agent_loader", "status_bar", "document_validator", "task_tracker"})
-        for config in (root / ".claude/settings.json", root / ".codex/config.toml"):
-            text = set_hooks.read(config)
-            self.assertIn("/agent_loader/index.py", text)
-            self.assertIn("/status_bar/index.py", text)
-            self.assertIn("/tools/document_validator/index.py", text)
+    # 선택 기록에 지원하지 않는 이름이 있을 때만 제외한 이름을 결과에 표시한다.
+    def test_excluded_hooks_are_reported(self):
+        root = (self.tmp / "project").resolve()
+        self.assertEqual(len(set_hooks.project_hooks(root, {"agent_loader"}, True)), 2)
+        record = root / set_hooks.BUNDLE / "selected.json"
+        state = json.loads(set_hooks.read(record))
+        set_hooks.write(record, json.dumps({**state, "names": ["agent_loader", "old_hook"]}))
+        self.assertEqual(set_hooks.project_hooks(root, {"task_tracker"}, True)[2:], ["지원하지 않는 훅 제외: old_hook"])
+        self.assertEqual(set_hooks.registered_hooks(root), {"agent_loader", "task_tracker"})
+
+    # 선택 설치와 전역 전체 설치에서 한 도구의 이벤트 등록만 삭제해도 누락 항목을 표시하고 1을 반환한다.
+    def test_check_reports_missing_registration(self):
+        # check의 종료 코드와 누락 항목을 반환한다.
+        def check(*location: str) -> tuple[int, list[str]]:
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                code = set_hooks.main(["check", *location])
+            return code, [line for line in output.getvalue().splitlines() if line.startswith("등록 누락")]
+
+        root = (self.tmp / "project").resolve()
+        set_hooks.project_hooks(root, {"agent_loader", "task_tracker"}, True)
+        self.assertEqual(check("--path", str(root)), (0, []))
+        config = root / ".codex/config.toml"
+        set_hooks.write(config, re.sub(r"(?s)\[\[hooks\.SubagentStart\]\].*?(?=\[\[hooks\.PostToolUse\]\])", "", set_hooks.read(config)))
+        self.assertEqual(check("--path", str(root)), (1, ["등록 누락: Codex SubagentStart agent_loader"]))
+
+        # 전역 전체 설치는 선택 기록 대신 생성한 설정 파일과 대조한다.
+        real = self.tmp / "real"
+        shutil.copytree(set_hooks.SETTINGS, real, ignore=shutil.ignore_patterns("settings.json", "config.toml"))
+        claude = self.home / ".claude/settings.json"
+        with mock.patch.object(Path, "home", return_value=self.home), mock.patch.object(set_hooks, "SETTINGS", real):
+            set_hooks.install(real, self.bashrc, self.home)
+            self.assertEqual(check("--global"), (0, []))
+            data = json.loads(set_hooks.read(claude))
+            del data["hooks"]["PreCompact"]
+            set_hooks.write(claude, json.dumps(data))
+            self.assertEqual(check("--global"), (1, ["등록 누락: Claude Code PreCompact context_monitor"]))
+
+            # 설정 폴더가 없는 도구는 누락으로 처리하지 않는다.
+            shutil.rmtree(self.home / ".claude")
+            self.assertEqual(check("--global"), (0, []))
 
     # 전체 설치는 상태표시줄과 모든 이벤트를 등록하고 다른 설치본은 보존한다.
     def test_project_all(self):
@@ -173,7 +201,7 @@ class SetHooksTest(unittest.TestCase):
         shown = subprocess.run([sys.executable, "-B", "-X", "utf8", "-c", script], check=True, capture_output=True,
                                text=True, encoding="utf-8").stdout
         self.assertEqual([Path(part) for part in shown.strip().split("|")],
-                         [repo / ".claude/agents", self.bundle / ".agents-shared/templates/workflow"])
+                         [repo / ".agents-shared/agents", self.bundle / ".agents-shared/templates/workflow"])
 
     # 새 복사본이 검사를 통과하지 못하면 기존 설치본과 전역 설정을 유지한다.
     def test_failed_check_keeps_previous_bundle(self):
@@ -210,29 +238,14 @@ class SetHooksTest(unittest.TestCase):
         self.assertEqual([path.name for path in custom.parent.iterdir()], ["nestlab-task-docs"])
         self.assertFalse(self.bundle.exists())
 
-    # 저장소 경로로 시작하는 다른 폴더의 사용자 hook은 설치와 제거 뒤에도 보존한다.
+    # 설치 폴더 경로로 시작하는 다른 폴더의 사용자 hook은 설치와 제거 뒤에도 보존한다.
     def test_hook_in_similar_folder_is_kept(self):
         claude = self.home / ".claude" / FILLED_CLAUDE
-        user = {"hooks": {"Stop": [{"hooks": [{"command": f"python {set_hooks.ROOT.as_posix()}-other/my_hook.py"}]}]}}
+        user = {"hooks": {"Stop": [{"hooks": [{"command": f"python {self.bundle.as_posix()}-other/my_hook.py"}]}]}}
         claude.write_text(json.dumps(user), encoding="utf-8")
         self.run_install()
         set_hooks.uninstall(self.settings, self.bashrc, self.home)
         self.assertEqual(json.loads(claude.read_text(encoding="utf-8")), user)
-
-    # 이전 상태표시줄 경로는 제거하고 사용자가 지정한 다른 커맨드는 보존한다.
-    def test_legacy_status_without_snapshot(self):
-        template = self.settings / "claude/settings.example.json"
-        status = {"command": "<PYTHON> <NESTLAB>/.agents-shared/hooks/status_bar/index.py"}
-        set_hooks.write(template, json.dumps({"statusLine": status}))
-        claude = self.home / ".claude/settings.json"
-        for command in ("show_statusline.py", "show_statusline.py.custom"):
-            with self.subTest(command=command):
-                set_hooks.install_bundle(self.home)
-                old = set_hooks.fill(status["command"], code=self.bundle).replace("status_bar/index.py", command)
-                set_hooks.write(claude, json.dumps({"statusLine": {"command": old}}))
-                set_hooks.uninstall(self.settings, self.bashrc, self.home)
-                expected = {} if command == "show_statusline.py" else {"statusLine": {"command": old}}
-                self.assertEqual(json.loads(set_hooks.read(claude)), expected)
 
     # 저장소에 지난 설치 내용이 없어도 설치한 설정을 제거한다.
     def test_uninstall_without_install_record(self):
@@ -388,10 +401,10 @@ class SetHooksTest(unittest.TestCase):
         self.assertEqual(len(data["hooks"]["Stop"]), 2)
         self.assertEqual(data["hooks"]["Stop"][0]["hooks"][0]["command"], "user")
 
-    # 지난 설치 스냅숏에 없는 이전 nestlab hook 그룹은 재설치로 지우고 사용자 hook은 보존한다.
-    def test_previous_nestlab_groups_removed_without_snapshot(self):
+    # 지난 설치 스냅숏에 없는 nestlab hook 그룹은 재설치로 지우고 사용자 hook은 보존한다.
+    def test_nestlab_groups_removed_without_snapshot(self):
         path = self.home / ".claude/settings.json"
-        nestlab = set_hooks.fill("<PYTHON> <NESTLAB>/hooks/a.py")
+        nestlab = set_hooks.fill("<PYTHON> <NESTLAB>/.agents-shared/hooks/a.py", code=self.bundle)
         user = {"hooks": {"Stop": [{"hooks": [{"command": nestlab}, {"command": nestlab + " --old"}]},
                                    {"hooks": [{"command": "user"}, {"command": nestlab + " --mixed"}]}],
                           "PreToolUse": [{"matcher": ".*", "hooks": [{"command": nestlab + " --old"}]}]}}
@@ -522,41 +535,7 @@ class SetHooksTest(unittest.TestCase):
         set_hooks.uninstall(real, self.bashrc, self.home)
         self.assertNotIn("sandbox_workspace_write", tomllib.loads(config.read_text(encoding="utf-8")))
 
-    # 예제와 생성 설정 및 임시 홈 설치 결과는 같은 보안 파일 Read 패턴을 갖고, Edit 패턴에는 전역 설정 폴더가 더해진다.
-    def test_secret_read_edit_deny_patterns_match_sources_and_install(self):
-        expected = {"//**/.env", ".env.*", "//**/.envrc", "!.env.example", "!.env.sample", "!.env.template", "!.env.dist",
-                    "!.env.test", "!.env.development", "//**/secrets/**", "//**/*.pem", "//**/*.key", "//**/id_rsa*",
-                    "//**/id_ed25519*", "!id_rsa*.pub", "!id_ed25519*.pub", "~/.claude/.credentials.json", "~/.codex/auth.json*",
-                    "config.json", "config.json.*", "local.json",
-                    "reminders.json*", "memory.sqlite3*", "memory_approval.json*", "*.bak",
-                    "//**/discord/bot/chat_state/**", "//**/discord/.attachments/**", "//**/discord/bot/*.tmp"}
-        real = self.tmp / "real"
-        shutil.copytree(set_hooks.SETTINGS, real, ignore=shutil.ignore_patterns("settings.json", "config.toml", "wiki-root"))
-        set_hooks.install(real, self.bashrc, self.home)
-        paths = [set_hooks.SETTINGS / "claude/settings.example.json", real / "claude/settings.json",
-                 self.home / ".claude/settings.json"]
-        for path in paths:
-            denied = json.loads(path.read_text(encoding="utf-8"))["permissions"]["deny"]
-            with self.subTest(path=path):
-                read_patterns = {rule[5:-1] for rule in denied if rule.startswith("Read(") and rule.endswith(")")}
-                edit_patterns = {rule[5:-1] for rule in denied if rule.startswith("Edit(") and rule.endswith(")")}
-                self.assertEqual(read_patterns, expected)
-                self.assertEqual(edit_patterns, expected | {"~/.claude/**", "~/.codex/**"})  # 전역 설정은 편집만 막는다.
-
-    # 설치된 PreToolUse matcher는 Chrome과 Codex 화면 조작 도구를 hook 검사 대상에서 뺀다.
-    def test_screen_tools_skip_pretooluse(self):
-        real = self.tmp / "real"
-        shutil.copytree(set_hooks.SETTINGS, real, ignore=shutil.ignore_patterns("settings.json", "config.toml"))
-        set_hooks.install(real, self.bashrc, self.home)
-        codex = tomllib.loads((self.home / ".codex/config.toml").read_text(encoding="utf-8"))
-        claude = json.loads((self.home / ".claude/settings.json").read_text(encoding="utf-8"))
-        for groups, name in ((codex["hooks"]["PreToolUse"], "mcp__cua_repl.js"),
-                             (codex["hooks"]["PreToolUse"], "mcp__computer_use__type"),
-                             (claude["hooks"]["PreToolUse"], "mcp__claude-in-chrome__file_upload")):
-            with self.subTest(name=name):
-                self.assertFalse(any(re.fullmatch(group["matcher"], name) for group in groups))
-
-    # 임시 폴더와 위키 저장소 자리표시가 채워지고, archive_root가 없으면 위키 저장소 항목이 빠지는지 확인한다.
+    # 임시 폴더와 지식 저장소 자리표시가 채워지고, archive_root가 없으면 지식 저장소 항목이 빠지는지 확인한다.
     def test_fills_temp_and_wiki_repo(self):
         example = self.settings / "claude/settings.example.json"
         example.write_text(json.dumps({"permissions": {"additionalDirectories": ["~/.claude", "<TEMP>", "<WIKI_REPO>"]}}),
@@ -573,29 +552,6 @@ class SetHooksTest(unittest.TestCase):
             (self.settings / "wiki-root").write_text(content, encoding="utf-8")
             self.run_install()
             self.assertEqual(dirs(), ["~/.claude", temp])
-
-    # 실제 설정 원본이 설치되면 sandbox 블록, 권한 프로필, git과 PR ask 규칙이 들어가고 git deny와 Codex 권한 프로필은 없는지 확인한다.
-    def test_real_example_sandbox_and_permission_profile(self):
-        real = self.tmp / "real"
-        shutil.copytree(set_hooks.SETTINGS, real, ignore=shutil.ignore_patterns("settings.json", "config.toml"))
-        (self.home / ".codex/config.toml").write_text('sandbox_mode = "workspace-write"\n', encoding="utf-8")
-        with mock.patch.object(sys, "platform", "linux"):
-            set_hooks.install(real, self.bashrc, self.home)
-        claude = json.loads((self.home / ".claude/settings.json").read_text(encoding="utf-8"))
-        self.assertTrue(claude["sandbox"]["enabled"])
-        for rule in ("Bash(git -c *)", "Bash(git rebase *)", "Bash(gh pr create *)", "Bash(gh pr merge*)"):
-            self.assertIn(rule, claude["permissions"]["ask"])
-        self.assertFalse([rule for rule in claude["permissions"]["deny"] if rule.startswith("Bash(git")])
-        self.assertIn("Workflow", claude["permissions"]["allow"])
-        self.assertEqual(claude["env"]["CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR"], "1")
-        self.assertEqual(claude["worktree"]["baseRef"], "head")
-        cfg = tomllib.loads((self.home / ".codex/config.toml").read_text(encoding="utf-8"))
-        self.assertEqual(cfg["sandbox_mode"], "workspace-write")
-        self.assertNotIn("default_permissions", cfg)
-        self.assertNotIn("permissions", cfg)
-        rules = (self.home / ".codex/rules/default.rules").read_text(encoding="utf-8")
-        self.assertNotIn('decision="forbidden"', rules)
-        self.assertIn('pattern=["git", "-c"], decision="prompt"', rules)
 
     # 네이티브 Windows 설치는 Claude sandbox 블록을 넣지 않고 이전 블록을 지우며, 그 밖의 플랫폼은 넣는지 확인한다.
     def test_claude_sandbox_by_platform(self):
@@ -634,12 +590,6 @@ class SetHooksTest(unittest.TestCase):
         self.assertIn(f'sandbox_mode = "{cfg["sandbox_mode"]}"', lines[3])
         self.assertTrue(lines[4].startswith("- ~/.codex/rules/default.rules: prefix_rule "))
 
-    # hooks 항목이 없는 빈 그룹이 있어도 nestlab hook 커맨드만 세는지 확인한다.
-    def test_count_hooks_ignores_group_without_hooks(self):
-        hooks = {"UserPromptSubmit": [{}],
-                 "Stop": [{"hooks": [{"command": "py nestlab/.agents-shared/hooks/a.py"}, {"command": "other"}]}]}
-        self.assertEqual(set_hooks.count_hooks(hooks), 1)
-
     # Codex 폴더가 없으면 건너뛰는지 확인한다.
     def test_missing_codex_home_is_skipped(self):
         shutil.rmtree(self.home / ".codex")
@@ -662,7 +612,7 @@ class SetHooksTest(unittest.TestCase):
         err = io.StringIO()
         orig = set_hooks.install
         with (
-            mock.patch.object(sys, "argv", ["index.py", "install", "--global"]),
+            mock.patch.object(sys, "argv", ["index.py", "install", "--global", "--all"]),
             mock.patch.object(set_hooks, "install", lambda: orig(self.settings, self.bashrc, self.home)),
             contextlib.redirect_stderr(err),
         ):

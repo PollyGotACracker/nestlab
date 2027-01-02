@@ -76,9 +76,11 @@ class SetTerminalTest(unittest.TestCase):
             target = Path(tmp) / "Code" / "User" / "settings.json"
             target.parent.mkdir(parents=True)
             set_terminal.save(target, {set_terminal.COLORS: {
-                "terminal.background": "#101010", "terminal.border": "#123456", "terminal.ansiRed": "#AA0000"}})
+                "terminal.background": "#101010", "terminal.border": "#123456", "terminal.ansiRed": "#AA0000",
+                "[Nestlab Light Only]": {"terminal.background": "#FFFFFF"}}})
             set_terminal.save(target.with_name("nestlab-terminal.json"), {
                 "settings": {}, "had_colors": True, "colors": {
+                    "[Nestlab Light Only]": {"new": {"terminal.background": "#FFFFFF"}},
                     "terminal.background": {"new": "#101010"}, "terminal.border": {"new": "#999999"},
                     "terminal.ansiRed": {"old": "#A00000", "new": "#AA0000"}}})
             self.assertEqual(run(Path(tmp), "check"), 1)
