@@ -1,16 +1,17 @@
-"""스킬별 연결 상태, 중복 및 Hermes 설정을 조회한다."""
+"""스킬별 설치 상태, 중복 및 Hermes 설정을 조회한다."""
 from __future__ import annotations
 
 from pathlib import Path
 
-from .sub_config import DUPLICATE_DIRS, HERMES_CONFIG, HERMES_LINE, LINK_DIRS
-from .sub_status import entry_state, read_skills, stale_links
+from .sub_config import DUPLICATE_DIRS, HERMES_CONFIG, HERMES_LINE, INSTALL_DIRS
+from .sub_status import read_skills, stale_entries
+from sub_copy import state as copy_state
 from sub_symlink import is_link
 
 
-# skill마다 연결 상태, 중복, Hermes 설정을 출력한다.
+# skill마다 설치 상태, 중복, Hermes 설정을 출력한다.
 # 파일을 바꾸지 않는다.
-# 모두 연결됨이면 0, 아니면 1을 반환한다.
+# 모두 설치됨이면 0, 아니면 1을 반환한다.
 def check(path: Path | None = None) -> int:
     # 스킬 목록을 읽고 이름별 개수를 센다.
     skills = read_skills()
@@ -20,27 +21,27 @@ def check(path: Path | None = None) -> int:
     def count(state: str) -> None:
         counts[state] = counts.get(state, 0) + 1
 
-    # 링크 폴더마다 skill 연결 상태와 원본이 없어진 링크를 출력한다.
-    targets = LINK_DIRS if path is None else [("지정 위치", path, "스킬", [])]
-    for label, folder, tools, _ in targets:
+    # 대상 폴더마다 스킬 설치 상태와 원본이 사라진 항목을 출력한다.
+    targets = INSTALL_DIRS if path is None else [("지정 위치", path, "스킬", [])]
+    for label, folder, tools, homes in targets:
         print(f"[{label}] {folder}  ({tools})")
-        if path is None and not folder.parent.is_dir():
+        if homes and not any(h.is_dir() for h in homes):
             print("  미설치")
             continue
         for skill in skills:
-            state = entry_state(folder / skill.name, skill)
-            count("끊어진 링크" if state.startswith("끊어진 링크") else state.split(" ")[0])
+            state = copy_state(skill, folder / skill.name)
+            count(state)
             print(f"  {skill.name:<20} {state}")
-        for entry in stale_links(folder):
-            count("끊어진 링크")
-            print(f"  {entry.name:<20} 끊어진 링크 (원본 없음)")
+        for entry in stale_entries(folder):
+            count("원본 없음")
+            print(f"  {entry.name:<20} 원본 없음")
 
     if path is not None:
         for state, n in counts.items():
             print(f"{state}: {n}건")
-        return 0 if counts.get("연결됨") and set(counts) <= {"연결됨", "없음"} else 1
+        return 0 if counts.get("설치됨") and set(counts) <= {"설치됨", "없음"} else 1
 
-    # 링크를 만들지 않는 폴더에 같은 이름 skill이 있으면 중복으로 출력한다.
+    # 설치하지 않는 폴더에 같은 이름 skill이 있으면 중복으로 출력한다.
     for label, folder in DUPLICATE_DIRS:
         found = [s for s in skills if (folder / s.name).exists() or is_link(folder / s.name)]
         if not found:
@@ -48,7 +49,7 @@ def check(path: Path | None = None) -> int:
         print(f"[{label}] {folder}")
         for skill in found:
             count("중복")
-            print(f"  {skill.name:<20} {entry_state(folder / skill.name, skill)}")
+            print(f"  {skill.name:<20} {copy_state(skill, folder / skill.name)}")
 
     # Hermes 설정에 external_dirs가 있는지 확인한다.
     print(f"[Hermes] {HERMES_CONFIG}")
@@ -63,8 +64,8 @@ def check(path: Path | None = None) -> int:
             print("  external_dirs에 ~/.agents/skills가 없습니다. config.yaml에 아래 내용을 추가하십시오.")
             print("    " + HERMES_LINE.replace("\n", "\n    "))
 
-    # 상태별 건수를 출력하고 모두 연결됨이 아니면 1을 반환한다.
+    # 상태별 건수를 출력하고 모두 설치됨이 아니면 1을 반환한다.
     print()
     for state, n in counts.items():
         print(f"{state}: {n}건")
-    return 0 if set(counts) <= {"연결됨"} else 1
+    return 0 if set(counts) <= {"설치됨"} else 1

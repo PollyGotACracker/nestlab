@@ -1,4 +1,4 @@
-"""심볼릭 링크와 junction을 판별하고 생성하거나 삭제한다."""
+"""심볼릭 링크와 junction을 판별하고 삭제한다."""
 from __future__ import annotations
 
 import os
@@ -17,24 +17,6 @@ def link_target(path: Path) -> Path | None:
     if not is_link(path):
         return None
     return Path(os.path.realpath(path))
-
-
-# symlink를 먼저 시도하고, Windows에서 권한이 없으면 junction을 만든다.
-def make_link(src: Path, dst: Path) -> str:
-    # symlink를 먼저 시도하고 실패하면 junction으로 바꾼다.
-    try:
-        # symlink를 먼저 만든다.
-        dst.symlink_to(src, target_is_directory=True)
-        return "symlink"
-    except OSError:
-        # Windows가 아니면 오류를 그대로 던지고, Windows이면 junction을 만든다.
-        if sys.platform != "win32":
-            raise
-        import _winapi
-
-        # junction을 만든다.
-        _winapi.CreateJunction(str(src), str(dst))
-        return "junction"
 
 
 # 링크 자체만 지운다.

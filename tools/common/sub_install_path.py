@@ -38,17 +38,17 @@ def add_location(parser: ArgumentParser) -> None:
 # 관리자 이름과 선택 가능한 이름 목록을 기준으로 인자를 검사하고 파서와 해석한 인자를 반환한다.
 def manager_args(argv, prog: str, names: list[str]):
     hook = prog == "nestlab hook"
-    action, label = ("install", "훅 설치") if hook else ("link", "스킬 연결")
+    action, label = ("install", "훅 설치") if hook else ("install", "스킬 설치")
     parser = ArgumentParser(prog=prog, allow_abbrev=False)
     actions = parser.add_subparsers(dest="action", required=True)
     actions.add_parser("list", help="선택할 수 있는 이름 목록")
 
-    # 훅 제거는 설치 범위 전체에 적용하고 스킬 연결 해제는 이름별 선택도 허용한다.
+    # 훅 제거는 설치 범위 전체에 적용하고 스킬 제거는 이름별 선택도 허용한다.
     operations = {action: label}
     if hook:
         add_location(actions.add_parser("uninstall", allow_abbrev=False, help="선택한 범위의 훅 설치본 전체 제거"))
     else:
-        operations["unlink"] = "스킬 연결 해제"
+        operations["uninstall"] = "스킬 제거"
     selectors = {}
     for mode, description in operations.items():
         setup = actions.add_parser(mode, allow_abbrev=False, help=description)

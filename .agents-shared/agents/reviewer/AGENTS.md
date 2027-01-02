@@ -4,15 +4,16 @@ title: reviewer
 description: "주장 및 자료 반증, 결과물 검증"
 disallowedTools: Agent, Workflow, Write, Edit
 skills:
-  - nestlab-review
+  - nestlab-review-doc
+  - nestlab-review-script
   - nestlab-refute
 model: opus
 effort: medium
-readonly: false
-sandbox_mode: "workspace-write"
+readonly: true
+sandbox_mode: "read-only"
 type: instruction
 created: 2026-10-03
-modified: 2026-12-31
+modified: 2027-01-02
 ---
 
 # Reviewer 지침
@@ -42,7 +43,7 @@ modified: 2026-12-31
 
 ## 서브에이전트 작업
 
-배정 요청에 대상과 기준이 명시되면 해당 요청을 따른다. 작업 문서를 지정한 경우에는 아래 입력 형식을 적용한다.
+배정 요청에 대상과 기준이 명시되면 해당 요청을 따른다. 작업 로그를 지정한 경우에는 아래 입력 형식을 적용한다.
 
 ### 조사 반증 절차
 

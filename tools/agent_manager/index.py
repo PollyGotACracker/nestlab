@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""프로젝트의 에이전트 원본 폴더를 사용자 전역 경로에 연결한다."""
+"""프로젝트의 에이전트 원본 폴더를 사용자 전역 경로에 복사한다."""
 from __future__ import annotations
 
 import argparse
@@ -14,90 +14,30 @@ for stream in (sys.stdin, sys.stdout, sys.stderr):
 # 공용 모듈 폴더를 불러온다.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "common"))
 from sub_repo_paths import paths
-from sub_symlink import link_target, make_link, remove_link
+from sub_copy import manage
 
-ROOT = Path(__file__).resolve().parents[2]
-LINKS = [
+TARGETS = [
     ("Claude Code", paths.AGENT_DIR, Path.home() / paths.CLAUDE_HOME_NAME / "agents"),
-    ("Codex", ROOT / paths.CODEX_HOME_NAME / "agents", Path.home() / paths.CODEX_HOME_NAME / "agents"),
+    ("Codex", paths.CODEX_AGENT_DIR, Path.home() / paths.CODEX_HOME_NAME / "agents"),
 ]
 
 
-# 모드(check, link, unlink)에 맞게 연결마다 처리하고 문제가 있으면 1, 없으면 0을 반환한다.
+# 설정 폴더가 있는 실행기별로 에이전트 설치 상태를 처리한다.
 def run(mode: str) -> int:
-    # 연결 대상마다 문제 수를 센다.
     problems = 0
-    for label, source, destination in LINKS:
+    for label, source, destination in TARGETS:
         print(f"[{label}] {destination}")
-
-        # unlink 모드는 제거만 처리한다.
-        if mode == "unlink":
-            problems += unlink(source, destination)
-            continue
-
-        # 원본 폴더와 대상 설정 폴더가 있는지 확인한다.
-        if not source.is_dir():
-            print(f"  원본 없음: {source}")
-            problems += 1
-            continue
         if not destination.parent.is_dir():
             print("  건너뜀: 설정 폴더 없음")
             continue
-
-        # 이미 연결됐는지, 기존 항목과 충돌하는지 확인한다.
-        target = link_target(destination)
-        if target is not None and target.resolve() == source.resolve():
-            print(f"  연결됨: {source}")
-            continue
-        if target is not None or destination.exists():
-            print("  충돌: 기존 항목을 유지함")
-            problems += 1
-            continue
-
-        # check 모드는 미연결을 보고하고, link 모드는 연결을 만든다.
-        if mode == "check":
-            print(f"  미연결: {source}")
-            problems += 1
-            continue
-        try:
-            kind = make_link(source, destination)
-        except OSError as exc:
-            print(f"  연결 실패: {exc}")
-            problems += 1
-        else:
-            print(f"  생성 ({kind}): {source}")
-
-    # 문제가 있으면 종료 코드 1을 반환한다.
-    return 1 if problems else 0
-
-
-# 이 저장소 원본을 가리키는 링크만 지운다.
-# 원본 폴더가 없어도 링크 대상 경로로 판정한다.
-# 충돌이나 제거 실패면 1, 그 외에는 0을 반환한다.
-def unlink(source: Path, destination: Path) -> int:
-    # 이 저장소 원본을 가리키는 링크면 제거한다.
-    target = link_target(destination)
-    if target is not None and target.resolve() == source.resolve():
-        try:
-            remove_link(destination)
-        except OSError as exc:
-            print(f"  제거 실패: {exc}")
-            return 1
-        print(f"  제거: {source}")
-        return 0
-
-    # 다른 항목이면 유지하고, 항목이 없으면 미연결로 보고한다.
-    if target is not None or destination.exists():
-        print("  충돌: 기존 항목을 유지함")
-        return 1
-    print(f"  미연결: {source}")
-    return 0
+        problems += manage(source, destination, mode)
+    return int(bool(problems))
 
 
 # 커맨드라인 인자를 확인해 run을 실행하고 종료 코드를 반환한다.
 def main() -> int:
     parser = argparse.ArgumentParser(prog="nestlab agent", description=__doc__)
-    parser.add_argument("action", choices=("check", "link", "unlink"), help="연결 확인, 생성 또는 해제")
+    parser.add_argument("action", choices=("check", "install", "uninstall"), help="설치 확인, 설치 또는 제거")
     return run(parser.parse_args().action)
 
 
