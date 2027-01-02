@@ -22,6 +22,10 @@ class InstallGuardTest(unittest.TestCase):
             "nestlab hook install --global", "nestlab hook --global",
             'mv x "$HOME/.local/bin/nestlab"', 'mv x "$HOME/.local/bin/nestlab.cmd"',
             "python tools/nestlab/index.py hook install agent_loader --global",
+            "nestlab agent install", "nestlab skill install --all --global",
+            "nestlab terminal install", "nestlab.cmd terminal uninstall", "python tools/terminal_manager/index.py install",
+            "echo x >> ~/.zshrc", 'cp x "$HOME/Documents/PowerShell/profile.ps1"',
+            'cp x "$HOME/AppData/Roaming/Code/User/settings.json"',
             "python tools/hook_manager/index.py install -g",
             "python -m tools.hook_manager.index uninstall --global",
             "cd tools/hook_manager && python index.py install --global",
@@ -48,13 +52,21 @@ class InstallGuardTest(unittest.TestCase):
         for command in (r'Copy-Item x "$env:USERPROFILE\.local\share\nestlab\hooks\a.py"',
                         '$x = Join-Path $HOME ".local/share/nestlab"; Copy-Item a $x',
                         'Copy-Item -Destination "$HOME/.local/share/nestlab" -Path x',
-                        'Set-Content "$HOME/.claude/settings.json" x'):
+                        'Set-Content "$HOME/.claude/settings.json" x',
+                        "Set-Content $PROFILE.CurrentUserAllHosts x", "'x' >> $PROFILE", "[IO.File]::WriteAllText($PROFILE, 'x')",
+                        "Start-Process nestlab -ArgumentList terminal,install",
+                        "Start-Process -FilePath nestlab -Verb RunAs -ArgumentList 'hook install --global'"):
             self.assertTrue(guard.shell_install(command, ROOT, True), command)
+        # 보호 대상이 들어 있는 상위 폴더의 삭제와 이동도 차단한다.
+        for command in ("rm -rf ~/AppData/Roaming/Code/User", "rm -rf ~/AppData/Roaming/Code/User/*", "mv ~/.claude backup"):
+            self.assertTrue(guard.shell_install(command, ROOT, False), command)
 
     # 조회, 사용법, 설치 도구 테스트와 임시 폴더 작업은 허용한다.
     def test_allow_read_and_local_work(self):
         for command in ("python tools/set_hooks.py --help", "python tools/tests/test_set_hooks.py",
                         "nestlab hook --all", "nestlab hook check -g", "nestlab hook --list --global",
+                        "nestlab terminal check", "nestlab terminal install --help", "cat ~/.zshrc",
+                        "cp x .vscode/settings.json",
                         "nestlab skill --all", "nestlab hook install agent_loader",
                         "nestlab hook install --all", "nestlab task responses --help",
                         "python tools/hook_manager/index.py install --all",
@@ -63,7 +75,9 @@ class InstallGuardTest(unittest.TestCase):
                         "python -c \"print('set_hooks.install()')\"", 'Get-Content "$HOME/.local/share/nestlab/a"',
                         "cp ~/.local/share/nestlab/hooks/a.py .", "cp x ~/.local/share/nestlab-copy/a",
                         "python -c 'shutil.copytree(Path.home()/set_hooks.BUNDLE, temp)'",
-                        "cp x .agents-shared/hooks/a.py", "cp x ./tmp/.local/share/nestlab/a"):
+                        "cp x .agents-shared/hooks/a.py", "cp x ./tmp/.local/share/nestlab/a",
+                        "Get-Content $PROFILE", "rm -rf ~/Documents/other", "mv a.txt ~/Documents",
+                        "Start-Process nestlab -ArgumentList terminal,check", "Start-Process notepad README.md"):
             self.assertFalse(guard.shell_install(command, ROOT, True), command)
 
     # 인라인 설치와 파일 변경은 입력 코드만 검사한다. 설치 함수의 이름이나 읽기 원본으로 차단하지 않는다.

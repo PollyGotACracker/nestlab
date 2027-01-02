@@ -21,7 +21,7 @@ CHECKED = INSTALL | RUN | PROCESS | COPY | MOVE | WRITE | {"open"}
 
 
 # 변수와 경로 조합을 대입 순서대로 해석하고 실제 변경 인자만 검사한다.
-def python_install(tree: ast.Module, cwd: Path, installed, shell_install) -> bool:
+def python_install(tree: ast.Module, cwd: Path, installed, contains_installed, shell_install) -> bool:
     values = {}
     aliases = {}
 
@@ -137,7 +137,11 @@ def python_install(tree: ast.Module, cwd: Path, installed, shell_install) -> boo
             paths = [base or keys.get("file", first)]
         else:
             return False
-        return any(path is not None and installed(path, cwd) for path in paths)
+        # 이동하거나 삭제하는 폴더 안의 설치 경로도 검사한다.
+        source = base or (keys.get("src", first) if owner in ("os", "shutil") else None)
+        removed = paths if name == "rmtree" else [source] if name in MOVE else []
+        return (any(path is not None and installed(path, cwd) for path in paths)
+                or any(path and contains_installed(path, cwd) for path in removed))
 
     # 대입한 값과 별칭을 이후 문장에서 참조하도록 저장한다.
     def bind(target: ast.AST | None, source: ast.AST | None, loop: bool = False) -> None:

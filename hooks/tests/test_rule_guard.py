@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "rule_guard"))
-import index as entry
+from index import check
 import sub_rules as guard
 
 
@@ -18,15 +18,15 @@ class RuleGuardTests(unittest.TestCase):
                 name = f"{prefix}{kind}s/demo.py"
                 data = {"cwd": str(guard.ROOT), "tool_name": "Edit", "tool_input": {"file_path": name}}
                 with self.subTest(name=name), patch.object(guard, "read_session", return_value=[]) as session:
-                    self.assertIn(doc, guard.check(data))
+                    self.assertIn(doc, check(data))
                     session.return_value = [{"calls": [("Read", {"file_path": doc})]}]
-                    self.assertIsNone(guard.check(data))
+                    self.assertIsNone(check(data))
 
     # 다른 저장소에서 같은 상대 경로를 수정할 때는 세션 기록을 조회하지 않는다.
     def test_external(self):
         data = {"cwd": str(guard.ROOT.parent), "tool_name": "Edit", "tool_input": {"file_path": "hooks/demo.py"}}
         with patch.object(guard, "read_session") as session:
-            self.assertIsNone(guard.check(data))
+            self.assertIsNone(check(data))
             session.assert_not_called()
 
     # 기존 읽기 도구와 Codex의 직접 커맨드 및 중첩 커맨드를 구분한다.
