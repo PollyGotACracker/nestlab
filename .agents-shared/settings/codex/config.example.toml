@@ -11,6 +11,8 @@ status_line_provider = { server = "nestlab_status", tool = "statusline" }
 hooks = true
 default_mode_request_user_input = true
 prefer_mxc = true
+# 목표 도구(get_goal, create_goal, update_goal)의 지연 로딩을 해제해 모델에 직접 제공한다.
+defer_goal_tools = false
 
 [windows]
 sandbox = "elevated"
