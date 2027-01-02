@@ -39,7 +39,7 @@ def add_webhook(repository: str, url: str) -> str:
         return f"실패 ({error})"
 
 
-# 웹후크 URL과 대상 저장소를 묻고 등록한다. 실패한 저장소가 있거나 중단하면 1을 반환한다.
+# 웹훅 URL과 대상 저장소를 묻고 등록한다. 실패한 저장소가 있거나 중단하면 1을 반환한다.
 def main() -> int:
     for stream in (sys.stdin, sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8")
@@ -50,8 +50,8 @@ def main() -> int:
         repositories = json.loads(run_gh("repo", "list", "--limit", "500", "--json", "nameWithOwner,isPrivate"))
 
         # 알림을 보낼 Discord 주소를 묻는다.
-        print("Discord 채널 설정 → 연동 → 웹후크 → 새 웹후크 → 웹후크 URL 복사")
-        url = input("웹후크 URL\n> ").strip().rstrip("/").removesuffix("/github")
+        print("Discord 채널 설정 → 연동 → 웹훅 → 새 웹훅 → 웹훅 URL 복사")
+        url = input("웹훅 URL\n> ").strip().rstrip("/").removesuffix("/github")
         while not WEBHOOK_PATTERN.fullmatch(url):
             url = input("  ! https://discord.com/api/webhooks/ 로 시작하는 주소를 입력하세요.\n> ").strip().rstrip("/").removesuffix("/github")
 
@@ -66,6 +66,8 @@ def main() -> int:
             item["nameWithOwner"] for item in repositories
             if item["nameWithOwner"].split("/")[1] not in skipped and (private or not item["isPrivate"])
         ]
+        for target in targets:
+            print(f"  - {target}")
         if input(f"\n저장소 {len(targets)}개에 연결하시겠습니까? (y/n)\n> ").strip().lower() != "y":
             print("연결하지 않았습니다.")
             return 1

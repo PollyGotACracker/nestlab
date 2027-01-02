@@ -34,9 +34,11 @@ class SetGithubWebhooksTests(unittest.TestCase):
             patch.object(tool, "run_gh", fake_gh), patch.object(tool.shutil, "which", lambda name: name),
             patch("builtins.input", side_effect=["wrong", URL, "", "", "y"]),
             patch.object(sys, "stdin", io.TextIOWrapper(io.BytesIO())), patch.object(sys, "stderr", io.TextIOWrapper(io.BytesIO())),
-            redirect_stdout(io.TextIOWrapper(io.BytesIO())),
+            redirect_stdout(io.TextIOWrapper(io.BytesIO())) as output,
         ):
             self.assertEqual(tool.main(), 0)
+            output.flush()
+            self.assertIn("  - me/new\n  - me/old", output.buffer.getvalue().decode().replace("\r\n", "\n"))
         self.assertEqual(sent, {"repos/me/new/hooks": f"{URL}/github"})
 
 
