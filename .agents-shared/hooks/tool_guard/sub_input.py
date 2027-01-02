@@ -64,9 +64,9 @@ def format_reason(prompt: str, target: str = "") -> str | None:
     return None
 
 
-LEAK = "서브에이전트 입력과 문서에서 사건 문서 경로와 세션 기록 정보를 제거하십시오: `{leak}`"
+LEAK = "서브에이전트 입력과 문서에서 사건 로그 경로와 세션 기록 정보를 제거하십시오: `{leak}`"
 
-# text와 text가 가리키는 작업 문서(조사 결과와 회차 결과 절 제외)에서 기록 정보 형식이나 주어진 세션 id(전체 및 앞 8자)가 든 첫 줄이다.
+# text와 text가 가리키는 작업 로그(조사 결과와 회차 결과 절 제외)에서 기록 정보 형식이나 주어진 세션 id(전체 및 앞 8자)가 든 첫 줄이다.
 def session_leak(text: str, cwd: str | None, *session_ids: str | None) -> str | None:
     # 검사할 세션 id와 본문(요청과 가리킨 문서)을 구한다.
     root = sub_docs.project_root(cwd)
@@ -181,7 +181,7 @@ def spawned_names(transcript: str | None) -> set[str]:
 
 
 # director가 서브에이전트(agentId 또는 세션이 생성한 이름)에 보내는 SendMessage의 위반 사유를 반환한다.
-# 일반 요청은 기록 정보만 검사하고 작업 문서를 지정하면 배정 형식도 검사한다.
+# 일반 요청은 기록 정보만 검사하고 작업 로그를 지정하면 배정 형식도 검사한다.
 def send_message_reason(data: dict) -> str | None:
     tin = data.get("tool_input") or {}
     to = AGENT_REF.sub("", str(tin.get("to") or "").strip())

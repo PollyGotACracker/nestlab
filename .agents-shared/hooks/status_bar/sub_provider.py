@@ -5,7 +5,7 @@ import re
 import sys
 
 from sub_agents import discover_agents
-from sub_docs import ROOT
+from sub_paths import ROOT
 from sub_role import codex_rollout, first_line, injected_agent
 from sub_usage import Usage
 

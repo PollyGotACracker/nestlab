@@ -335,10 +335,10 @@ CHECKOUT_PATH = (r"checkout(?! (?:.* )?(?:-[a-zA-Z]*[bBtd][a-zA-Z]*|--orphan|--t
 # 작업 폴더의 변경을 폐기하는 git 커맨드이다.
 GIT_DISCARD = re.compile(GIT + rf"(?:restore|{CHECKOUT_PATH}|reset\b.* --hard)(?= |$)")
 GIT_APPLY = re.compile(GIT + r"apply(?= |$)")
-# 권한 요청 처리기가 쓰기로 판정하는 git 하위 커맨드이다.
+# 권한 요청 처리기와 읽기 전용 역할 검사가 쓰기로 판정하는 git 하위 커맨드이다. 도움말 조회는 제외한다.
 GIT_WRITE = re.compile(
-    GIT + r"(?:commit|add|push|rm|mv|checkout|switch|stash(?!\s+(?:list|show)\b)|tag|pull|fetch|apply|merge|am"
-    r"|init|clone|submodule|worktree(?!\s+(?:list|--help)\b)|gc|reset|update-index|read-tree|checkout-index|sparse-checkout|update-ref"
+    r"(?!git [\w-]+ (?:--help|-h)$)" + GIT + r"(?:commit|add|push|rm|mv|checkout|switch|stash(?!\s+(?:list|show)\b)|tag(?!\s*$|\s+(?:-l|--list)\b)|pull|fetch|apply|merge|am"
+    r"|rebase|revert|cherry-pick|clean|prune|filter-branch|filter-repo|init|clone|submodule|worktree(?!\s+(?:list|--help)\b)|gc|reset|update-index|read-tree|checkout-index|sparse-checkout|update-ref"
     r"|symbolic-ref|replace|notes|config\s+--(?:add|unset|unset-all|replace-all|rename-section|remove-section|edit)"
     r"|branch\s+(?:-[dDmMcC]|--(?:delete|move|copy|force|set-upstream-to|unset-upstream))"
     r"|remote\s+(?:add|remove|rename|set-url))(?=\s|$)")
@@ -365,6 +365,38 @@ REASON_CD = "{token}은 저장소 밖이거나 정할 수 없는 작업 위치�
 # 대상 폴더를 변수나 치환으로 지정한 git 옵션과 환경 변수이다.
 UNKNOWN_GIT_DIR = re.compile(r"(?:(?<!\S)-C[ \t]*|--(?:git-dir|work-tree)[= \t]+|\bGIT_(?:DIR|WORK_TREE)=)[^\s;&|]*[$%`]")
 
+# 뒤따르는 커맨드에 파일 이름을 전달하는 프로그램, 값을 받는 git restore 옵션과 그 밖의 긴 옵션이다.
+FILE_SUPPLIERS = {"xargs", "find", "parallel", "fd"}
+RESTORE_VALUES = {"-s", "--source", "--conflict", "--pathspec-from-file"}
+RESTORE_FLAGS = {"--staged", "--worktree", "--patch", "--quiet", "--progress", "--ours", "--theirs", "--merge", "--overlay",
+                 "--ignore-unmerged", "--ignore-skip-worktree-bits", "--recurse-submodules", "--pathspec-file-nul"}
+
+
+# 복원할 파일을 변수, 치환, 파일 목록이나 다른 프로그램의 출력으로 지정한 git restore가 있으면 True를 반환한다.
+def unknown_restore(command: str) -> bool:
+    # sub_search가 이 모듈을 불러오므로 함수 안에서 불러온다.
+    from sub_search import Command, base_name, git_command, parse, program, split_options
+    found = False
+    for call in (c for powershell in (False, True) for c in parse(command, powershell) if isinstance(c, Command)):
+        start = program(call.words)
+        name = base_name(call.words[start].text) if start < len(call.words) else ""
+        for index, word in enumerate(call.words):
+            if base_name(word.text) != "git" or index > start and name in NOT_WRAPPERS - FILE_SUPPLIERS:
+                continue
+            action, args, _ = git_command(call.words[index + 1:])
+            if action != "restore":
+                continue
+            found = True
+            if FILE_SUPPLIERS.intersection(base_name(w.text) for w in call.words[:index]):
+                return True
+            options, files = split_options(args, RESTORE_VALUES, RESTORE_FLAGS)
+            if any(key == "--pathspec-from-file" or "$" in key for key, _ in options):
+                return True
+            # 작은따옴표 안의 `$`는 파일 이름에 포함된 문자이다.
+            if any(re.search(r"[$%]|^@", w.text) and f"'{w.text}'" not in call.raw for w in files):
+                return True
+    return not found and bool(re.search(r"[$`]", command))
+
 
 # 정규화한 gh api 호출에서 조회로 식별할 수 없는 요청은 승인을 요구한다.
 def api_prompt(call: str) -> bool:
@@ -390,11 +422,12 @@ def api_prompt(call: str) -> bool:
     return payload and not read_method
 
 
-# 승인 창에서 결정할 호출이 있으면 True를 반환한다. 대상 폴더를 알 수 없는 git restore도 포함한다.
+# 승인 창에서 결정할 호출이 있으면 True를 반환한다. 대상 폴더나 복원할 파일을 알 수 없는 git restore도 포함한다.
 def needs_prompt(command: str) -> bool:
     calls = git_calls(command)
-    return any(PROMPT.match(c) or api_prompt(c) for c in calls) or bool(
-        UNKNOWN_GIT_DIR.search(command) and any(re.match(r"git restore(?= |$)", c) for c in calls))
+    return any(PROMPT.match(c) or api_prompt(c) for c in calls) or (
+        any(re.match(r"git restore(?= |$)", c) for c in calls)
+        and (bool(UNKNOWN_GIT_DIR.search(command)) or unknown_restore(command)))
 
 
 # Codex가 그대로 읽는 따옴표 문자열과, 그 밖의 위치에 있으면 커맨드를 나누지 않는 셸 문법이다.

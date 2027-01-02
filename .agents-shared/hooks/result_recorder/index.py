@@ -11,7 +11,7 @@ HOOKS = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(HOOKS / "common"), str(HOOKS)]
 
 from sub_call import VERDICT, refute_mode, task_stage
-from sub_docs import OPTION, OPTION_CLAIM, doc, loop_count, saved_report, sibling, strip_task_comments, task_id, template_text
+from sub_docs import OPTION, OPTION_CLAIM, doc, loop_count, saved_report, sibling, task_id, template_text
 from sub_role import codex_rollout, director_assignment, first_prompt, resolve_role
 from sub_runner import setup_runner
 from sub_session import agent_transcript, handback_report
@@ -243,10 +243,9 @@ def write_claims(refute_doc: Path, message: str) -> None:
     replaced = re.sub(r"(^## 주장 목록[^\n]*\n)(.*?)(?=^## |\Z)", lambda m: f"{m.group(1)}\n{body}\n\n", text, count=1, flags=re.M | re.S)
     if replaced != text:
         refute_doc.write_text(replaced, encoding="utf-8")
-    strip_task_comments(refute_doc)
 
 
-# 저장할 문서를 PreToolUse 작업 문서 쓰기와 같은 검사(제목 구조, 한계 출처, 조사 문서의 출처 형식)로 확인한다.
+# 저장할 문서를 PreToolUse 작업 로그 쓰기와 같은 검사(제목 구조, 한계 출처, 조사 문서의 출처 형식)로 확인한다.
 # 위반이면 문서 이름, 위반 행, 템플릿 이름을 담은 사유를, 통과하면 None을 반환한다.
 def document_reason(target: Path, text: str, refute: bool, blocks: list[str]) -> str | None:
     from sub_docs import constraint_reason, structure_reason
@@ -321,7 +320,6 @@ def write_result(target: Path, prompt: str, message: str, refute: bool) -> str |
             reason += f" 보고의 해당 줄: `{lines[int(row[1]) - 1].strip()[:120]}` 이 줄을 고쳐 제출하십시오."
         return reason
     target.write_text(text, encoding="utf-8")
-    strip_task_comments(target)
     if not refute:
         write_claims(sibling(target, "refute"), "\n".join(blocks))
     return None
@@ -350,8 +348,7 @@ def save(data: dict, runner: str) -> str | None:
         return
 
     # SubagentHandback으로 넘긴 보고가 최종 결과이다. 뒤따르는 후속 응답으로 덮어쓰지 않는다.
-    report = handback_report(path)
-    message = report or (data.get("last_assistant_message") or "").strip()
+    message = handback_report(path) or (data.get("last_assistant_message") or "").strip()
 
     # 반증 여부를 가리고 저장하지 않을 경우를 건너뛴다.
     prompt = first_prompt(path) or "\n".join(str(v) for v in (data.get("tool_input") or {}).values())
@@ -363,9 +360,6 @@ def save(data: dict, runner: str) -> str | None:
         return None
     if not message:
         return "조사 또는 반증 결과를 제출하십시오."
-    # Claude는 Handback 없이 끝난 응답을 하네스가 되돌려 다시 보고하게 한다. 그 응답을 저장하면 회차가 둘이 된다.
-    if refute and runner == "claude" and not report:
-        return
     if saved_report(message, data.get("cwd"), refute):  # 이미 저장해 경로로 바뀐 보고는 덮어쓰지 않는다.
         return
 

@@ -15,7 +15,6 @@ HOOKS = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(HOOKS), str(HOOKS / "common"), str(HOOKS.parent / "tools")]
 
 import context_monitor.index as context_hook
-import response_validator.index as quality
 import tool_guard.index as tool_hook
 import permission_handler.index as permission
 from sub_task_launchers import launcher_files
@@ -27,9 +26,9 @@ from sub_task_docs import create
 TASK = "20261124-120000-cross"
 
 
-# 템플릿의 주석을 지우고 자리표시자와 생성기가 채우는 요구사항 자리를 값으로 채운다. 출처 자리는 URL, 번호 자리는 1이다.
+# 템플릿의 자리표시자와 생성기가 채우는 요구사항 자리를 값으로 채운다. 출처 자리는 URL, 번호 자리는 1이다.
 def fill(text: str) -> str:
-    text = sub_docs.strip_comments(text).replace("<파일:행 | URL>", "https://example.com/a")
+    text = text.replace("<파일:행 | URL>", "https://example.com/a")
     text = re.sub(r"\{요구사항 (?:이름|목표)\}", "값", text)
     return re.sub(r"<[^<>\n]+>", lambda m: "1" if m[0] == "<번호>" else "값", text)
 
@@ -46,34 +45,7 @@ agent = lambda text: {"type": "assistant", "message": {"content": [{"type": "tex
 
 
 class CrossHooks(unittest.TestCase):
-    # 인정 표현과 응답 마지막 두 문장의 미흡 판정을 독립적으로 검사한다.
-    def test_admission_and_ending_patterns(self):
-        for text in ("건너뛰었고", "건너뛰었다", "건너뛰었습니다"):
-            self.assertEqual(quality.admissions(text), [])
-        self.assertEqual(quality.admissions("제가 누락했습니다."), ["누락했"])
-        self.assertEqual(quality.admissions("누락했습니다."), [])
-        self.assertEqual(quality.admissions("앞 응답에서 코드를 빠뜨린 부분이에요."), [])
-        self.assertEqual(quality.admissions("제가 diff를 빠뜨린 탓입니다."), ["제가 diff를 빠뜨린"])
-        self.assertEqual(quality.admissions("제가 diff를 빠뜨렸어요."), ["빠뜨렸"])
-        self.assertEqual(quality.check({"last_assistant_message": "철회합니다."}), quality.REASON_CAUSE)
-
-    # 원인 인정, 부실 작성, 잘못 분류, 생략, 미해결 중단, 반복 지적 유발을 감지하고 조건, 부정 서술과 화자 없는 서술은 감지하지 않는다.
-    def test_admission_added_patterns(self):
-        for text, hit in (("제가 설계 논의 템플릿을 고른 것이 문제였습니다.", "것이 문제였"),
-                          ("제가 부실하게 작성한 구현안을 제출했습니다.", "부실하게 작성"),
-                          ("제가 질문을 설계 논의로 잘못 분류했습니다.", "잘못 분류"),
-                          ("제가 변경 함수를 생략한 채 요청했습니다.", "생략한 채"),
-                          ("제가 문제를 해결하지 않고 중단했습니다.", "제가 문제를 해결하지 않고 중단했습니다"),
-                          ("같은 내용을 여러 번 지적하게 해드렸습니다.", "지적하게 해드렸")):
-            with self.subTest(text=text):
-                self.assertEqual(quality.admissions(text), [hit])
-        for text in ("요청을 잘못 분류하면 기록이 누락됩니다.", "제가 고른 것이 문제였던 것은 아닙니다.",
-                     "옵션을 생략한 채 실행하면 기본값을 씁니다.", "응답 형식이 맞지 않은 것이 문제였습니다.",
-                     "검사 도구가 31개를 놓쳤어요.", "질문을 설계 논의로 잘못 분류했습니다."):
-            with self.subTest(text=text):
-                self.assertEqual(quality.admissions(text), [])
-
-    # 생성기로 만든 작업 문서와 director 세션 환경을 준비한다.
+    # 생성기로 만든 작업 로그와 director 세션 환경을 준비한다.
     def setUp(self):
         role = patch.dict(os.environ, {"NESTLAB_AGENT": "director"})
         role.start()
@@ -90,30 +62,33 @@ class CrossHooks(unittest.TestCase):
         self.seq += 1
         return save(self.root / f"t{self.seq}.jsonl", rows)
 
-    # director의 작업 문서 쓰기를 PreToolUse hook으로 판정한다. 허용이면 None이다.
+    # director의 작업 로그 쓰기를 PreToolUse hook으로 판정한다. 허용이면 None이다.
     def write(self, name: str, content: str):
-        rows = [user("작업 문서 작성"), {"type": "assistant", "message": {"stop_reason": "tool_use", "content": [
-            {"type": "text", "text": "Write로 경과 문서에 검증 결과를 기록합니다."},
-            {"type": "tool_use", "id": "doc", "name": "Skill", "input": {"skill": "nestlab-implement-doc"}},
-        ]}}, user([{"type": "tool_result", "tool_use_id": "doc", "content": "ok"}])]
         data = {"tool_name": "Write", "tool_input": {"file_path": str(self.folder / name), "content": content},
-                "cwd": str(self.root), "agent_type": "director", "transcript_path": self.transcript(rows)}
+                "cwd": str(self.root), "agent_type": "director",
+                "transcript_path": self.transcript([user("작업 로그 작성")])}
         return tool_hook.check(data, "claude")
 
-    # 작업 문서 주석은 자리표시자를 모두 채운 절에서만 지우고, 채우지 않은 절의 작성 안내 주석은 남긴다.
-    def test_strip_filled_section_comments(self):
-        status = self.folder / "status.md"
-        status.write_text("# 작업\n\n## 원인 분석\n\n<!-- 원인 안내 -->\n\n원인: 형식이 다르다.\n\n"
-                          "## 검증 결과\n\n<!-- 검증 안내 -->\n\n- <검증 결과>\n", encoding="utf-8")
-        sub_docs.strip_task_comments(status)
-        self.assertEqual(status.read_text(encoding="utf-8"), "# 작업\n\n## 원인 분석\n\n원인: 형식이 다르다.\n\n"
-                                                             "## 검증 결과\n\n<!-- 검증 안내 -->\n\n- <검증 결과>\n")
-
-    # 생성기 템플릿으로 만든 작업 문서 네 종류의 원문 쓰기는 PreToolUse hook을 통과한다.
+    # 생성기 템플릿으로 만든 작업 로그 네 종류의 원문 쓰기는 PreToolUse hook을 통과한다.
     def test_generated_docs_pass_write_hook(self):
         for name in ("status.md", "implement.md", "research.md", "refute.md"):
             with self.subTest(name=name):
                 self.assertIsNone(self.write(name, (self.folder / name).read_text(encoding="utf-8")))
+
+    # 작업 로그의 제목 오류는 문서별 도움말로 안내한다.
+    def test_document_help(self):
+        for kind in ("status", "implement", "research", "refute"):
+            name = kind + ".md"
+            body = (self.folder / name).read_text(encoding="utf-8")
+            reason = self.write(name, body + "\n## 잘못된 절\n")
+            self.assertIn(f"nestlab task docs {kind} --help", reason)
+
+    # 검증 결과와 원인 분석의 출처 기준을 구분한다.
+    def test_status_source(self):
+        result = "## 검증 결과\n- 확인 범위와 한계: 임시 프로젝트에서 실행했다."
+        self.assertIsNone(sub_docs.constraint_reason(result, "status"))
+        reason = sub_docs.constraint_reason("## 원인 분석\n- 원인: 설정 오류", "status")
+        self.assertIn("nestlab task docs status --help", reason)
 
     # 외부 저장소에서 같은 이름의 폴더에 Python 파일을 작성할 수 있다.
     def test_external_write(self):
@@ -156,7 +131,15 @@ class CrossHooks(unittest.TestCase):
         self.assertIn("판정이 없습니다", reports.write_result(refute, "", verdict, True))
         line = "- 주장 1: 지지 | 출처: https://example.com/a"
         verdict = verdict.replace(line, "\n".join(line.replace("1:", f"{i}:") for i in range(1, 5)))
-        self.assertIsNone(reports.write_result(refute, "", verdict, True))
+        # 마지막 응답으로 제출한 반증 결과는 두 도구에서 같은 회차에 저장한다.
+        parent = self.transcript([{"type": "agent-setting", "agentSetting": "rio"}])
+        child = self.transcript([user(f"task: refute\ninput: .agent-logs/task/{TASK}/refute.md")])
+        data = {"agent_type": "ricky", "agent_id": "a1", "last_assistant_message": verdict, "cwd": str(self.root),
+                "transcript_path": parent, "agent_transcript_path": child}
+        for runner in ("claude", "codex"):
+            with self.subTest(runner=runner):
+                self.assertIsNone(reports.save(data, runner))
+                self.assertEqual(sub_docs.loop_count(refute.read_text(encoding="utf-8")), 1)
 
     # 결과 저장은 director가 배정한 실행만 검사한다.
     def test_report_save_checks_director_assignment_only(self):
@@ -192,19 +175,23 @@ class CrossHooks(unittest.TestCase):
             if "보존" in text:
                 self.assertIn("## 다음 절\n보존", result)
 
-    # 같은 초과 구간에서는 안내를 생략하고 기준 미만으로 내려간 뒤에는 다시 지시한다.
+    # 기록은 경과 문서가 있을 때만 지시한다. 같은 초과 구간에서는 안내를 생략하고 기준 미만으로 내려간 뒤에는 다시 지시한다.
     def test_context_reminder_after_compaction(self):
         high = {"type": "assistant", "message": {"usage": {"input_tokens": 200000}}}
         low = {"type": "assistant", "message": {"usage": {"input_tokens": 9000}}}
         data = {"cwd": str(self.root), "agent_type": "director", "transcript_path": self.transcript([high])}
         reason, notice = context_hook.check(data)
-        self.assertEqual(reason, "컨텍스트가 200,000 토큰 이상입니다. 경과 문서를 갱신하십시오.")
+        self.assertEqual(reason, "컨텍스트가 200,000 토큰 이상입니다. 진행 중인 작업이 있으면 작업 로그에 결정 사항, 현재 결과와 다음 작업을 기록하십시오.")
         with patch.object(context_hook, "selected_status", return_value=None):
-            self.assertIn("경과 문서를 작성", context_hook.check(data)[0])
+            self.assertEqual(context_hook.check(data), (reason, notice))
         stop = {"type": "attachment", "attachment": {"type": "hook_blocking_error", "hookName": "Stop",
                 "blockingError": {"blockingError": reason}}}
-        for rows, expected in [([high, stop, high], (None, None)), ([high, stop, low], (None, None)),
-                               ([high, stop, low, high], (reason, notice))]:
+        shown = {"type": "attachment", "attachment": {"type": "hook_system_message", "hookName": "Stop", "content": notice}}
+        asked = {"type": "attachment", "attachment": {"type": "hook_additional_context", "hookName": "PostToolUse:Bash",
+                 "content": [context_hook.REQUEST]}}
+        for rows, expected in [([high, stop, shown, high], (None, None)), ([high, stop, shown, low], (None, None)),
+                               ([high, asked, high], (None, context_hook.USER_NOTICE)),
+                               ([high, stop, shown, low, high], (reason, notice))]:
             data["transcript_path"] = self.transcript(rows)
             self.assertEqual(context_hook.check(data), expected)
 
@@ -218,17 +205,20 @@ class CrossHooks(unittest.TestCase):
                 for lines in ((broken, json.dumps(row).encode()), (json.dumps(row).encode(), broken)):
                     with self.subTest(runner=runner, lines=lines):
                         path.write_bytes(b"\n".join(lines))
-                        self.assertEqual(context_hook.context_usage(str(path), runner), (250000, False))
+                        self.assertEqual(context_hook.context_usage(str(path), runner)[0], 250000)
 
-    # compact 문구는 director와 Codex에서 에이전트에게 안내를 지시하고, 그 밖의 Claude 메인에서 사용자에게 실행을 요청한다.
+    # 작업 중인 메인 세션은 역할에 관계없이 기록과 압축을 안내한다.
     def test_compact_notice_audience(self):
         data = {"cwd": str(self.root), "transcript_path": self.transcript([user("시작")])}
         guide = "컨텍스트가 200,000 토큰 이상입니다. 사용자에게 compact 실행을 안내하십시오."
-        direct = "컨텍스트가 200,000 토큰 이상입니다. compact를 실행하십시오."
-        with patch.object(context_hook, "context_usage", return_value=(200000, False)):
-            for role, runner, expected in (("director", "claude", guide), ("assistant", "claude", guide), ("worker", "claude", direct), ("assistant", "codex", guide)):
-                with self.subTest(role=role, runner=runner):
-                    self.assertEqual(context_hook.check({**data, "agent_type": role}, runner)[1], expected)
+        with patch.object(context_hook, "context_usage", return_value=(200000, float("inf"), "")):
+            for role in ("assistant", "director", "worker", "documenter", "researcher", "reviewer"):
+                for runner in ("claude", "codex"):
+                    with self.subTest(role=role, runner=runner):
+                        current = {**data, "agent_type": role, "hook_event_name": "PostToolUse"}
+                        self.assertEqual(context_hook.check(current, runner)[1], guide)
+                        self.assertTrue(context_hook.handoff(current, runner))
+
     # 설치한 실행 파일과 일치하는 작업 커맨드만 허용하고 변조된 실행 파일은 거부한다.
     def test_task_launcher(self):
         with patch.object(permission, "TASK_DOCS_HOME", self.root):
@@ -245,14 +235,14 @@ class CrossHooks(unittest.TestCase):
                     path.write_bytes(b"modified")
                     self.assertEqual(tool_hook.script_reason(command, self.root), tool_hook.REASON_SCRIPT)
 
-    # 공용 응답 생성과 템플릿 조회는 허용하고, 문서 생성기의 템플릿 출력과 질문 템플릿 생성은 막힌다.
+    # 응답과 질문 생성 및 조회를 허용하고 작업 로그 관리자와 미등록 템플릿의 조회는 차단한다.
     def test_response_commands(self):
         root = HOOKS.parents[1]
         responses = ".agents-shared/tools/task_response_generator/index.py"
-        docs = ".agents-shared/tools/task_document_generator/index.py"
-        allowed = [f"python -B {responses} common-measure", f"python -B {responses} --print-template question-task",
-                   f"python -B {responses} --print question-task", f"python -B {responses} -p question-task"]
-        blocked = [f"python -B {docs} --print common-measure", f"python -B {responses} question-task",
+        docs = ".agents-shared/tools/task_log_manager/index.py"
+        allowed = [f"python -B {responses} common-measure", f"python -B {responses} --print question-task",
+                   f"python -B {responses} -p question-task"]
+        blocked = [f"python -B {docs} --print common-measure",
                    f"python -B {responses} -p unknown"]
         for command in allowed:
             with self.subTest(command=command):

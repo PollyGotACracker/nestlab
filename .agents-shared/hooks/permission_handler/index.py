@@ -4,32 +4,39 @@ from __future__ import annotations
 
 import json
 import re
-import shlex
 import sys
 from pathlib import Path
 
 HOOKS = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(HOOKS / "common"), str(HOOKS)]
 
-from sub_docs import RESPONSE_FORMS, RESPONSE_TEMPLATES, project_root
+from sub_docs import RESPONSE_TEMPLATES, project_root
 from sub_paths import CODE_ROOT, NESTLAB_CLI, ROOT, TASK_INDEX_REL, TASK_REL
 from sub_role import main_session
 from sub_runner import setup_runner
 from sub_session import QUESTION_TOOLS
-from sub_write import SHELLS, SUBCOMMAND, bash_command, command_parts, git_calls, git_write, needs_prompt, plain
+from sub_write import SHELLS, bash_command, command_parts, git_calls, git_write, needs_prompt
 from sub_task_docs import KINDS, TASK_ID
 from sub_task_launchers import LAUNCHERS, trusted_launcher
 
-# 단일 커맨드가 아님을 나타내는 문자(하위 커맨드 구분자, 치환, 리다이렉트)
-COMPOUND = re.compile(r"[`<>\n]|\$\(")
+# 두 셸과 cmd가 같은 내용으로 해석하는 인자만 나열한 단일 커맨드 형식. PowerShell은 둥근따옴표도 따옴표로 해석한다.
+CONTROL = r"\x00-\x08\x0b-\x1f\x7f-\x9f\u2028\u2029"
+TOKEN = (r"(?:(?:[\w./:+=-]|\\(?=[\w.])|(?<=\w)~)+"
+         rf'|"(?:[^"`$\\“”„{CONTROL}]|\\(?!["\\]))*"'
+         rf"|'(?:[^'\\‘’‚‛{CONTROL}]|\\(?!['\\]))*')")
+TOKENS = re.compile(rf"{TOKEN}(?: +{TOKEN})*")
+# PowerShell은 공백이 없는 인자를 따옴표 없이 cmd 실행 파일에 전달하므로 cmd가 커맨드 문자로 해석한다.
+CMD_META = re.compile(r"[&|<>^]")
+CMD_VARIABLE = re.compile(r"%[A-Za-z_=]")
+HELP = ("-h", "--help")
 # 셸에서 단일 인용 부호로 감싼 JSON 배열을 응답 생성기에 전달하는 형식
-RESPONSE_PIPE = re.compile(r"(?:echo\s+|printf\s+'%s'\s+)?'(\[[^'\r\n]*\])'\s*\|\s*(nestlab(?:\.cmd)?\s+task\s+responses\s+[\w-]+)")
+RESPONSE_PIPE = re.compile(r"(?:echo\s+|printf\s+'%s'\s+)?'(\[[^'‘’‚‛\r\n]*\])'\s*\|\s*(nestlab(?:\.cmd)?\s+task\s+responses\s+[\w-]+)")
 # 승인 창 없이 질문을 전달해야 하는 도구
 QUESTION = QUESTION_TOOLS + ("ExitPlanMode",)
 TASK_DOCS_HOME = Path.home()
 
 
-# 신뢰한 실행 파일의 단일 호출과 현재 저장소에 한정된 작업 문서 인자를 확인한다.
+# 신뢰한 실행 파일의 단일 호출과 현재 저장소에 한정된 작업 로그 인자를 확인한다.
 # 응답 생성기는 템플릿 출력과 표준 입력을 사용하는 응답 생성만 허용한다.
 def task_docs_command(command: str, cwd: str | Path | None = None) -> bool:
     command = command.strip()
@@ -37,17 +44,11 @@ def task_docs_command(command: str, cwd: str | Path | None = None) -> bool:
         command = pipe[2]
     if command.startswith("& "):
         command = command[2:].lstrip()
-    if SUBCOMMAND.search(plain(command)) or COMPOUND.search(command) or "$" in command or "%" in command:
+    if not TOKENS.fullmatch(command) or CMD_VARIABLE.search(command):
         return False
     try:
-        tokens = shlex.split(command, posix=False)
-        for token in tokens:
-            quoted = len(token) >= 2 and token[0] == token[-1] and token[0] in "\"'"
-            if not quoted and any(mark in token for mark in "*?[]{}"):
-                return False
-        args = [token[1:-1] if len(token) >= 2 and token[0] == token[-1] and token[0] in "\"'" else token
-                for token in tokens]
-        if not args:
+        args = [token[1:-1] if token[0] in "\"'" else token for token in re.findall(TOKEN, command)]
+        if any('"' in arg or CMD_META.search(arg) and " " not in arg for arg in args):
             return False
         executable = args.pop(0)
         base = Path(cwd or Path.cwd()).resolve()
@@ -70,35 +71,49 @@ def task_docs_command(command: str, cwd: str | Path | None = None) -> bool:
                     return False
                 args = ["task", name, *args]
         if args[:2] == ["doc", "validate"]:
-            return all(v in ("-i", "-s", "--inst", "--sentence", "-h", "--help") for v in args[2:]) or (
-                len(args) >= 4 and args[-2] in ("-t", "--target") and not args[-1].startswith("-")
-                and all(v in ("-i", "-s", "--inst", "--sentence") for v in args[2:-2]))
+            return args[2:] in ([], ["-h"], ["--help"]) or (
+                len(args) == 4 and args[2] in ("-t", "--target") and not args[3].startswith("-"))
+        if args[-1:] and args[-1] in HELP and args[:-1] in ([], ["task"]):
+            return True
         if len(args) < 2 or args[0] != "task" or args[1] not in LAUNCHERS:
             return False
         name, args = args[1], args[2:]
-        if args in (["--help"], ["-h"]):
+        if args and args[-1] in HELP and (len(args) == 1 or name == "docs" and len(args) == 2 and args[0].isalpha()):
             return True
         if name == "responses":
             if len(args) == 1:
-                return args[0] in RESPONSE_FORMS
-            if not args or args[0] not in ("-p", "--print", "--print-template"):
+                return args[0] in RESPONSE_TEMPLATES
+            if not args or args[0] not in ("-p", "--print"):
                 return False
             return len(args) == 2 and args[1] in RESPONSE_TEMPLATES
         options, kinds = {}, []
+        content = {"-a": "--add", "--add": "--add", "-c": "--content", "--content": "--content"} if name == "docs" else {}
         while args:
             key = args.pop(0)
+            if key in ("--show", "-p") and name == "docs" and "--show" not in options:
+                options["--show"] = True
+                continue
             if key in KINDS and name == "docs" and key not in kinds:
                 kinds.append(key)
                 continue
-            key = {"-t": "--task", "-T": "--title", "-r": "--root"}.get(key, key)
-            if key not in ("--task", "--title", "--root") or key in options or not args:
+            # 기록할 내용은 여러 번 지정할 수 있다.
+            if key in content and args:
+                options[content[key]] = args.pop(0)
+                continue
+            key = {"-t": "--task", "-T": "--title", "-r": "--root", "-s": "--section"}.get(key, key)
+            if key not in ("--task", "--title", "--root", "--section") or key in options or not args:
                 return False
             value = args.pop(0)
             if not value.strip() or value.startswith("-"):
                 return False
             options[key] = value
         task = options.get("--task", "")
-        if not TASK_ID.fullmatch(task) or ("--title" in options) != (name == "docs"):
+        writing = "--section" in options
+        showing = "--show" in options
+        if showing and (writing or len(kinds) > 1):
+            return False
+        if not TASK_ID.fullmatch(task) or writing != bool({"--add", "--content"} & options.keys()) \
+                or ("--title" in options) != (name == "docs" and not writing and not showing) or (writing and name != "docs"):
             return False
 
         # 경로 재지정이나 링크로 다른 저장소와 임시 폴더를 변경하는 호출을 차단한다.
@@ -117,14 +132,17 @@ REASON_CHECK_ERROR = "훅 검사에서 오류가 발생하여 호출이 차단�
 
 
 # 질문 도구는 출력 없이 둔다(None). PreToolUse 검사를 어긴 호출은 사유와 함께 deny dict, 통과한 호출은 allow이다.
-# git 쓰기, 비가역 작업과 PR 생성, 병합, 닫기는 통과해도 None으로 두어 승인 창을 유지한다.
+# Claude의 세션 경로 밖 접근과 git 쓰기, 비가역 작업, PR 생성, 병합, 닫기는 None으로 두어 승인 창을 유지한다.
 # Claude의 bypassPermissions에서는 승인 대상이 아닌 git 쓰기도 allow이다. 저장소를 바꾸는 환경 변수를 대입한 git rm, mv는 제외한다.
 def decide(data: dict, runner: str) -> str | dict | None:
     name = data.get("tool_name")
     if name in QUESTION:
         return None
+    from sub_path import OutsideReason
     from tool_guard.index import check
     reason = check(data, runner)
+    if runner == "claude" and isinstance(reason, OutsideReason):
+        return None
     if reason is not None:
         return {"behavior": "deny", "message": reason}
     command = bash_command(data) if name in SHELLS else ""

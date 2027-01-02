@@ -213,6 +213,20 @@ class ResponseQuality(unittest.TestCase):
         self.assertIsNone(self.check([user], "사용자가 요청하면 작업을 중단합니다."))
         self.assertIsNone(self.check([user], "추가로 `config` 설정은 없어요.", stop_hook_active=True))
 
+    # 중단을 요청한 턴만 검사에서 제외한다. 중단 낱말이 있는 작업 요청에는 예고 검사를 적용한다.
+    def test_stop_request(self):
+        plan = "테스트 코드를 수정하겠습니다."
+        for request in ("중단하지 말고 테스트 코드 수정해", "종료하는 기능 구현해", "취소 버튼 수정해", "화면이 멈춰. 수정해", "stop hook 수정해",
+                        "버튼 문구를 취소, 확인으로 변경해줘", "상태 값은 진행, 중단, 완료로 수정해줘", "변명은 그만. 고쳐",
+                        "왜 중단해? 테스트 코드 수정해", "테스트를 중단하고 원인을 조사해줘", "테스트 프로세스 종료해줘",
+                        "작업 중단해\n테스트 코드 수정해"):
+            with self.subTest(request=request):
+                self.assertEqual(self.check([{"type": "user", "message": {"content": request}}], plan), hook.REASON_WEAK)
+        for request in ("작업 중단해", "중단해줘.", "그만해 이제", "멈춰", "취소하세요!", "stop", "중단하고 결과만 보고해",
+                        "잠깐 멈춰봐", "멈춰 그리고 기다려", "중단하는 게 좋겠어", "그만둬", "stop it", "테스트 코드 수정해\n작업 중단해"):
+            with self.subTest(request=request):
+                self.assertIsNone(self.check([{"type": "user", "message": {"content": request}}], plan))
+
     # 백틱과 따옴표로 감싼 인용은 예고와 종결 표현 검사에서 뺀다.
     def test_quoted_phrases_pass(self):
         for message in ('예시 문장 "수정해야 합니다."를 테스트에 넣었어요.', "패턴 `해야 합니다`를 남겼어요.",

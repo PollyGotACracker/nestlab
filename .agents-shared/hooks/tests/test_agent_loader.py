@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -49,6 +50,16 @@ class LoadAgentTest(unittest.TestCase):
                 payload = json.dumps({"hook_event_name": event, "agent_type": "Explore"})
                 result = subprocess.run([sys.executable, str(HOOK)], input=payload, capture_output=True, encoding="utf-8")
                 self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
+
+    # 저장소에 정의되지 않은 에이전트의 메인 세션에도 압축 직후 작업 로그 대조를 안내하고, 서브에이전트에는 안내하지 않는다.
+    def test_unknown_agent_gets_compact_review(self) -> None:
+        for extra, expected in (({}, True), ({"agent_id": "a1"}, False)):
+            with self.subTest(extra=extra), tempfile.TemporaryDirectory() as folder:
+                payload = json.dumps({"hook_event_name": "SessionStart", "source": "compact", "agent_type": "Explore",
+                                      "cwd": folder, **extra})
+                result = subprocess.run([sys.executable, str(HOOK)], input=payload, capture_output=True, encoding="utf-8")
+                self.assertEqual("이번 세션의 작업 로그" in result.stdout, expected)
+                self.assertNotIn("# Persona", result.stdout)
 
 
 if __name__ == "__main__":

@@ -4,7 +4,7 @@
 반환:
 - read_session은 항목 dict 목록
 - session_path와 agent_transcript는 경로 문자열
-- question_answers는 (질문 dict, 답 문자열) 목록, reply_pairs는 (직전 에이전트 응답, 사용자 메시지) 목록
+- reply_pairs는 (직전 에이전트 응답, 사용자 메시지) 목록
 - stop_pick은 중단 판정 요청 답장으로 고른 후속 작업 문장 또는 None
 - turn은 (마지막 사용자 메시지, 직전 에이전트 텍스트, 현재 턴 항목) 튜플
 - user_messages는 세션 전체 사용자 메시지 문자열 목록
@@ -28,11 +28,6 @@ HARNESS = ("<task-notification>", "<agent-message","<local-command-", "<command-
            "Base directory for this skill", "Stop hook feedback", "PreToolUse:", "PostToolUse:", "SubagentStop hook feedback",
            "Skill /", "(Re-invocation of /", "Another Claude session sent a message", "<system-reminder>",
            "This session is being continued from a previous conversation")
-
-
-# 공백을 한 칸으로 줄이고 앞뒤를 자른다.
-def norm(text: str) -> str:
-    return re.sub(r"\s+", " ", text).strip()
 
 
 # runner에 맞는 대화 기록 경로를 반환한다. Codex는 rollout 파일을 먼저 찾는다.
@@ -254,34 +249,6 @@ def _codex_answer(output: str, qid: str) -> str:
     picked = entry.get("selected") or []
     values = [str(v) for v in (picked if isinstance(picked, list) else [picked])] + [str(entry.get("other") or "")]
     return ", ".join(v for v in values if v.strip())
-
-
-# 질문 도구 호출과 같은 id의 결과에 답이 있는 (질문 dict, 답 문자열) 목록이다. 다른 도구 결과와 답 없는 결과는 답으로 보지 않는다.
-# Codex 출력이 answers JSON이면 질문 id로 질문별 답을 나누고, 아니면 출력 문자열 전체를 답으로 본다.
-def question_answers(entries: list[dict]) -> list[tuple[dict, str]]:
-    # 호출 id별 결과 답을 집계한다.
-    replies = {}
-    for entry in entries:
-        replies.update(entry.get("replies") or {})
-    out = []
-
-    # 질문 도구 호출마다 같은 id의 결과에서 질문별 답을 찾는다.
-    for entry in entries:
-        for (name, args), call_id in zip(entry["calls"], entry.get("ids") or []):
-            if name not in QUESTION_TOOLS or call_id not in replies:
-                continue
-            for q in (args or {}).get("questions") or []:
-                if not isinstance(q, dict):
-                    continue
-                reply = replies[call_id]
-                raw = reply.get("")
-                if raw is not None and q.get("id") and '"answers"' in raw:
-                    answer = _codex_answer(raw, q["id"])
-                else:
-                    answer = reply.get(q.get("question")) or raw
-                if answer and str(answer).strip():
-                    out.append((q, str(answer)))
-    return out
 
 
 # PostToolUse 입력의 질문 목록과 tool_response로 (질문 dict, 답 문자열) 목록을 만든다.

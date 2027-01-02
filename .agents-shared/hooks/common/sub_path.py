@@ -184,7 +184,7 @@ def in_temp(path: str) -> bool:
     return inside(norm(os.path.realpath(path), Path(".")), Path(os.path.realpath(tempfile.gettempdir())))
 
 
-# 어느 저장소 세션이든 nestlab 사건 문서 폴더는 읽기 및 쓰기를 허용한다. 링크 탈출은 realpath로 대조한다.
+# 어느 저장소 세션이든 nestlab 사건 로그 폴더는 읽기 및 쓰기를 허용한다. 링크 탈출은 realpath로 대조한다.
 def in_incident(path: str) -> bool:
     path = norm(path, Path("."))
     return inside(path, INCIDENT) and inside(norm(os.path.realpath(path), Path(".")), INCIDENT.resolve())
@@ -275,7 +275,7 @@ GIT_DIR = re.compile(r"(?:^|[;&|(\n])[ \t]*git[ \t]+(?:(?:(?:-c|--git-dir|--work
                      + r"|--[\w-]+(?:=" + GIT_VALUE + r")?|-[pP])[ \t]+)*?-C[ \t]+(\"[^\"]*\"|'[^']*'|\S+)")
 
 
-# 링크를 푼 정규화 경로가 작업 위치로 허용하는 저장소, 배정된 worktree, 위키 저장소와 OS 임시 폴더 안이면 True이다.
+# 링크를 푼 정규화 경로가 작업 위치로 허용하는 저장소, 배정된 worktree, 지식 저장소와 OS 임시 폴더 안이면 True이다.
 def work_place(real: str, project: Path, worktree: str | None, wiki: Path | None) -> bool:
     return bool(inside(real, project) or (worktree and inside(real, Path(worktree))) or (wiki and inside(real, wiki)) or in_temp(real))
 
@@ -447,7 +447,7 @@ REASON_SEARCH_WIDE = ("{token}의 검색이 보안 문서를 읽는지 확인할
 REASON_POLICY = "보안 규칙을 읽을 수 없습니다. 사용자 설정과 설정 원본의 permissions.deny를 확인하십시오."
 REASON_SKILL_LINK = "{token}은 스킬 밖을 가리키는 링크입니다. " + RETRY
 REASON_SKILL_WRITE = "{token}은 외부 스킬이므로 읽기만 할 수 있습니다. " + RETRY
-REASON_WIKI_LINK = "{token}은 위키 저장소 밖을 가리키는 링크입니다. " + RETRY
+REASON_WIKI_LINK = "{token}은 지식 저장소 밖을 가리키는 링크입니다. " + RETRY
 REASON_OUTSIDE = "{token}은 세션 경로 밖입니다. " + RETRY
 REASON_GENERATED = ("{token}은 설치 도구가 생성하는 설정 원본이므로 `cat`, `rg` 등 조회 커맨드로만 읽을 수 있습니다. "
                     "값을 바꾸려면 같은 폴더의 예시 파일을 수정하십시오.")
@@ -490,8 +490,13 @@ def source_doc(project: Path, doc: str, cwd: Path) -> str | None:
         return None
 
 
-# 작업 위치 변경(cd류 커맨드, Codex workdir)의 이동 경로가 작업 위치로 허용하는 폴더 밖, 값을 알 수 없는 경로, 보안 폴더이거나
-# 서브에이전트 입력 문서의 작업 폴더 경계이면 deny 사유를 반환한다.
+# 사용자가 승인하면 접근할 수 있는 세션 경로 밖의 사유이다. 그 밖의 사유는 승인 여부와 관계없이 deny이다.
+class OutsideReason(str):
+    pass
+
+
+# 작업 위치 변경(cd류 커맨드, Codex workdir)의 이동 경로를 판정한다. 값을 알 수 없는 경로, 보안 폴더, 전역 설정 및 설치본 폴더와
+# 입력 문서를 지정한 서브에이전트의 허용 폴더 밖 이동은 deny 사유를, 그 밖의 세션 경로 밖 이동은 OutsideReason을 반환한다.
 def move_reason(command: str, data: dict, cwd: Path, project: Path, patterns: list[str], allowed: str | None,
                 worktree: str | None = None) -> str | None:
     moves = [(token, real) for token, real, _ in cd_targets(command, cwd)]
@@ -499,24 +504,30 @@ def move_reason(command: str, data: dict, cwd: Path, project: Path, patterns: li
     if workdir:
         moves.append((str(workdir), norm(os.path.realpath(norm(str(workdir), cwd)), cwd)))
     log = norm(str((project / allowed).parent), cwd) if allowed else None
-    wiki = archive_root()
+    wiki, beyond = archive_root(), None
     for token, real in moves:
-        if real is None or not work_place(real, project, worktree, wiki):
+        if real is None:
             return REASON_CD.format(token=token)
         if is_secret(real + "/", patterns):
             return REASON_SECRET.format(token=token)
-        if log and real != norm(str(cwd), cwd) and (inside(log, Path(real)) or inside(real, Path(log))):
+        if not work_place(real, project, worktree, wiki):
+            if allowed or any(inside(real, base) for base in (*GLOBAL, HOME / BUNDLE)):
+                return REASON_CD.format(token=token)
+            beyond = beyond or OutsideReason(REASON_OUTSIDE.format(token=token))
+        elif log and real != norm(str(cwd), cwd) and (inside(log, Path(real)) or inside(real, Path(log))):
             return REASON_SUB_DOC.format(token=token, doc=allowed)
-    return None
+    return beyond
 
 
-# 도구 입력의 경로가 보안 문서나 세션 경로 밖이면 deny 사유를 반환한다. 통과면 None이다.
+# 도구 입력의 경로가 보안 문서이면 deny 사유를, 세션 경로 밖이면 OutsideReason을 반환한다. 통과면 None이다.
+# 세션 경로 밖이어도 나머지 경로를 모두 검사하여 deny 사유를 우선한다.
 def check_paths(data: dict, runner: str) -> str | None:
+    beyond = None
     # Codex는 Windows에서 PowerShell 커맨드도 `Bash`로 전달하므로 Claude의 PowerShell 판정을 함께 적용한다.
     if runner == "codex" and os.name == "nt" and data.get("tool_name") == "Bash":
-        reason = check_paths({**data, "tool_name": "PowerShell"}, "claude")
-        if reason:
-            return reason
+        beyond = check_paths({**data, "tool_name": "PowerShell"}, "claude")
+        if beyond and not isinstance(beyond, OutsideReason):
+            return beyond
     # 판정에 쓰는 기준 경로와 설정을 읽는다.
     name = data.get("tool_name")
     if name not in (*SHELLS, "apply_patch", "Edit", "Write", "NotebookEdit", "Read", "Grep", "Glob"):
@@ -562,14 +573,15 @@ def check_paths(data: dict, runner: str) -> str | None:
         if hit:
             # 조회로 판정하면 통과하는 호출은 설정 원본의 조회 방법을 안내한다.
             return (REASON_SECRET if viewing or ignored(True) else REASON_GENERATED).format(token=hit)
-        reason = move_reason(command, data, cwd, project, patterns, allowed, worktree)
-        if reason:
-            return reason
+        moved = move_reason(command, data, cwd, project, patterns, allowed, worktree)
+        if moved and not isinstance(moved, OutsideReason):
+            return moved
+        beyond = beyond or moved
 
-        # git -C가 저장소 밖을 가리키면 차단한다.
+        # git -C가 저장소 밖을 가리키면 사용자 승인을 요구한다.
         outside = git_dir_outside(command, cwd, project, worktree)
         if outside:
-            return REASON_OUTSIDE.format(token=outside)
+            beyond = beyond or OutsideReason(REASON_OUTSIDE.format(token=outside))
         write = is_write_bash(command)
         changed = changed_tokens(command)
         # 상대 경로는 토큰 앞의 마지막 최상위 작업 위치 변경, Codex workdir, 세션 작업 위치 순으로 기준을 정한다.
@@ -591,7 +603,7 @@ def check_paths(data: dict, runner: str) -> str | None:
         p = tin.get("file_path") or tin.get("path") or "."
         items = [(norm(str(p), cwd), str(p), True)]
 
-    # 항목마다 보안 문서, 스킬, 위키 저장소, 저장소와 허용 폴더 순으로 판정한다.
+    # 항목마다 보안 문서, 스킬, 지식 저장소, 저장소와 허용 폴더 순으로 판정한다.
     wiki = archive_root()
     for path, token, looks in dict.fromkeys(items):
         real = norm(os.path.realpath(path), cwd)
@@ -617,14 +629,14 @@ def check_paths(data: dict, runner: str) -> str | None:
                 real == norm(os.path.realpath(p), cwd)
                 for p in (HOME / CODEX_HOME_NAME / "config.toml", SETTINGS, LOCAL_SETTINGS, WIKI_SKILL, Path(sys.executable))):
             continue
-        # 사건 문서 폴더는 어느 저장소 세션이든 읽고 쓸 수 있다. 위키 저장소는 설정의 보관 폴더 안에서 읽고 쓸 수 있고 링크 탈출은 막는다.
+        # 사건 로그 폴더는 어느 저장소 세션이든 읽고 쓸 수 있다. 지식 저장소는 설정의 보관 폴더 안에서 읽고 쓸 수 있고 링크 탈출은 막는다.
         if in_incident(path):
             continue
         if wiki and inside(real, wiki):
             continue
         if wiki and inside(path, wiki):
             return REASON_WIKI_LINK.format(token=token)
-        # 서브에이전트는 저장소, 사건 문서 폴더와 OS 임시 폴더 안의 경로만 허용한다.
+        # 서브에이전트는 저장소, 사건 로그 폴더와 OS 임시 폴더 안의 경로만 승인 없이 허용한다.
         if sub and looks:
             if in_temp(real):
                 continue
@@ -632,7 +644,11 @@ def check_paths(data: dict, runner: str) -> str | None:
                 # worktree 서브에이전트는 원본 checkout의 입력 문서 하나만 읽을 수 있다.
                 if name == "Read" and allowed is not None and real == source_doc(project, allowed, cwd):
                     continue
-                return REASON_SUB_OUTSIDE.format(token=token)
+                # 입력 문서를 지정한 배정과 전역 설정 및 설치본은 승인 대상에서 제외한다.
+                if allowed is not None or any(inside(p, base) for p in (path, real) for base in (*GLOBAL, HOME / BUNDLE)):
+                    return REASON_SUB_OUTSIDE.format(token=token)
+                beyond = beyond or OutsideReason(REASON_OUTSIDE.format(token=token))
+                continue
             # 입력 문서가 속한 작업 폴더에서는 입력 문서만 읽을 수 있고, Read, Grep, Glob은 그 작업 폴더를 포함하는 폴더도 대상으로 삼을 수 없다.
             if allowed is not None:
                 log = norm(str((project / allowed).parent), cwd)
@@ -657,7 +673,10 @@ def check_paths(data: dict, runner: str) -> str | None:
             if changes:
                 return REASON_GLOBAL_WRITE.format(token=token)
             continue
-        return REASON_OUTSIDE.format(token=token)
+        # 설치본은 조회만 허용하므로 그 밖의 호출을 승인 대상에서 제외한다.
+        if inside(path, HOME / BUNDLE) or inside(real, HOME / BUNDLE):
+            return REASON_OUTSIDE.format(token=token)
+        beyond = beyond or OutsideReason(REASON_OUTSIDE.format(token=token))
 
     # 와일드카드와 폴더 전체 검색이 실제로 읽는 보안 문서를 확인한다. Grep의 glob은 무시 파일도 읽으므로 같은 rg 검색으로 판정한다.
     glob_filter = str((data.get("tool_input") or {}).get("glob") or "") if name == "Grep" else ""
@@ -674,7 +693,7 @@ def check_paths(data: dict, runner: str) -> str | None:
         if name in SHELLS and not viewing and not path.endswith("/") and not searched_secret(command, start, patterns, name == "PowerShell", True):
             return REASON_GENERATED.format(token=path)
         return (REASON_SEARCH_WIDE if path.endswith("/") else REASON_SEARCH).format(token=path, guide=SEARCH_GUIDES[tool])
-    return None
+    return beyond
 
 
 REASON_SOURCE_PATH = "출처로 쓸 수 없는 경로나 식별자가 있습니다: `{found}`. 저장소 안 추적 파일의 `파일:행`이나 URL만 쓰십시오."
@@ -700,7 +719,7 @@ def ignored_paths(root: Path, rels: list[str], tracked: bool = False, rule_file:
 
 
 # text에 출처로 쓸 수 없는 정보가 있으면 첫 항목을 반환한다. 없으면 None이다.
-# 대상은 세션 기록, 사건 문서, hook 입력의 세션 id 전체와 앞 8자, 작업 문서 행 인용, git 무시 파일, 보안 파일, 저장소 밖 경로이며 URL은 제외한다.
+# 대상은 세션 기록, 사건 로그, hook 입력의 세션 id 전체와 앞 8자, 작업 로그 행 인용, git 무시 파일, 보안 파일, 저장소 밖 경로이며 URL은 제외한다.
 def source_leak(text: str, data: dict, root: Path) -> str | None:
     from sub_docs import record_leak
     leak = record_leak(text)

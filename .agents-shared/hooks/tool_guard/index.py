@@ -18,13 +18,12 @@ from sub_docs import project_root
 from sub_input import check_input, research_retry_reason, send_message_reason
 from sub_role import director_main, main_session, resolve_role, project_session
 from sub_runner import setup_runner
-from sub_path import GitCheckError, check_paths
-from sub_scope import check_write
-from sub_preparation import preparation_reason
+from sub_path import GitCheckError, OutsideReason, check_paths
+from sub_scope import READONLY, REASON_USER_QUOTE, check_write, user_quote
 from sub_question import WAITING_HEAD, check_question, waiting_messages
 from sub_session import QUESTION_TOOLS, session_path
 from sub_write import (RETRY, SHELLS, bash_command, bash_write_reason, codex_form_reason, description_reason,
-                       is_write_bash, needs_prompt, plain, SUBCOMMAND, targets)
+                       git_write, is_write_bash, needs_prompt, plain, SUBCOMMAND, targets)
 
 
 # 사유를 PreToolUse deny 출력 dict로 만든다.
@@ -44,7 +43,7 @@ def check_fork(data: dict, runner: str) -> str | None:
     return None
 
 
-REASON_SCRIPT = "director는 조회 커맨드와 검증된 nestlab 작업 문서 커맨드만 실행할 수 있습니다."
+REASON_SCRIPT = "director는 조회 커맨드와 검증된 nestlab 작업 로그 커맨드만 실행할 수 있습니다."
 # 도구가 파일을 생성하거나 추가 프로그램을 실행할 수 있는 옵션은 제외한다.
 READ_COMMAND = re.compile(
     r"^(?:cat|head|tail|ls|pwd|wc|rg|grep|Get-(?:Content|ChildItem|Item|Location|Date|Command|FileHash)"
@@ -83,17 +82,17 @@ def waiting_context(data: dict, runner: str) -> str | None:
     return (WAITING_HEAD + "\n\n".join(messages)) if messages else None
 
 
-# 위반 사유를 반환한다. 통과면 None이다.
+# 위반 사유를 반환한다. 세션 경로 밖 접근만 남으면 사용자 승인 대상인 OutsideReason을, 통과면 None을 반환한다.
 def check(data: dict, runner: str) -> str | None:
     # Codex는 기록 경로가 없으면 세션 id로 찾는다.
     if runner == "codex" and not data.get("transcript_path") and data.get("session_id"):
         data = {**data, "transcript_path": session_path(data, runner)}
 
-    # director의 SendMessage가 서브에이전트에 작업 문서를 지정하면 배정 형식을 확인한다.
+    # director의 SendMessage가 서브에이전트에 작업 로그를 지정하면 배정 형식을 확인한다.
     if data.get("tool_name") == "SendMessage":
         return send_message_reason(data) if director_main(data) else None
 
-    # 작업 문서를 지정한 배정과 일반 배정 모두 세션 정보 유출을 검사한다.
+    # 작업 로그를 지정한 배정과 일반 배정 모두 세션 정보 유출을 검사한다.
     if is_spawn(data.get("tool_name")) or is_followup(data.get("tool_name")):
         if not director_main(data):
             return None
@@ -108,9 +107,9 @@ def check(data: dict, runner: str) -> str | None:
 
     # 경로 접근은 모든 세션에 검사한다.
     role = resolve_role(data)
-    reason = check_paths(data, runner)
-    if reason:
-        return reason
+    beyond = check_paths(data, runner)
+    if beyond and not isinstance(beyond, OutsideReason):
+        return beyond
     if shell and role == "director":
         cwd = Path(data.get("cwd") or ".").resolve()
         workdir = (data.get("tool_input") or {}).get("workdir")
@@ -119,13 +118,18 @@ def check(data: dict, runner: str) -> str | None:
             return REASON_SCRIPT
         if reason := script_reason(command, base):
             return reason
+        # 작업 로그 커맨드로 기록할 내용에도 사용자 메시지 원문 검사를 적용한다.
+        if task_docs_command(command, base) and (quote := user_quote(re.findall(r"\"[^\"]*\"|'[^']*'", command), data)):
+            return REASON_USER_QUOTE.format(quote=quote)
     if shell and (reason := description_reason(data, runner)):
         return reason
 
-    # 승인 여부와 관계없이 모든 쓰기 대상의 실제 경로를 검사한다.
+    # 승인 여부와 관계없이 모든 쓰기 대상의 실제 경로를 검사한다. 읽기 전용 역할은 Git 쓰기도 검사한다.
     paths = targets(data)
+    if paths is None and role in READONLY and git_write(command):
+        paths = []
     if paths is not None:
-        reason = check_write(data, role, paths) or preparation_reason(data, paths)
+        reason = check_write(data, role, paths)
         if reason:
             return reason
 
@@ -137,7 +141,7 @@ def check(data: dict, runner: str) -> str | None:
     # Codex hook은 승인 창을 요청할 수 없으므로 Codex 규칙이 승인 창을 표시하는 형식만 통과시킨다.
     reason = codex_form_reason(command) if runner == "codex" and prompts(data) else None
     powershell = data.get("tool_name") == "PowerShell" or (runner == "codex" and os.name == "nt")
-    return reason or commit_reason(command, powershell)
+    return reason or commit_reason(command, powershell) or beyond
 
 
 # 승인 창에서 결정할 셸 호출이면 True를 반환한다. 구현 담당에게 자동 허용하는 git 커맨드는 제외한다.
@@ -162,7 +166,8 @@ def main() -> int:
         return 0
     try:
         reason = check(data, runner)
-        ask = runner == "claude" and not reason and prompts(data)
+        # Codex는 hook이 승인 창을 요청할 수 없으므로 세션 경로 밖 접근을 거부한다.
+        ask = runner == "claude" and (isinstance(reason, OutsideReason) or not reason and prompts(data))
     except GitCheckError:
         json.dump(deny(REASON_GIT), sys.stdout, ensure_ascii=False)
         return 0
@@ -170,7 +175,7 @@ def main() -> int:
         if isinstance(data, dict) and data.get("tool_name") in (*SHELLS, "Edit", "Write", "NotebookEdit", "apply_patch"):
             json.dump(deny(REASON_ERROR), sys.stdout, ensure_ascii=False)
         return 0
-    if reason:
+    if reason and not ask:
         json.dump(deny(reason), sys.stdout, ensure_ascii=False)
         return 0
 
@@ -192,7 +197,7 @@ def main() -> int:
         context = waiting_context(data, runner)
     except Exception:
         context = None
-    output = {"permissionDecision": "ask", "permissionDecisionReason": REASON_ASK} if ask else {}
+    output = {"permissionDecision": "ask", "permissionDecisionReason": (reason or REASON_ASK).removesuffix(RETRY).strip()} if ask else {}
     if context:
         output["additionalContext"] = context
     if output:

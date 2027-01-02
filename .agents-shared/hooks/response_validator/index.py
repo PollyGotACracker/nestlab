@@ -87,10 +87,42 @@ BEHAVIOR = re.compile(r"(?:도구|hook|훅|함수|스크립트|모듈|정규식|
 ACTOR = re.compile(r"\S(?<!까지)(?<!지금)(?<!현재)(?<!당장)(?<!오늘)(?<!에)(?<!에서)[은는이가]\s(?:\S+\s+)*?\S*[을를]\s")
 
 
+# 중단 요청의 어미와 표현
+POLITE = r"(?:요|라|\s?(?:줘|주세요|주십시오|줄래|봐)요?)?"
+ASK = (rf"\s?(?:좀\s?)?(?:(?:해|시켜){POLITE}|하(?:세요|십시오|자|라고|고|는\s?(?:게|것이|편이)\s?좋(?!을까)\S*)|합시다"
+       r"|바랍니다|부탁(?:해요?|드려요|드립니다))(?![가-힣])")
+STOP_REQUEST = re.compile(
+    rf"(?:중단|중지|그만|취소|종료){ASK}|그만\s?(?:둬요?|두(?:세요|십시오|자|라고|고))(?![가-힣])"
+    rf"|멈(?:춰{POLITE}|추(?:세요|십시오|자|라고|고)|춥시다)(?![가-힣])"
+    r"|(?:중단|중지|종료|취소|그만|스톱)요?\s*$|^\s*(?:please\s+)?stop(?:\s+(?:now|it|this|please))*\s*$", re.I)
+# 중단 요청 앞에 올 수 있는 부르는 말, 이유와 현재 작업을 가리키는 말. 그 밖의 말은 중단할 다른 대상으로 본다.
+BEFORE_STOP = re.compile(
+    r"(?:^|(?:[아야]|말고|니까|[해라]서),?\s)\s*(?:(?:일단|잠깐만?|잠시만?|지금|당장|이제|제발|그냥|모두|다|전부|그|이|하던|하는|작업|세션"
+    r"|(?:조사|검증|테스트)(?:\s실행)?|요청|이거|그거|방금|빨리|바로|즉시|여기서|여기까지만?(?:\s하고)?|이쯤에서)(?:[은는을를]|\s?거)?\s+)*$")
+# 중단 표현 앞의 질문
+NOT_STOP = re.compile(r"왜|어떻게|언제")
+# 작업을 지시하는 문장 끝 표현과 중단에 따르는 대기, 금지 및 보고 요청
+WORK = re.compile(r"(?:해|줘|주세요|주십시오|줄래|하세요|하십시오|하라고|하자|고쳐|바꿔|지워|찾아|읽어|알려|넣어|빼|써|봐|넘어가)[요라]?(?![가-힣])|할\s?것")
+AFTER_STOP = re.compile(r"기다려|대기(?!\s?화면)|보고(?!서)|지\s?마|뭐\s?해")
+
+
+# 사용자의 마지막 지시가 중단 요청이면 True를 반환한다. 중단 요청 뒤에 다른 작업을 지시하면 False이다.
+def stop_requested(request: str) -> bool:
+    for sentence in reversed(re.split(r"[.!?\n]+", request)):
+        found = STOP_REQUEST.search(sentence)
+        if found:
+            before = sentence[:found.start()]
+            if NOT_STOP.search(before) or not BEFORE_STOP.search(before):
+                found = None
+        rest = sentence[found.end():] if found else sentence
+        if WORK.search(rest) and not AFTER_STOP.search(rest):
+            return False
+        if found:
+            return True
+    return False
+
+
 # 줄마다 검사 대상 표현을 찾아 (줄, 표현)을 반환한다. user는 인용 대조에 사용할 사용자 메시지와 hook 사유이다.
-STOP_REQUEST = re.compile(r"(?:중단|종료|취소)(?:해|하|합|요|\s*$)|멈춰|그만(?:해|하|\s*$)|^stop\b", re.I)
-
-
 def scan(text: str, user: str = "", pattern: re.Pattern = ADMIT):
     subject = BEHAVIOR if pattern is DECLARE else CODE_SUBJECT
     for line in text.splitlines():
@@ -175,7 +207,7 @@ def check(data: dict, runner: str = "claude") -> str | None:
     background = bool(data.get("background_tasks"))
     if not background:
         request = "\n".join([user, *user_messages(current)])
-        if STOP_REQUEST.search(request):
+        if stop_requested(request):
             return None
         # 다른 훅에 따른 재시도에서도 검사하되 같은 안내는 한 턴에 한 번만 반환한다.
         stops = [(e.get("stop") or {}).get("reason", "") for e in current if e.get("stop")]

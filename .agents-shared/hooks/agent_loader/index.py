@@ -48,6 +48,7 @@ def resolve_agent(payload: dict, default_role: str | None) -> str | None:
 ERR_ROLE_DOCS = "{role_dir}에 에이전트 문서가 없습니다."
 
 TONE_REMINDER = "모든 응답에 Persona의 말투와 감정 표현을 적용하십시오."
+COMPACT_REVIEW = ("이번 세션의 작업 로그가 있으면 먼저 읽고, 중요 사항을 세션 기록 및 작업에 해당하는 규칙과 대조해 지시 충돌과 누락을 수정하십시오.")
 
 
 # hook 이벤트 이름과 추가 맥락을 받아 hook 출력 JSON을 쓴다.
@@ -73,8 +74,24 @@ def read_options() -> tuple[bool, str | None]:
     return args.include_role, args.default_role
 
 
+# 압축 직후 재개한 메인 세션에 전달할 작업 로그 대조 안내와 다음 작업 안내를 반환한다. 대상이 아니면 빈 목록이다.
+def compact_review(payload: dict, event: str) -> list[str]:
+    if event != "SessionStart" or payload.get("source") != "compact" or not main_session(payload):
+        return []
+    from sub_docs import project_root
+    from sub_task_index import next_work, selected_status, status_row
+    workspace = project_root(payload.get("cwd"))
+    status = selected_status(workspace)
+    if not status:
+        return [COMPACT_REVIEW, "진행 중인 작업이 있으면 압축 요약을 바탕으로 경과 문서를 작성하십시오."]
+    if status_row(workspace, status.parent.name)[1] == "완료":
+        return [COMPACT_REVIEW]
+    work = next_work(status)
+    return [COMPACT_REVIEW, "이번 세션의 작업인 경우 다음 작업: " + work if work else "이번 세션의 작업이면 경과 문서의 다음 작업을 보완하십시오."]
+
+
 # 요청한 에이전트의 문서를 읽어 hook 출력 JSON을 쓴다.
-# 에이전트가 정해지지 않았거나 알 수 없으면 아무것도 출력하지 않는다.
+# 에이전트가 정해지지 않았거나 알 수 없으면 압축 직후의 안내만 출력한다.
 def main() -> int:
     include_role, default_role = read_options()
 
@@ -82,7 +99,10 @@ def main() -> int:
     payload = json.load(sys.stdin)
     event = payload.get("hook_event_name") or "SessionStart"
     requested = resolve_agent(payload, default_role)
+    review = compact_review(payload, event)
     if not requested:
+        if review:
+            write_context(event, "\n\n---\n\n".join(review))
         return 0
 
     # 요청한 에이전트를 역할 이름으로 바꾼다. 알 수 없는 역할이면 출력하지 않는다.
@@ -115,20 +135,9 @@ def main() -> int:
     # agent_type이 있는 Claude 실행은 에이전트 지침을 시스템 프롬프트로 받으므로 제외한다.
     if include_role or not payload.get("agent_type"):
         sections.append("# Role\n\n" + strip_frontmatter(role_file.read_text(encoding="utf-8")))
-    # 압축 후 다음 작업을 복원하고 누락된 인계 기록의 보완을 요청한다.
-    if payload.get("source") == "compact" and role in ("assistant", "director") and main_session(payload):
-        from sub_docs import project_root
-        from sub_task_index import next_work, selected_status, status_row
-        workspace = project_root(payload.get("cwd"))
-        status = selected_status(workspace)
-        if not status:
-            sections.append("진행 중인 작업이 있으면 압축 요약을 바탕으로 경과 문서를 작성하십시오.")
-        elif status_row(workspace, status.parent.name)[1] != "완료":
-            work = next_work(status)
-            sections.append("다음 작업: " + work if work else "압축 요약을 바탕으로 경과 문서의 다음 작업을 보완하십시오.")
 
-    # 에이전트 지침을 hook 출력으로 내보낸다.
-    write_context(event, "\n\n---\n\n".join(sections))
+    # 압축 후 작업 로그 대조 안내는 맨 앞에, 다음 작업은 맨 뒤에 둔다.
+    write_context(event, "\n\n---\n\n".join(review[:1] + sections + review[1:]))
     return 0
 
 

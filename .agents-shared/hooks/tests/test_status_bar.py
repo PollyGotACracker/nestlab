@@ -80,16 +80,6 @@ class StatusTest(unittest.TestCase):
         self.assertEqual(self.plain(self.invoke([data])), [first, second])
         self.assertEqual(self.plain(self.invoke([data], columns="70")), [first, second[:54], second[56:]])
 
-    # 유형 안에서는 최근에 호출한 항목을 앞에 두고 항목 수와 관계없이 모든 이름을 표시한다.
-    def test_order(self):
-        path = self.home / "sample.jsonl"
-        names = ["a", "b", "c", "d", "e", "a"]
-        blocks = [{"type": "tool_use", "name": "Skill", "input": {"skill": name}, "id": str(i)}
-                  for i, name in enumerate(names)]
-        path.write_text(json.dumps({"type": "assistant", "message": {"content": blocks}}), encoding="utf-8")
-        out = self.plain(self.invoke([{"transcript_path": str(path)}]))[1]
-        self.assertEqual(out, "Skill  ● a 2  ● e 1  ● d 1  ● c 1  ● b 1")
-
     # 대화 기록의 컨텍스트와 MCP 네임스페이스를 반영한다.
     def test_recorded_usage(self):
         path = self.home / "sample.jsonl"

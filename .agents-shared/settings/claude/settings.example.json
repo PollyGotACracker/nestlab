@@ -232,7 +232,7 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "Agent|.*followup_task|Edit|Write|NotebookEdit|Bash|PowerShell|Read|Grep|Glob|AskUserQuestion",
+        "matcher": "Agent|SendMessage|.*followup_task|Edit|Write|NotebookEdit|Bash|PowerShell|Read|Grep|Glob|AskUserQuestion",
         "hooks": [
           {
             "type": "command",
