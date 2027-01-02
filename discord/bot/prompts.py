@@ -100,9 +100,9 @@ def is_archive_thread(channel: Any, cfg: Config) -> bool:
     )
 
 
-# 에이전트 역할에 해당하는 .claude/agents 하위 폴더 경로를 반환한다.
+# 에이전트 역할에 해당하는 .agents-shared/agents 하위 폴더 경로를 반환한다.
 def canonical_role_dir(root: Path, role: str) -> Path:
-    return root / ".claude" / "agents" / role
+    return root / ".agents-shared" / "agents" / role
 
 
 # 에이전트 지침 frontmatter의 name 값. 본문의 name 줄은 제외한다.
@@ -115,10 +115,10 @@ def read_agent_name(agents_file: Path) -> str | None:
     return match.group(1) if match else None
 
 
-# .claude/agents에서 에이전트 지침이 있는 역할 폴더의 역할과 내부 ID를 찾는다.
+# .agents-shared/agents에서 에이전트 지침이 있는 역할 폴더의 역할과 내부 ID를 찾는다.
 def discover_agents(root: Path) -> dict[str, str]:
     agents: dict[str, str] = {}
-    for role_dir in sorted((root / ".claude" / "agents").iterdir()):
+    for role_dir in sorted((root / ".agents-shared" / "agents").iterdir()):
         agents_file = role_dir / "AGENTS.md"
         if not role_dir.is_dir() or not agents_file.is_file():
             continue

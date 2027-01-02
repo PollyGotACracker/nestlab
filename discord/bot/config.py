@@ -25,7 +25,7 @@ os.environ.setdefault("CLAUDE_CODE_SKIP_PROMPT_HISTORY", "1")
 HERE = Path(__file__).resolve().parent
 AGENT_ROOT = HERE.parent
 TURN_PROMPT_PATH = HERE.parent / "prompts" / "TURN.md"
-# 지침 파일 이름. 공통 지침은 저장소 루트, archive 지침은 위키 저장소 루트에 있다.
+# 지침 파일 이름. 공통 지침은 저장소 루트, archive 지침은 지식 저장소 루트에 있다.
 COMMON_RULES_FILE = "AGENTS.global.md"
 ARCHIVE_RULES_FILE = "AGENTS.md"
 DISCORD_LIMIT = 2000

@@ -109,7 +109,7 @@ from summary import run_channel_summary
 from chat_loop import run_chat_conversation, run_chat_scheduler
 
 
-# 공통 규칙(AGENTS.global.md)과 캐릭터 SOUL 파일(.claude/agents/<role>/SOUL.md)은 저장소 루트의 원본을 읽는다.
+# 공통 규칙(AGENTS.global.md)과 캐릭터 SOUL 파일(.agents-shared/agents/<role>/SOUL.md)은 저장소 루트의 원본을 읽는다.
 RULES_ROOT = AGENT_ROOT.parent
 CONFIG_PATH = AGENT_ROOT / "config.json"
 MENTION = re.compile(r"<@!?(\d+)>")
@@ -1340,17 +1340,13 @@ class AgentBot(discord.Client):
         channel = self.get_channel(channel_id)
         if channel is None:
             channel = await self.fetch_channel(channel_id)
-        # chat_channels는 채팅 프롬프트, 그 외 에이전트 채널은 작업 프롬프트로 답한다.
+        # 채널 유형에 맞는 프롬프트를 갱신하고 대화 기록을 구성한다.
         is_chat = is_chat_channel(channel, self.runtime.config)
         if is_chat:
             self._refresh_chat_prompt()
-        else:
-            self._refresh_request_prompt()
-
-        # 채팅 채널과 작업 채널에 맞는 대화 기록을 만든다.
-        if is_chat:
             history = await self.runtime.render_speaker_history(channel_id, self.agent.name)
         else:
+            self._refresh_request_prompt()
             history = self.runtime.render_chat_history(channel_id)
 
         # 턴 종류에 맞는 지시 문장을 고른다.
@@ -1640,7 +1636,7 @@ async def main() -> None:
     # 에이전트 지침의 frontmatter에서 에이전트 목록을 찾는다.
     known_agents = discover_agents(RULES_ROOT)
     if not known_agents:
-        raise SystemExit(f"{RULES_ROOT / '.claude' / 'agents'}에 에이전트 폴더가 없습니다.")
+        raise SystemExit(f"{RULES_ROOT / '.agents-shared' / 'agents'}에 에이전트 폴더가 없습니다.")
 
     # 역할마다 SOUL 파일이 있는지 확인한다.
     check_role_files(RULES_ROOT, known_agents)

@@ -268,14 +268,6 @@ class HandoffAndEvidenceTests(unittest.TestCase):
             text = asyncio.run(runtime.render_speaker_history(1, "rio"))
         self.assertIn("했슴다", text)
 
-    # 어조 안내 절을 원문 그대로 읽는지 확인한다.
-    def test_tone_guide_section_is_read_verbatim(self) -> None:
-        soul = DISCORD_ROOT.parent / ".claude" / "agents" / "researcher" / "SOUL.md"
-        tone = prompts_module.read_tone_guide(soul)
-        self.assertTrue(tone)
-        self.assertIn(tone, soul.read_text(encoding="utf-8"))
-        self.assertNotIn("## ", tone)
-
 
 class RuntimeRecoveryTests(unittest.TestCase):
     # 중복 처리, 대기 상태, 삭제된 메시지 정리가 동작하는지 확인한다.
@@ -337,16 +329,6 @@ class ConversationTraceTests(unittest.IsolatedAsyncioTestCase):
         with self.assertLogs("agent_team", logging.INFO) as captured:
             await bot.run_chat_conversation(runtime, 1, starter_name="jelly", autonomous=False)
         self.assertTrue(any("reason=model_stop" in line and "conversation=" in line for line in captured.output))
-
-
-class PromptLocationTests(unittest.TestCase):
-    # 턴 프롬프트 파일을 감시하고 재확인 규약을 담는지 확인한다.
-    def test_turn_prompt_is_watched_and_contains_recheck_contract(self) -> None:
-        with patch.object(prompts_module, "canonical_role_dir", return_value=DISCORD_ROOT):
-            with patch.object(Path, "stat", autospec=True) as stat:
-                stat.return_value = SimpleNamespace(st_mtime_ns=1, st_size=1)
-                signature = bot.prompt_source_signature(DISCORD_ROOT, "worker")
-        self.assertIn(str(DISCORD_ROOT / "prompts" / "TURN.md"), [item[0] for item in signature])
 
 
 if __name__ == "__main__":

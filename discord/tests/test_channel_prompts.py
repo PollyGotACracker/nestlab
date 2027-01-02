@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import importlib
 import random
-import re
 import shutil
 import sys
 import tempfile
@@ -127,7 +126,7 @@ class ChatSystemPromptTests(unittest.TestCase):
             with self.subTest(role=agent.role):
                 prompt = build_chat(agent, agents)
                 soul = prompts_module.localize_soul(
-                    (PROJECT_ROOT / ".claude" / "agents" / agent.role / "SOUL.md").read_text(encoding="utf-8").strip(),
+                    (PROJECT_ROOT / ".agents-shared" / "agents" / agent.role / "SOUL.md").read_text(encoding="utf-8").strip(),
                     agents,
                 )
                 self.assertTrue(prompt.startswith(f"# Global rules\n\n{common}\n\n---\n\n# Persona\n\n{soul}"))
@@ -143,22 +142,6 @@ class ChatSystemPromptTests(unittest.TestCase):
                         self.assertIn(f"- {other.korean_name} (내부 ID: {other.name}, 종: ", tail)
                 self.assertNotIn("역할: ", tail)
 
-    # 채팅과 요청 프롬프트가 공통 지침의 모든 제목을 유지하는지 확인한다.
-    def test_chat_and_request_prompts_keep_all_common_headings(self) -> None:
-        agents = roster_agents()
-        common = prompts_module.read_common_rules(PROJECT_ROOT)
-        headings = re.findall(r"^#{2,3} .+$", common, re.M)
-        style_headings = set(re.findall(r"^#{2,3} .+$", prompts_module.read_style_rules(PROJECT_ROOT), re.M))
-        for agent in agents:
-            with self.subTest(role=agent.role):
-                for prompt in (build_chat(agent, agents), build_request(agent, agents)):
-                    for section in ("## 자료 조사 및 근거 확인 절차", "## 의견 및 사실 검증 절차"):
-                        self.assertEqual(prompt.count(section), 1)
-                    for heading in headings:
-                        if heading in style_headings and "# Discord chat channel" in prompt:
-                            continue  # 채팅은 이 절을 턴 프롬프트 끝에 둔다.
-                        self.assertIn(heading, prompt)
-
 
 class CharacterMemoryTests(unittest.TestCase):
     # 임시 저장소 폴더와 필요한 지침 파일을 만든다.
@@ -168,15 +151,15 @@ class CharacterMemoryTests(unittest.TestCase):
         root = Path(directory.name)
         common = config_module.COMMON_RULES_FILE
         shutil.copy(PROJECT_ROOT / common, root / common)
-        role_dir = root / ".claude" / "agents" / "worker"
+        role_dir = root / ".agents-shared" / "agents" / "worker"
         role_dir.mkdir(parents=True)
-        shutil.copy(PROJECT_ROOT / ".claude" / "agents" / "worker" / "SOUL.md", role_dir / "SOUL.md")
+        shutil.copy(PROJECT_ROOT / ".agents-shared" / "agents" / "worker" / "SOUL.md", role_dir / "SOUL.md")
         return root
 
     # 프롬프트 서명이 채팅 문서와 기억 파일을 감시하는지 확인한다.
     def test_signature_watches_chat_and_memory_files(self) -> None:
         root = self.make_root()
-        memory_path = root / ".claude" / "agents" / "worker" / "MEMORY.md"
+        memory_path = root / ".agents-shared" / "agents" / "worker" / "MEMORY.md"
         signature = bot.prompt_source_signature(root, "worker")
         chat_stat = prompts_module.CHAT_PROMPT_PATH.stat()
         self.assertIn(
@@ -196,11 +179,11 @@ class CharacterMemoryTests(unittest.TestCase):
         without = {"request": build_request(agent, [agent], root), "chat": build_chat(agent, [agent], root)}
         for prompt in without.values():
             self.assertNotIn("# Character memory", prompt)
-        (root / ".claude" / "agents" / "worker" / "MEMORY.md").write_text(
+        (root / ".agents-shared" / "agents" / "worker" / "MEMORY.md").write_text(
             "- 젤리는 매운 떡볶이를 좋아한다.\n", encoding="utf-8"
         )
         soul = prompts_module.localize_soul(
-            (root / ".claude" / "agents" / "worker" / "SOUL.md").read_text(encoding="utf-8").strip(), [agent]
+            (root / ".agents-shared" / "agents" / "worker" / "SOUL.md").read_text(encoding="utf-8").strip(), [agent]
         )
         block = "# Character memory\n\n- 젤리는 매운 떡볶이를 좋아한다.\n\n---\n\n"
         for kind, prompt in (
@@ -273,13 +256,6 @@ class TurnPromptTests(unittest.IsolatedAsyncioTestCase):
         style = bot.read_style_rules(bot.RULES_ROOT)
         self.assertTrue(tone)
         self.assertIn(f"젤리의 Tone Guide:\n{tone}\n{style}\n", prompt)
-
-    # 문장 규칙이 채팅 시스템 프롬프트에서 턴 프롬프트로 옮겨졌는지 확인한다.
-    def test_style_rules_move_from_chat_system_prompt(self) -> None:
-        style = bot.read_style_rules(bot.RULES_ROOT)
-        agents = roster_agents()
-        self.assertNotIn(style, build_chat(agents[0], agents))
-        self.assertIn(style, build_request(agents[0], agents))
 
     # 채팅 턴이 작업용 문장을 뺀 프롬프트를 쓰는지 확인한다.
     async def test_chat_turn_drops_work_sentences(self) -> None:

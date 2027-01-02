@@ -265,7 +265,7 @@ def build_archive_server(
     async def archive_workflow_open(args: dict[str, Any]) -> dict[str, Any]:
         return await reader_call("workflow_open", operation=args.get("operation"), branch=args.get("branch", BASE_BRANCH))
 
-    # 고정 commit의 위키 저장소 지식 파일을 나열한다.
+    # 고정 commit의 지식 저장소 지식 파일을 나열한다.
     @tool(
         "archive_list", "workflow_open의 commit SHA에서 AGENTS.md 또는 raw/wiki/schema 파일을 페이지별로 열거한다.",
         {"type": "object", "properties": {

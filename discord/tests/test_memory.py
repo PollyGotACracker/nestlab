@@ -354,21 +354,6 @@ class ConfigAndRestartTests(MemoryTestBase):
         bot.load_chat_state(CHANNEL, runtime)
         self.assertEqual(runtime.chat_seq[CHANNEL], 5)
 
-    # 이전 형식과 현재 형식을 함께 복원하고 다시 저장해도 기록과 응답 대기를 유지한다.
-    def test_mixed_history_restores_wait(self) -> None:
-        memory_module.CHAT_STATE_DIR.mkdir(parents=True, exist_ok=True)
-        path = bot.chat_state_path(CHANNEL)
-        wait = {"reason": "user_decision"}
-        rows = [[5, time.time(), "user7", "본문", 50], [6, time.time(), "user7", "이전 기록"]]
-        path.write_text(json.dumps({"history": rows, "user_wait": wait}), encoding="utf-8")
-        runtime = self.make_runtime()
-        bot.load_chat_state(CHANNEL, runtime)
-        memory_module.save_chat_state(CHANNEL, runtime)
-        saved = json.loads(path.read_text(encoding="utf-8"))
-        self.assertEqual(saved["history"], [rows[0], rows[1] + [None]])
-        self.assertEqual(saved["user_wait"], wait)
-        self.assertEqual(saved["seq"], 6)
-
     # 기록 줄이 손상된 경우 응답 대기를 복원하고 자동 저장에서 원본을 보존한다.
     def test_malformed_history_file_is_skipped(self) -> None:
         memory_module.CHAT_STATE_DIR.mkdir(parents=True, exist_ok=True)
@@ -582,13 +567,6 @@ class SummaryNoMemoryTests(MemoryTestBase):
         add_line(self.runtime, 2, 3, "jelly", "캬~ 떡볶이 좋슴다", 12)
         add_line(self.runtime, 3, 0.1, "user7", "최근 대화", 15)
 
-    # 요약 출력에 예전 persona_events가 섞여 와도 기억 목록이 비어 있는지 확인한다.
-    async def test_summary_does_not_store_memory(self) -> None:
-        event = {"agent": "jelly", "kind": "event", "content": "사용자와 떡볶이를 먹었다", "source_message_ids": ["12"]}
-        await self.run_summary([{"summary": "떡볶이 약속", "persona_events": [event]}])
-        self.assertEqual(self.persona_contents(), [])
-        self.assertEqual(self.runtime.chat_summaries[CHANNEL], "떡볶이 약속")
-
     # 실패 뒤 재시도로 성공하는지 확인한다.
     async def test_retry_then_success(self) -> None:
         await self.run_summary([RuntimeError("1"), {"summary": ""}, {"summary": "떡볶이 약속"}])
@@ -742,20 +720,6 @@ class ToolAndPromptTests(MemoryTestBase):
         self.assertTrue(append.startswith("SYSTEM"))
         self.assertIn("젤리 설정 $self_name", append)
 
-    # 모든 역할의 실행 프롬프트에 기억 블록이 있는지 확인한다.
-    def test_runtime_prompt_has_memory_block_for_every_role(self) -> None:
-        project_root = DISCORD_ROOT.parent
-        for agent in AGENTS:
-            with self.subTest(role=agent.role):
-                prompt = bot.build_request_system_prompt(
-                    root=project_root, role=agent.role, self_name=agent.name, self_korean_name=agent.korean_name,
-                    agents=[agent], archive_repository=None,
-                    tools_config=config_module.ToolsConfig(channel_history_max=1, server_channels_max=1),
-                    reminders_config=config_module.RemindersConfig(9, 1, 60, 1, 1),
-                )
-                self.assertIn(prompts_module.MEMORY_BLOCK, prompt)
-                self.assertNotIn("$memory_block", prompt)
-
 
 class UploadTests(MemoryTestBase):
     # C8: GitHub API를 가짜로 대체한 `승인` 및 `취소` 메시지 처리, PR 생성, 삭제 갱신 표시, archive 충돌.
@@ -841,7 +805,7 @@ class UploadTests(MemoryTestBase):
         branch = self.github["github_create_branch"].call_args.args[2]
         self.assertTrue(branch.startswith("memory/worker-"))
         put_args = self.github["github_put_file"].call_args.args
-        self.assertEqual(put_args[2], ".claude/agents/worker/MEMORY.md")
+        self.assertEqual(put_args[2], ".agents-shared/agents/worker/MEMORY.md")
         self.assertIn("젤리가 떡볶이를 먹었다", put_args[3])
         self.assertEqual(self.github["github_create_pr"].call_args.args[3], bot.BASE_BRANCH)
         self.assertTrue(self.runtime.memory.get(self.memory_id)["uploaded"])

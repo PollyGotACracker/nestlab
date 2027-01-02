@@ -261,7 +261,7 @@ async def publish_persona_memory_file(
     rows += [row for row in (store.get(memory_id) for memory_id in add_ids) if row and row["id"] not in known]
     rows.sort(key=lambda row: (row["created_at"], row["id"]))
     content = render_memory_file(agent.korean_name, rows)
-    path = f".claude/agents/{agent.role}/{MEMORY_FILE_NAME}"
+    path = f".agents-shared/agents/{agent.role}/{MEMORY_FILE_NAME}"
 
     # 기존 파일 내용이 같으면 올릴 것이 없다.
     async with aiohttp.ClientSession() as session:
@@ -616,7 +616,7 @@ def save_chat_state(channel_id: int, runtime: "Runtime") -> None:
     os.replace(tmp_path, target)
 
 
-# 저장된 채팅 기록을 불러온다. 이전 형식의 메시지 ID는 None으로 복원한다.
+# 저장된 채팅 기록을 불러온다.
 def load_chat_state(channel_id: int, runtime: "Runtime") -> None:
     # 채팅 상태 파일을 읽고 손상되면 건너뛴다.
     path = chat_state_path(channel_id)
@@ -632,12 +632,12 @@ def load_chat_state(channel_id: int, runtime: "Runtime") -> None:
         max_chars = runtime.config.chat.line_max_chars
         entries = []
         for row in data.get("history", []):
-            if not isinstance(row, list) or len(row) not in (4, 5):
+            if not isinstance(row, list) or len(row) != 5:
                 raise ValueError
-            seq, timestamp, speaker, content = row[:4]
+            seq, timestamp, speaker, content, message_id = row
             if not isinstance(seq, int) or not isinstance(content, str):
                 raise ValueError
-            entries.append((seq, timestamp, speaker, content[:max_chars], row[4] if len(row) == 5 else None))
+            entries.append((seq, timestamp, speaker, content[:max_chars], message_id))
         groups = data.get("message_groups", {})
         if not isinstance(groups, dict) or not isinstance(data.get("seq", 0), int):
             raise ValueError
