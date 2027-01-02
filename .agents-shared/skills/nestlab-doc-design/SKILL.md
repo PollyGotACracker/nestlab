@@ -113,8 +113,8 @@ modified: 2027-01-01
       - repo: 문서에서 설명하는 프로젝트 저장소에서 `basename $(git rev-parse --show-toplevel)`
       - created, modified: `date +%F`
    2. 커맨드 출력을 그대로 frontmatter 값으로 쓴다.
-3. markdown 파일을 위키 저장소에 생성한다.  
-   `archive_root` 값을 위키 저장소 루트로 읽고, 별도 지시가 없다면 그 저장소에 명시된 배치 기준을 따른다.  
+3. markdown 파일을 지식 저장소에 생성한다.  
+   `archive_root` 값을 지식 저장소 루트로 읽고, 별도 지시가 없다면 그 저장소에 명시된 배치 기준을 따른다.  
    파일명은 해당 주제의 영문 소문자 kebab-case로 쓴다.  
    여러 주제를 작성하는 경우 각 파일로 분리한다.
 4. 승인 범위 안에서 결과 위치에 파일을 쓰고 경로를 출력한다.
