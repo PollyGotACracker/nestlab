@@ -1,6 +1,6 @@
 ---
 title: 설정 명세
-description: "훅 설치 관리자가 적용하는 셸, Claude Code와 Codex 설정의 동작을 정의한다."
+description: "nestlab 훅 설치 관리자가 적용하는 셸, Claude Code와 Codex 설정의 동작을 정의한다."
 type: spec
 created: 2026-12-31
 modified: 2027-01-01
@@ -15,8 +15,6 @@ modified: 2027-01-01
 - 전역 전체 설치: 현재 사용자의 셸 프로필을 갱신한다. Claude Code와 Codex는 설정 폴더가 있는 도구에만 아래 설정을 적용한다.
 - 전역 선택 설치: 모든 프로젝트에서 사용할 훅만 사용자 설정에 등록한다.
 - 프로젝트 설치: 선택한 훅을 현재 프로젝트에만 등록한다.
-
-설치와 제거 절차는 [훅 설치 관리자](tool-specs.md#훅-설치-관리자hook-manager)를 참조한다.
 
 ## 기존 설정에 미치는 영향
 
@@ -48,11 +46,11 @@ modified: 2027-01-01
 
 ### 도구별 적용 방식
 
-| **판정** | **Claude Code** | **Codex** |
-| --- | --- | --- |
-| 허용 | `allow` | `allow` |
-| 승인 요청 | `ask` | `prompt` |
-| 실행 금지 | `deny` | `forbidden` |
+| **판정**  | **Claude Code** | **Codex**   |
+| --------- | --------------- | ----------- |
+| 허용      | `allow`         | `allow`     |
+| 승인 요청 | `ask`           | `prompt`    |
+| 실행 금지 | `deny`          | `forbidden` |
 
 - Claude Code: 일반 작업의 승인 요청을 줄이기 위해 `permissions.defaultMode`를 `bypassPermissions`로 변경한다. 별도 승인이 필요한 작업은 훅에서 판정한다.
 - Codex: 기본 권한으로 실행할 수 없는 작업에 승인을 요청하도록 `approval_policy`를 `on-request`로 변경한다. 기존 자동 심사를 해제하기 위해 최상위 `approvals_reviewer`를 제거한다.
