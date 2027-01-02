@@ -10,7 +10,7 @@ from pathlib import Path
 
 HOOKS = Path(__file__).resolve().parents[2] / "hooks"
 sys.path[:0] = [str(HOOKS / "common"), str(HOOKS)]
-from sub_docs import RESPONSE_FORMS, RESPONSE_TEMPLATES, guide_spans, strip_comments, template_text
+from sub_docs import structure_reason, RESPONSE_TEMPLATES, guide_spans, template_text
 from sub_form import SOURCE_TAIL, body_of, form_gap, source_gap, source_gaps
 
 
@@ -78,14 +78,18 @@ def fill_response(template: str, values: list) -> str:
 
 # 공용 템플릿에 JSON 배열의 값을 채우고 제목, 항목과 출처를 검사한다.
 def response_text(root: Path, form: str, content: str) -> str:
-    if form not in RESPONSE_FORMS:
+    if form not in RESPONSE_TEMPLATES:
         raise ValueError(f"응답을 생성할 수 없는 템플릿입니다: {form}")
     values = json.loads(content)
     if not isinstance(values, list):
         raise ValueError("템플릿 값은 JSON 배열로 입력하십시오.")
-    text = fill_response(strip_comments(template_text(form)).strip(), values)
+    text = fill_response(template_text(form).strip(), values)
     body = body_of(text)
-    gaps = form_gap(body, form, text) + source_gaps(body, form, root)
+    gaps = source_gaps(body, form, root)
+    if form in ("common-stop", "common-measure"):
+        gaps.extend(form_gap(body, form, text))
+    elif reason := structure_reason(text, form, "응답"):
+        gaps.append(reason)
     # 한계 항목은 고정 라벨이 없어 출처를 별도로 확인한다.
     if form == "common-measure":
         for line in body.splitlines():
@@ -100,10 +104,9 @@ def response_text(root: Path, form: str, content: str) -> str:
 # 템플릿 이름과 표준 입력으로 응답을 출력하거나 응답 템플릿을 출력한다. 출력하지 못하면 사유를 출력하고 종료 코드 2를 반환한다.
 def main() -> int:
     parser = argparse.ArgumentParser(prog="nestlab task responses", description="템플릿을 조회하거나 작업 응답을 생성합니다.")
-    parser.add_argument("template", nargs="?", choices=RESPONSE_FORMS, help="응답을 생성할 템플릿 이름")
+    parser.add_argument("template", nargs="?", choices=RESPONSE_TEMPLATES, help="응답을 생성할 템플릿 이름")
     parser.add_argument("-r", "--root", type=Path, help="프로젝트 경로(기본값: 현재 폴더)")
     parser.add_argument("-p", "--print", dest="print_template", choices=RESPONSE_TEMPLATES, help="템플릿 원문 조회")
-    parser.add_argument("--print-template", choices=RESPONSE_TEMPLATES, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if bool(args.print_template) == bool(args.template):
         parser.error("생성할 템플릿 이름 또는 --print로 조회할 이름 중 하나만 지정하십시오.")

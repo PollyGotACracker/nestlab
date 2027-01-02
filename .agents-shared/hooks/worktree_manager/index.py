@@ -1,4 +1,4 @@
-"""WorktreeCreate: 격리 worktree에 배정 시점의 미커밋 변경과 작업 문서를 전달한다."""
+"""WorktreeCreate: 격리 worktree에 배정 시점의 미커밋 변경과 작업 로그를 전달한다."""
 import json
 from pathlib import Path
 import subprocess

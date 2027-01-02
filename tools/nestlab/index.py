@@ -1,5 +1,6 @@
 """선택한 nestlab 기능의 진입점을 실행한다."""
 import argparse
+import os
 import runpy
 import sys
 from pathlib import Path
@@ -10,17 +11,30 @@ SHARED = TOOLS.parent / ".agents-shared" / "tools"
 COMMANDS = {
     "doc validate": ("document_validator", "문서 검증기"),
     "hook": ("hook_manager", "훅 설치 관리자"),
-    "skill": ("skill_manager", "스킬 연결 관리자"),
-    "agent": ("agent_manager", "에이전트 연결 관리자"),
+    "skill": ("skill_manager", "스킬 설치 관리자"),
+    "agent": ("agent_manager", "에이전트 설치 관리자"),
     "terminal": ("terminal_manager", "터미널 설정 관리자"),
     "wiki path": ("wiki_path_manager", "위키 경로 관리자"),
     "discord config": ("discord_configurator", "Discord 설정 관리자"),
     "github webhook": ("github_webhook_registrar", "GitHub 웹훅 등록기"),
     "task worktree": ("task_worktree_manager", "작업 Worktree 관리자"),
-    "task docs": ("task_document_generator", "작업 문서 생성기"),
+    "task docs": ("task_log_manager", "작업 로그 관리자"),
     "task select": ("task_selector", "작업 선택기"),
     "task responses": ("task_response_generator", "작업 응답 생성기"),
 }
+
+
+# 커맨드 인자를 반환한다. 실행 파일이 커맨드 줄을 전달하면 cmd가 나누거나 버린 내용까지 복원한다.
+def command_args() -> list[str]:
+    line = os.environ.pop("NESTLAB_COMMAND_LINE", "")
+    if not line:
+        return sys.argv[1:]
+    # cmd는 전체 커맨드를 따옴표로 한 번 더 감싼다.
+    line = line[1:-1] if line.startswith('""') else line
+    import ctypes
+    split = ctypes.windll.shell32.CommandLineToArgvW
+    split.restype, count = ctypes.POINTER(ctypes.c_wchar_p), ctypes.c_int()
+    return split(line, ctypes.byref(count))[1:count.value]
 
 
 # 기능 이름을 먼저 구분하고 나머지 인자는 각 도구에 그대로 전달한다.
@@ -28,7 +42,7 @@ def main() -> int:
     for stream in (sys.stdin, sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
-    args = sys.argv[1:]
+    args = command_args()
     groups = {name.split()[0] for name in COMMANDS if " " in name}
     group = args[0] if args and args[0] in groups else ""
     if group:

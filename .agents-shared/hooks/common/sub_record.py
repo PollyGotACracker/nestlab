@@ -53,7 +53,7 @@ def call_paths(name: str, args) -> list[str]:
             else [str((args or {}).get("file_path") or "")])
 
 
-# 이번 도구 호출이 쓴 작업 문서와 같은 작업의 경과 문서 경로를 반환한다. 작업 문서를 쓰지 않은 호출이면 None이다.
+# 이번 도구 호출이 쓴 작업 로그와 같은 작업의 경과 문서 경로를 반환한다. 작업 로그를 쓰지 않은 호출이면 None이다.
 def call_status(data: dict) -> Path | None:
     root = project_root(data.get("cwd"))
     last = None

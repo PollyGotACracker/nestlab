@@ -8,7 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "hooks" / "common"))
 from sub_paths import TASK_REL
-from sub_task_docs import TASK_ID
+from sub_task_docs import check_names
 from sub_task_index import refresh_index, status_row
 
 
@@ -19,14 +19,19 @@ def main() -> int:
     parser.add_argument("-r", "--root", type=Path, help="프로젝트 경로(기본값: 현재 폴더)")
     args = parser.parse_args()
     root = args.root or Path.cwd()
-    if not TASK_ID.fullmatch(args.task_id) or not (root / TASK_REL / args.task_id / "status.md").is_file():
-        parser.error(f"경과 문서가 없는 작업입니다: {args.task_id}")
     try:
+        check_names(args.task_id, ("status",))
+    except ValueError as error:
+        parser.error(str(error))
+    try:
+        if not (root / TASK_REL / args.task_id / "status.md").is_file():
+            raise ValueError(f"경과 문서가 없는 작업입니다: {args.task_id}")
         if status_row(root, args.task_id)[1] == "완료":
-            parser.error(f"이미 완료한 작업입니다: {args.task_id}")
+            raise ValueError(f"이미 완료한 작업입니다: {args.task_id}")
         print(refresh_index(root, args.task_id, current=True))
     except (ValueError, OSError) as error:
-        parser.error(str(error))
+        print(error, file=sys.stderr)
+        return 1
     return 0
 
 

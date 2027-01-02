@@ -1,4 +1,5 @@
 """임시 프로젝트와 사용자 홈에서 nestlab 커맨드의 적용 범위를 검증한다."""
+import json
 import os
 import shutil
 import subprocess
@@ -8,6 +9,8 @@ import unittest
 from pathlib import Path
 
 CLI = Path(__file__).resolve().parents[1] / "nestlab/index.py"
+sys.path.insert(0, str(CLI.parents[2] / ".agents-shared/hooks/common"))
+from sub_task_launchers import launcher_files
 
 
 class NestlabTest(unittest.TestCase):
@@ -52,15 +55,35 @@ class NestlabTest(unittest.TestCase):
         result = subprocess.run(command, cwd=self.home, env=self.env, capture_output=True, check=True)
         self.assertEqual(result.stdout.decode("utf-8").strip(), wiki.resolve().as_posix())
 
+    # 다른 프로그램이 Windows 실행 파일을 직접 호출하면 cmd가 해석하는 문자도 인자로 전달하고 종료 코드를 유지한다.
+    @unittest.skipUnless(os.name == "nt", "Windows 실행 파일")
+    def test_windows_launcher_arguments(self):
+        code = self.home / "code"
+        entry = code / "tools/nestlab/index.py"
+        entry.parent.mkdir(parents=True)
+        entry.write_text(f"import json, runpy, sys\nargs = runpy.run_path({str(CLI)!r})['command_args']()\n"
+                         "print(json.dumps(args))\nsys.exit(7)\n", encoding="utf-8")
+        launcher, body = next(item for item in launcher_files(self.home, code).items() if item[0].suffix == ".cmd")
+        launcher.parent.mkdir(parents=True)
+        launcher.write_bytes(body.encode("utf-8"))
+        for value in ("내용", "연구R&D", "첫 줄\n둘째 줄", "100% %PATH%", "a & b | c > d", '따옴표 "안"'):
+            with self.subTest(value=value):
+                result = subprocess.run([str(launcher), "-a", value], env=self.env, capture_output=True, text=True)
+                self.assertEqual((result.returncode, json.loads(result.stdout)), (7, ["-a", value]))
+
+        # cmd에서 연결한 커맨드는 그대로 실행한다.
+        result = subprocess.run(f'cmd /c "call "{launcher}" -a x & echo next"', env=self.env, capture_output=True, text=True)
+        self.assertEqual(result.stdout.split("\n")[:2], ['["-a", "x"]', "next"])
+
     # 동작별 도움말과 허용 옵션을 구분한다.
     def test_actions(self):
-        for tool, action in (("skill", "link"), ("hook", "install")):
+        for tool, action in (("skill", "install"), ("hook", "install")):
             self.assertIn(f"nestlab {tool} {action}", self.cli(tool, action, "-h"))
             self.assertIn("--all", self.cli(tool, action, "--help"))
             self.cli(tool, action, expected=2)
             self.cli(tool, action, "wiki" if tool == "skill" else "agent_loader", "--all", expected=2)
             self.cli(tool, "check", "--all", expected=2)
-            self.cli(tool, "unlink" if tool == "skill" else "uninstall", "unknown", expected=2)
+            self.cli(tool, "uninstall", "unknown", expected=2)
         self.assertIn("agent_loader\tNestlab 에이전트 지침 로더(Agent Loader)", self.cli("hook", "list"))
 
     # 위치가 충돌하거나 상대경로이면 설치하지 않는다.
@@ -68,7 +91,7 @@ class NestlabTest(unittest.TestCase):
         for target in ("skill", "hook"):
             self.cli(target, "--all", "--global", "--path", str(self.project), expected=2)
             self.cli(target, "--all", "-p", "relative", expected=2)
-            self.cli(target, "link" if target == "skill" else "install", "unknown", expected=2)
+            self.cli(target, "install", "unknown", expected=2)
         self.assertFalse(list(self.project.iterdir()))
         self.assertFalse(list((self.home / ".codex").iterdir()))
 
@@ -77,13 +100,13 @@ class NestlabTest(unittest.TestCase):
         for tool, name, entry in (("skill", "wiki", ".agents/skills/wiki/SKILL.md"),
                                   ("hook", "agent_loader", ".local/share/nestlab/selected.json")):
             self.assertIn(name, self.cli(tool, "--list"))
-            self.cli(tool, "install" if tool == "hook" else "link", name)
+            self.cli(tool, "install", name)
             self.assertTrue((self.project / entry).is_file())
             self.assertFalse((self.home / entry).exists())
             self.cli(tool, "check")
-            self.cli(tool, "install" if tool == "hook" else "link", name, "-g")
+            self.cli(tool, "install", name, "-g")
             self.assertTrue((self.home / entry).is_file())
-            teardown = ["unlink", "--all"] if tool == "skill" else ["uninstall"]
+            teardown = ["uninstall", "--all"] if tool == "skill" else ["uninstall"]
             self.cli(tool, *teardown, "--global")
             self.assertFalse((self.home / entry).exists())
             self.assertTrue((self.project / entry).exists())

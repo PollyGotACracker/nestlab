@@ -28,7 +28,7 @@ def main() -> int:
         return 1
     print("\n".join(applied))
     if held:
-        print("원본이 기준 커밋과 달라 보류했습니다. 직접 병합하십시오: " + ", ".join(held), file=sys.stderr)
+        print("삭제 충돌 또는 전달 제한으로 제외했습니다: " + ", ".join(held), file=sys.stderr)
     return 0
 
 

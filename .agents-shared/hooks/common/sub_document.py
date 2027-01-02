@@ -1,13 +1,12 @@
-"""작업 문서 본문을 절과 칸 단위로 읽고 구현 문서 구현안 목록과 번호 대응을 판정하는 공용 모듈이다.
+"""작업 로그 본문을 절과 칸 단위로 읽고 구현안 참조를 검사하는 공용 모듈이다.
 
-입력: 작업 문서 본문 문자열
+입력: 작업 로그 본문 문자열
 반환: Document, 칸 값 목록, 요구사항 (이름, 본문) 목록이며 미달이면 사유 문자열을 담은 ValueError를 던진다.
 한계: 문서의 구조와 칸 형식만 읽고 자연어 내용은 판정하지 않는다."""
 
 from __future__ import annotations
 
 import re
-from datetime import datetime
 
 
 
@@ -118,17 +117,6 @@ class Document:
         start, end = self.bounds(title)
         return "\n".join(self.lines[start:end])
 
-    # 첫 제목 앞의 머리말(작업 ID, 상태 칸) 텍스트를 반환한다.
-    def header(self) -> str:
-        end = self.headings[1][0] if len(self.headings) > 1 else len(self.lines)
-        return "\n".join(self.lines[:end])
-
-# `이름: 값` 칸의 값을 반환한다. 칸이 없거나 둘 이상이면 차단한다.
-def field(body: str, name: str) -> str:
-    values = re.findall(r"^\s*(?:- )?" + re.escape(name) + r":\s*(.*?)\s*$", body, re.M)
-    require(len(values) == 1 and bool(values[0]), R_FIELD.format(name=name))
-    return values[0]
-
 
 # 한 줄 값과 칸 아래 들여쓴 목록 값을 모두 읽고 반복 칸도 보존한다. 값 안의 콜론은 칸 경계로 보지 않는다.
 # 구현안 항목의 `#### <칸 이름>` 제목 칸은 다음 제목 전까지의 줄을 값 하나로 읽는다.
@@ -159,20 +147,6 @@ def values(body: str, name: str) -> list[str]:
         found.append(" ".join(p for p in parts if p))
     return found
 
-# 시각 문자열이 `YYYY-MM-DD HH:MM:SS` 형식이고 실제 존재하는 시각인지 확인한다.
-def timestamp(name: str, value: str) -> None:
-    require(bool(re.fullmatch(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}", value)), R_TIME_FORMAT.format(name=bare(name), value=bare(value)))
-    datetime.strptime(value, "%Y-%m-%d %H:%M:%S")
-
-# 경과 문서 구현 승인 범위 절에서 director가 쓰는 승인 행동, 영향 범위, 범위 밖 칸이 채워졌는지 확인한다.
-# 범위 밖은 `없음`을 허용한다. 미달이면 ValueError를 던진다.
-def approval_scope(state: Document, title: str = "구현 승인 범위") -> None:
-    body = state.section(title)
-    for name in ("승인 행동", "영향 범위", "범위 밖"):
-        value = field(body, name) if re.search(r"(?m)^\s*- " + name + r":", body) else ""
-        require(filled(value) or name == "범위 밖" and value.rstrip(".") == "없음",
-                R_APPROVAL_FIELD.format(title=title, name=name))
-
 # 구현 문서의 구현안 (제목, 본문) 목록을 반환한다.
 def requirements(plan: Document) -> list[tuple[str, str]]:
     # 구현안 목록 절 안의 `<번호>. <이름>` 제목을 추출한다.
@@ -197,26 +171,6 @@ def has_ref(item: str, numbers: set[str]) -> bool:
     return bool(refs) and all(n in numbers for n in refs)
 
 
-# 구현 문서 구현안의 `요구사항` 칸 번호 집합과 경과 문서 요구사항 목록의 확정 번호 집합이 같아야 한다.
-# 구현 문서나 구현안이 없으면 건너뛴다.
-def check_numbers(state: Document, plan: Document | None) -> None:
-    from sub_docs import requirement_items
-    if plan is None:
-        return
-    try:
-        items = requirements(plan)
-    except ValueError:
-        return
-    linked = set()
-    for _, body in items:
-        links = values(body, "요구사항")
-        match = re.fullmatch(r"요구사항 (\d+)\. .+", links[0]) if len(links) == 1 else None
-        require(bool(match), R_NUM_MISMATCH)
-        linked.add(match[1])
-    confirmed = {str(n) for n, (_, _, result) in requirement_items("\n".join(state.raw)).items() if result == "확정"}
-    require(linked == confirmed, R_NUM_MISMATCH)
-
-
 # 절의 최상위 목록 항목마다 구현안 번호 표기를 요구한다. `없음`, `기록 없음`과 템플릿 예시 항목은 제외한다.
 def check_refs(body: str, numbers: set[str], title: str) -> None:
     for line in body.splitlines():
@@ -231,15 +185,6 @@ R_DUP_TITLE = "제목이 중복돼 문서 절을 확정할 수 없습니다."
 R_NO_SECTION = "필수 절 `{title}`을 문서에서 찾지 못했습니다."
 
 
-R_FIELD = "`{name}` 칸의 값이 없거나 중복됐습니다."
-
-
-R_TIME_FORMAT = "`{name}` 칸의 값이 `YYYY-MM-DD HH:MM:SS` 형식이 아닙니다. 현재 값은 `{value}`입니다."
-
-
-R_APPROVAL_FIELD = "`{title}`의 `{name}` 칸이 비어 있습니다."
-
-
 REQ_TITLE = r"구현안 \d+\. .+"
 # 구현안 항목의 칸 제목이다.
 FIELDS = ("사용자 확인 시각", "요구사항", "목표", "문제", "대상과 범위", "구현 내용", "기대 결과", "한계", "잠재 위험",
@@ -251,6 +196,3 @@ R_REQ_NAME = "구현안 제목이 `구현안 <번호>. <이름>` 형식이 아�
 # 번호 뒤에 `19의 결과 저장 검사`처럼 범위 설명이 붙은 표기도 번호만 읽는다.
 REQ_REF = re.compile(r"\(구현안 (\d+[^()]*)\)")
 R_REQ_REF = "`{title}`의 항목 `{item}`에 구현안 목록에 있는 번호의 `(구현안 <번호>)` 표기가 없습니다."
-
-
-R_NUM_MISMATCH = "구현 문서 구현안의 요구사항 칸 번호가 경과 문서 요구사항 목록의 확정 요구사항 번호와 다릅니다."

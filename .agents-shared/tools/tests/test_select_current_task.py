@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from task_document_generator.index import create
+from task_log_manager.index import create
 from sub_task_index import refresh_index, selected_status
 
 TASK = "20261106-130000-example"
@@ -41,10 +41,10 @@ class SelectCurrentTask(unittest.TestCase):
         self.assertEqual(index.read_bytes(), selected)
         status.write_text("# 첫 작업\n- 작업 단계: 완료\n", encoding="utf-8")
         done = run("-t", TASK)
-        self.assertEqual(done.returncode, 2)
+        self.assertEqual(done.returncode, 1)
         self.assertIn("이미 완료한 작업", done.stderr)
         missing = run("--task", "20261106-150000-missing")
-        self.assertEqual(missing.returncode, 2)
+        self.assertEqual(missing.returncode, 1)
         self.assertIn("경과 문서가 없는 작업", missing.stderr)
 
     # 생성기를 다시 실행하면 경과 문서의 단계를 보존하고 색인에 반영한다.

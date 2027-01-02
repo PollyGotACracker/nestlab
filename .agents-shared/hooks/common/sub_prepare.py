@@ -1,4 +1,4 @@
-"""원본 checkout의 변경분과 작업 문서로 격리 worktree의 기준 커밋을 준비한다."""
+"""원본 checkout의 변경분과 작업 로그로 격리 worktree의 기준 커밋을 준비한다."""
 from __future__ import annotations
 
 import hashlib

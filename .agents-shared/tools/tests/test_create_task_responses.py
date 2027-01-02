@@ -24,7 +24,7 @@ class CreateTaskResponses(unittest.TestCase):
         return subprocess.run([sys.executable, "-B", "-X", "utf8", str(SCRIPT), form],
                               cwd=self.root, input=content, capture_output=True, text=True, encoding="utf-8")
 
-    # 작업 문서 없이 동적 테스트 요청을 생성하고 잘못된 출처나 입력 형식은 거부한다.
+    # 작업 로그 없이 동적 테스트 요청을 생성하고 잘못된 출처나 입력 형식은 거부한다.
     def test_measure_without_status(self):
         fields = ["검증", "1", "설치", "임시 환경", "사전", "도구", "커맨드 실행", "없음",
                   "없음", "종료 코드", "환경에 따라 결과가 다르다", "https://example.com/a"]
@@ -52,6 +52,16 @@ class CreateTaskResponses(unittest.TestCase):
         self.assertEqual(sub_docs.without_guide(text), text)
         guide = "## 📌 안내: 확인\n\n안내 문장\n\n### 하위\n\n## 요구사항 목록\n\n- 요구사항 1. 값\n  목표: 값"
         self.assertEqual(sub_docs.without_guide(guide), "## 요구사항 목록\n\n- 요구사항 1. 값\n  목표: 값")
+
+    # 질문과 계획 템플릿도 표준 입력 순서대로 생성한다.
+    def test_question_and_plan(self):
+        question = response_text(self.root, "question-task", json.dumps(["검사", "ID", "제목", "계획"]))
+        self.assertIn("- ID: 제목, 계획", question)
+        design = response_text(self.root, "plan-design", json.dumps(["1", "제목", "질문", "의견", "합의", "논의", "https://example.com"]))
+        self.assertIn("요구사항 1. 제목", design)
+        for name in ("plan-report", "plan-design", "plan-implement", "plan-confirmed", "plan-request",
+                     "implement-progress", "implement-complete"):
+            self.assertIn(name, sub_docs.RESPONSE_TEMPLATES)
 
     # 응답 템플릿 출력은 원본 템플릿을 그대로 출력하고 파일을 생성하지 않는다.
     def test_print_templates(self):

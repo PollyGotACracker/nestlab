@@ -1,4 +1,4 @@
-"""linked worktree 결과의 원본 반영과 보류 및 apply 호출 허용 범위를 검증한다."""
+"""linked worktree 결과의 원본 반영과 보류를 검증한다."""
 import json
 import os
 from pathlib import Path
@@ -11,7 +11,6 @@ from unittest.mock import patch
 HOOKS = Path(__file__).resolve().parents[2] / "hooks"
 sys.path[:0] = [str(HOOKS), str(HOOKS / "common")]
 import sub_worktree as transfer
-import sub_path
 
 
 class TaskWorktree(unittest.TestCase):
@@ -57,7 +56,6 @@ class TaskWorktree(unittest.TestCase):
         path = subprocess.check_output([sys.executable, "-B", str(HOOKS / "worktree_manager/index.py")],
                                        input=json.dumps(data).encode(), env=temp_env)
         tree = Path(path.decode().strip())
-        self.assertEqual(self.git("for-each-ref", "refs/nestlab/worktrees/"), "")
         self.assertEqual((tree / implement).read_text(), "implement")
         self.assertEqual((tree / "src/a.py").read_text(), "working\n")
         self.assertFalse((tree / ".env").exists())
@@ -67,7 +65,7 @@ class TaskWorktree(unittest.TestCase):
         self.git("-C", str(tree), "commit", "-am", "worker")
         self.write(tree, "src/b.py", "worker\n")
         self.write(self.source, "src/b.py", "external\n")
-        self.assertEqual(transfer.apply(self.source, tree), (["src/a.py"], ["src/b.py"]))
+        self.assertEqual(transfer.apply(self.source, tree), (["src/a.py", "src/b.py.worktree"], []))
         self.assertEqual((self.source / "src/b.py").read_text(), "external\n")
 
     # Codex 구현 담당의 단일 worktree 커맨드만 준비 커밋을 지정한다.
@@ -94,24 +92,25 @@ class TaskWorktree(unittest.TestCase):
         self.assertFalse((self.source / "src/b.py").exists())
         self.assertEqual((self.source / "src/other.py").read_text(encoding="utf-8"), "original\n")
 
-    # 원본이 그사이 바뀐 파일은 보류하고 원본 내용을 유지하며, 바뀌지 않은 파일은 함께 반영한다.
+    # 원본이 그사이 바뀐 파일은 사본을 생성하고 원본 내용을 유지하며, 바뀌지 않은 파일은 함께 반영한다.
     def test_changed_source_file_held(self):
         self.write(self.tree, "src/a.py", "worker result\n")
         self.write(self.tree, "src/b.py", "worker b\n")
         self.write(self.source, "src/a.py", "external change\n")
         applied, held = transfer.apply(self.source, self.tree)
-        self.assertEqual((applied, held), (["src/b.py"], ["src/a.py"]))
+        self.assertEqual((sorted(applied), held), (["src/a.py.worktree", "src/b.py"], []))
+        self.assertEqual((self.source / "src/a.py.worktree").read_text(), "worker result\n")
         self.assertEqual((self.source / "src/a.py").read_text(encoding="utf-8"), "external change\n")
         self.assertEqual((self.tree / "src/a.py").read_text(encoding="utf-8"), "worker result\n")
         self.assertEqual((self.source / "src/b.py").read_text(encoding="utf-8"), "worker b\n")
 
-    # 원본에 같은 이름의 미커밋 신규 파일이 있거나 보안 파일이면 보류한다.
+    # 미커밋 신규 파일 충돌 시 사본을 보존하고 보안 파일은 제외한다.
     def test_untracked_collision_and_secret_held(self):
         self.write(self.tree, "src/new.py", "worker\n")
         self.write(self.source, "src/new.py", "source new\n")
         self.write(self.tree, ".env", "KEY=1\n")
         applied, held = transfer.apply(self.source, self.tree)
-        self.assertEqual((applied, sorted(held)), ([], [".env", "src/new.py"]))
+        self.assertEqual((applied, sorted(held)), (["src/new.py.worktree"], [".env"]))
         self.assertFalse((self.source / ".env").exists())
         self.assertEqual((self.source / "src/new.py").read_text(encoding="utf-8"), "source new\n")
 
@@ -134,7 +133,7 @@ class TaskWorktree(unittest.TestCase):
         self.write(self.tree, "src/b.py", "worker b\n")
         (self.source / "src/b.py").write_bytes(b"external\r\n")
         applied, held = transfer.apply(self.source, self.tree)
-        self.assertEqual((applied, held), (["src/a.py"], ["src/b.py"]))
+        self.assertEqual((applied, held), (["src/a.py", "src/b.py.worktree"], []))
         self.assertEqual((self.source / "src/b.py").read_bytes(), b"external\r\n")
 
     # 쓰기 실패 시 이미 쓴 파일을 되돌리고 오류를 전달한다.
@@ -153,31 +152,6 @@ class TaskWorktree(unittest.TestCase):
         self.assertEqual((self.source / "src/a.py").read_text(encoding="utf-8"), "original\n")
         self.assertFalse((self.source / "src/new.py").exists())
 
-    # director의 apply 호출만 원본과 worktree 루트에서 경로 검사 예외로 인정한다.
-    def test_apply_command_allowed_for_director_only(self):
-        script = Path(transfer.__file__).resolve().parents[2] / "tools/task_worktree_manager/index.py"
-        command = f'python -B "{script}" apply --source "{self.source}" --worktree "{self.tree}"'
-        for root in (self.source, self.tree):
-            self.assertTrue(transfer.transfer_command(command, root))
-            worker = {"agent_type": "worker", "agent_id": "a1", "cwd": str(root), "tool_name": "Bash",
-                      "tool_input": {"command": command, "description": "결과 반영"}}
-            self.assertIsNotNone(sub_path.check_paths(worker, "claude"))
-            event = {"agent_type": "director", "cwd": str(root), "tool_name": "Bash",
-                     "tool_input": {"command": command, "description": "결과 반영"}}
-            self.assertIsNone(sub_path.check_paths(event, "claude"))
-        self.assertFalse(transfer.transfer_command(command, self.source.parent))
-        short = command.replace("--source", "-s").replace("--worktree", "-w")
-        self.assertTrue(transfer.transfer_command(short, self.source))
-        self.assertFalse(transfer.transfer_command(short + f' --worktree "{self.tree}"', self.source))
-        task = f'nestlab task worktree apply -s "{self.source}" -w "{self.tree}"'
-        with patch.object(transfer, "trusted_launcher", return_value=True):
-            self.assertTrue(transfer.transfer_command(task, self.source))
-            self.assertFalse(transfer.transfer_command(task + "; other", self.source))
-        with patch.object(transfer, "trusted_launcher", return_value=False):
-            self.assertFalse(transfer.transfer_command(task, self.source))
-        self.assertFalse(transfer.transfer_command(command + "; python other.py", self.tree))
-        self.assertFalse(transfer.transfer_command(command.replace(" apply ", " prepare "), self.tree))
-
     # --source 생략 시 원본 추론, 비 worktree 거부, CLI의 반영과 보류 출력을 확인한다.
     def test_origin_and_cli(self):
         script = Path(transfer.__file__).resolve().parents[2] / "tools/task_worktree_manager/index.py"
@@ -189,8 +163,8 @@ class TaskWorktree(unittest.TestCase):
         self.write(self.tree, "src/b.py", "worker b\n")
         self.write(self.source, "src/b.py", "external\n")
         result = run("apply", "-w", str(self.tree))
-        self.assertEqual((result.returncode, result.stdout.strip()), (0, "src/a.py"), result.stderr)
-        self.assertIn("src/b.py", result.stderr)
+        self.assertEqual((result.returncode, result.stdout.strip()), (0, "src/a.py\nsrc/b.py.worktree"), result.stderr)
+        self.assertEqual(result.stderr, "")
         self.assertEqual(run("apply", "--worktree", str(self.source)).returncode, 1)
 
 

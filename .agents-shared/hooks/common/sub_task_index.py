@@ -1,4 +1,4 @@
-"""작업 문서의 생성, 완료 시각과 작업 선택 색인을 다룬다.
+"""작업 로그의 생성, 완료 시각과 작업 선택 색인을 다룬다.
 입력은 프로젝트 루트와 작업 ID이며 경계 밖 경로는 거부한다.
 반환: 기록한 문서 본문, 선택된 경과 문서 경로, 색인 편집 차단 사유.
 한계: 작업을 지정한 색인 갱신은 그 작업 한 줄만 바꾸고, 전체 재구성은 모든 경과 문서를 읽기만 한다."""
@@ -100,7 +100,7 @@ def status_row(root: Path, task: str) -> tuple[str, str, str, str]:
     finished = re.search(rf"(?m)^- 완료 시각: {STAMP}$", text)
     label = (title[1] if title else task).replace("[", "(").replace("]", ")")
     stage = re.search(rf"(?m)^- 작업 단계:[ \t]*({'|'.join(STAGES)})[ \t]*$", text)
-    state = "완료" if finished else stage[1] if stage else "계획"
+    state = stage[1] if stage else "완료" if finished else "계획"
     return label, state, created[1] if created else fallback, finished[1] if finished else fallback
 
 
@@ -153,6 +153,17 @@ def refresh_index(root: Path, task: str | None = None, current: bool | None = No
     finally:
         temporary.unlink(missing_ok=True)
     return index
+
+
+# 경과 문서에 생성 시각과 완료 시각을 기록한다. 하드 링크로 연결된 파일은 유지한다.
+def stamp_file(root: Path, status: Path) -> None:
+    if status.stat().st_nlink > 1:
+        return
+    raw = status.read_bytes()
+    text = raw.decode("utf-8").replace("\r\n", "\n")
+    updated = stamp_status(status, text, status_row(root, status.parent.name)[1] == "완료")
+    if updated != text:
+        status.write_bytes((updated.replace("\n", "\r\n") if b"\r\n" in raw else updated).encode("utf-8"))
 
 
 # 색인 편집이 현재 진행 작업 절만 바꾸고 줄 형식과 작업 폴더 조건을 지키는지 판정한다.

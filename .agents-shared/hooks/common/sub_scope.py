@@ -1,4 +1,4 @@
-"""에이전트별 쓰기 범위와 작업 문서 쓰기를 검사한다.
+"""에이전트별 쓰기 범위와 작업 로그 쓰기를 검사한다.
 
 입력: hook 입력 dict, 역할 이름, 쓰기 대상 경로 목록
 반환: check_write, check_doc은 deny 사유 문자열 또는 통과 시 None
@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from sub_docs import doc_kind, missing_titles, project_root, record_leak, section, strip_comments, template_name, template_text
+from sub_docs import doc_kind, missing_titles, project_root, record_leak, section, template_guide, template_name, template_text
 from sub_paths import INCIDENT_REL, LOG_DIR, TASK_INDEX_REL, TASK_REL
 from sub_path import REASON_SOURCE_PATH, source_leak
 from sub_session import read_session, user_messages
@@ -18,7 +18,7 @@ from sub_write import RETRY, added_lines, read
 from sub_document import Document, bare
 from sub_gate import R_SOURCE_FORMAT, bad_source
 
-READONLY = {"researcher"}
+READONLY = {"researcher", "reviewer"}
 LOG = LOG_DIR.name + "/"
 UNRESOLVED = "중단 판정 미해결"
 TEMPLATE_OF = {"state": "status", "input": "implement", "research": "research", "refute": "refute"}
@@ -79,10 +79,10 @@ def basis_code(new: str | None, old: str) -> str | None:
     return None
 
 
-REASON_USER_QUOTE = "작업 문서에 사용자 메시지 원문({quote}…)이 들어 있습니다. 요약해서 쓰십시오."
+REASON_USER_QUOTE = "작업 로그에 사용자 메시지 원문({quote}…)이 들어 있습니다. 요약해서 쓰십시오."
 QUOTE_MIN = 20
 TASK_ID_TEXT = re.compile(r"(?<![\w-])\d{8}-\d{6}-[a-z0-9]+(?:-[a-z0-9]+)*(?![a-z0-9-])")
-REASON_OTHER_TASK = "작업 문서에 다른 작업 ID({task})를 쓸 수 없습니다. 이 작업의 내용으로 요약해 쓰십시오."
+REASON_OTHER_TASK = "작업 로그에 다른 작업 ID({task})를 쓸 수 없습니다. 이 작업의 내용으로 요약해 쓰십시오."
 
 
 # 추가 줄을 공백 정규화해 세션 사용자 메시지와 QUOTE_MIN자 이상 연속 일치하는 첫 부분을 반환한다. 없으면 None이다.
@@ -103,11 +103,11 @@ def user_quote(lines: list[str], data: dict) -> str | None:
     return None
 
 
-REASON_MISSING_TITLES = "{name}: 빠진 절 `{titles}`. {template} 템플릿을 따르십시오."
+REASON_MISSING_TITLES = "{name}: 빠진 절 `{titles}`. {guide}"
 
-# 작업 문서 한 개 쓰기 검사이다.
+# 작업 로그 한 개 쓰기 검사이다.
 def check_doc(data: dict, path: Path, r: str) -> str | None:
-    # 작업 문서가 아니면 검사하지 않는다.
+    # 작업 로그가 아니면 검사하지 않는다.
     kind = doc_kind(r)
     if kind is None:
         return None
@@ -140,10 +140,10 @@ def check_doc(data: dict, path: Path, r: str) -> str | None:
 
 
 # 에이전트별 쓰기 범위를 검사한다. 위반이면 deny 사유를, 통과면 None을 반환한다.
-REASON_READONLY = "{role}은 읽기 전용입니다. " + RETRY
+REASON_READONLY = "{role}는 읽기 전용입니다. " + RETRY
 REASON_OUTSIDE_LOG = "director는 .agent-logs/ 내부에만 쓸 수 있습니다."
-REASON_RECORD = "작업 문서에 사건 문서 경로와 세션 기록 정보를 쓸 수 없습니다. " + RETRY
-REASON_STAMP = "{name}의 `생성 시각`, `완료 시각` 줄은 hook만 기록합니다. log-status 템플릿을 따르십시오."
+REASON_RECORD = "작업 로그에 사건 로그 경로와 세션 기록 정보를 쓸 수 없습니다. " + RETRY
+REASON_STAMP = "{name}: 생성 및 완료 시각은 훅이 기록합니다. " + template_guide("log-status")
 
 
 def check_write(data: dict, role: str | None, paths: list[Path]) -> str | None:
@@ -160,7 +160,7 @@ def check_write(data: dict, role: str | None, paths: list[Path]) -> str | None:
                             or (path.is_file() and path.stat().st_nlink > 1) for path in paths):
             return REASON_OUTSIDE_LOG
 
-    # 대상마다 기록 정보와 작업 문서 규칙을 검사한다.
+    # 대상마다 기록 정보와 작업 로그 규칙을 검사한다.
     for path in paths:
         r = rel(path, root)
         kind = doc_kind(r)
@@ -172,7 +172,7 @@ def check_write(data: dict, role: str | None, paths: list[Path]) -> str | None:
                 # 생성 시각과 완료 시각은 hook이 기록한다. 새 문서는 템플릿의 초기값만 쓸 수 있다.
                 if kind == "state":
                     stamps = lambda text: re.findall(r"(?m)^- (?:생성|완료) 시각:.*$", text)
-                    initial = stamps(strip_comments(template_text(TEMPLATE_OF[kind])))
+                    initial = stamps(template_text(TEMPLATE_OF[kind]))
                     if stamps(new) != stamps(read(path)) and (path.is_file() or stamps(new) not in ([], initial)):
                         return REASON_STAMP.format(name=path.name)
                 # 템플릿의 모든 제목을 요구한다.
@@ -181,7 +181,8 @@ def check_write(data: dict, role: str | None, paths: list[Path]) -> str | None:
                           or constraint_reason(mask_results(new), TEMPLATE_OF[kind], path.name))
                 lost = [] if reason else missing_titles(new, TEMPLATE_OF[kind])
                 if lost:
-                    reason = REASON_MISSING_TITLES.format(name=path.name, titles=", ".join(lost[:3]), template=template_name(TEMPLATE_OF[kind]))
+                    reason = REASON_MISSING_TITLES.format(name=path.name, titles=", ".join(lost[:3]),
+                                                         guide=template_guide(template_name(kind)))
                 if reason:
                     return reason
 
@@ -193,14 +194,14 @@ def check_write(data: dict, role: str | None, paths: list[Path]) -> str | None:
                 return reason
             continue
 
-        # 작업 문서에는 다른 작업 ID를 새로 쓸 수 없다.
+        # 작업 로그에는 다른 작업 ID를 새로 쓸 수 없다.
         if r.startswith(TASK_REL + "/") and kind:
             own = r.split("/")[2]
             other = next((t for line in added_lines(data, path)[0] for t in TASK_ID_TEXT.findall(line) if t != own), None)
             if other:
                 return REASON_OTHER_TASK.format(task=other)
 
-            # 모든 역할의 작업 문서에 출처로 쓸 수 없는 경로와 식별자를 추가할 수 없다.
+            # 모든 역할의 작업 로그에 출처로 쓸 수 없는 경로와 식별자를 추가할 수 없다.
             found = source_leak("\n".join(added_lines(data, path)[0]), data, root)
             if found:
                 return REASON_SOURCE_PATH.format(found=found)
