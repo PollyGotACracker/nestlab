@@ -1,4 +1,4 @@
-"""Markdown 문서 수정 후 전체 읽기와 diff, 문장, 링크 검사를 검증한다."""
+"""Markdown 문서 수정 후 전체 읽기와 문장, 링크 검사를 검증한다."""
 import json
 import os
 import subprocess
@@ -28,7 +28,7 @@ call = lambda name, tin, s=1, i="c1": {"type": "assistant", "timestamp": at(s), 
 result = lambda s=2, i="c1": {"type": "user", "timestamp": at(s), "message": {"content": [
     {"type": "tool_result", "tool_use_id": i, "content": "ok"}]}}
 blocked = lambda s=3: {"type": "attachment", "timestamp": at(s), "attachment": {
-    "type": "hook_blocking_error", "hookEvent": "Stop", "blockingError": hook.REASON_HEAD}}
+    "type": "hook_blocking_error", "hookEvent": "Stop", "blockingError": hook.REASON}}
 
 
 # Codex 도구 호출과 결과를 기록 시각이 있는 항목으로 반환한다.
@@ -90,14 +90,14 @@ class CheckDocRead(DocReadBase):
         self.touch(log, "## 무엇인가\n[링크](../../../a.md#없는-절)", 11)
         rows = [user("기록"), call("Write", {"file_path": str(log)}), result(),
                 call("Bash", {"command": "python fix.py"}, 10, "shell"), result(12, "shell")]
-        self.assertEqual(self.check(rows), ([], None))
+        self.assertEqual(self.check(rows), ([], False))
         self.touch("a.md", "[기록](.agent-logs/missing.md)", 15)
-        names, reason = self.check(rows + [call("Edit", {"file_path": "a.md"}, 15, "edit"), result(16, "edit")])
-        self.assertEqual(names, ["a.md"])
-        self.assertIn(hook.REASON_HEAD, reason)
-        self.assertNotIn(".agent-logs", reason)
+        rows += [call("Edit", {"file_path": "a.md"}, 15, "edit"), result(16, "edit")]
+        self.assertEqual(self.check(rows), (["a.md"], True))
+        rows += [call("Read", {"file_path": "a.md"}, 17, "read"), result(18, "read")]
+        self.assertEqual(self.check(rows), (["a.md"], False))
 
-    # 새 파일 작성과 추가 패치 모두 전체 읽기 뒤에도 문장 오류를 보고한다.
+    # 새 파일 작성과 추가 패치 모두 전체 읽기 뒤에도 문장 오류가 있으면 경로와 항목 없이 규칙 대조를 안내한다.
     def test_created_document_stop(self):
         self.touch("new.md", "# 제목\n\n작업하겠습니다.", 1)
         claude = [user("작성"), call("Write", {"file_path": "new.md"}), result(),
@@ -112,8 +112,8 @@ class CheckDocRead(DocReadBase):
             output = subprocess.check_output([sys.executable, "-B", str(HOOKS / "document_inspector/index.py"), "--runner", runner],
                                              input=json.dumps(data).encode())
             reason = json.loads(output)["reason"]
-            self.assertIn("new.md:3 [오류]", reason)
-            self.assertNotIn(hook.REASON_HEAD, reason)
+            self.assertIn("규칙을 하나씩 대조하여 충돌을 수정하십시오", reason)
+            self.assertNotIn("new.md", reason)
 
     # 기존 문서의 변경되지 않은 줄과 새 문서의 마지막 줄도 검사한다.
     def test_whole_file_after_create_and_edit(self):
@@ -123,18 +123,16 @@ class CheckDocRead(DocReadBase):
             self.touch(name, "# 변경\n\n## 무엇인가\n", 1)
             rows = [user("작성"), call(tool, {"file_path": name}), result(),
                     call("Read", {"file_path": name}, 3, "r"), result(4, "r")]
-            reason = self.check(rows)[1]
-            self.assertIn(name + ":3 [오류]", reason)
-            self.assertNotIn(hook.REASON_HEAD, reason)
+            self.assertEqual(self.check(rows), ([name], True))
 
-    # 문맥 검토 안내 뒤에는 오류만 다시 차단한다.
-    def test_review_once(self):
+    # 문맥 검토 항목은 통과시키고, 문장 오류는 안내한 뒤에도 다시 차단한다.
+    def test_block_errors_only(self):
         path = self.root / "a.md"
         self.touch("a.md", "다만, 비교가 필요하다.", 1)
-        self.assertIn("[검토]", hook.reason_for([path], self.root, [path], []))
-        self.assertIsNone(hook.reason_for([path], self.root, [path], [], True))
+        self.assertFalse(hook.needs_review([path], [path], []))
         self.touch("a.md", "## 무엇인가", 2)
-        self.assertIn("[오류]", hook.reason_for([path], self.root, [path], [], True))
+        self.assertTrue(hook.needs_review([path], [path], []))
+        self.assertTrue(hook.needs_review([path], [path], [], True))
 
     # Codex Stop은 패치 뒤 전체를 읽은 경우에만 통과한다.
     def test_codex_stop_after_patch(self):
@@ -152,22 +150,15 @@ class CheckDocRead(DocReadBase):
             output = subprocess.check_output([sys.executable, "-B", str(HOOKS / "document_inspector/index.py"), "--runner", "codex"],
                                              input=json.dumps(data).encode())
             if blocked:
-                self.assertIn("문서 전체의 품질을 검증하십시오", json.loads(output)["reason"])
+                self.assertIn(hook.REASON, json.loads(output)["reason"])
             else:
                 self.assertEqual(output, b"")
 
-    # Stop 입력으로 (수정 문서 이름 목록, 차단 사유)를 반환한다.
+    # Stop 입력으로 (수정 문서 이름 목록, 차단 여부)를 반환한다.
     def check(self, rows: list):
         files = hook.md_files(self.root)
         paths, unread = hook.edited_docs(self.root, hook.read_session(self.transcript(rows)))
-        return [p.name for p in paths], hook.reason_for(paths, self.root, files, unread) if paths else None
-
-    # 직접 수정한 추적 문서는 원본 대조를 안내한다.
-    def test_edit_tool_block(self):
-        edit = call("Edit", {"file_path": str(self.root / "a.md"), "old_string": "설명", "new_string": "안내"})
-        names, reason = self.check([user("수정"), edit, result()])
-        self.assertEqual(names, ["a.md"])
-        self.assertIn("원본과 대조하십시오", reason)
+        return [p.name for p in paths], bool(paths) and hook.needs_review(paths, files, unread)
 
     # 이전 턴의 편집과 현재 셸 호출 중 외부에서 수정한 문서는 제외한다.
     def test_current_turn_only(self):
@@ -175,7 +166,7 @@ class CheckDocRead(DocReadBase):
         rows = [user("이전"), call("Write", {"file_path": "other.md"}), result(), user("현재", 5)]
         for command in ("Get-Location", "python fix.py"):
             current = rows + [call("PowerShell", {"command": command}, 10, "shell"), result(12, "shell")]
-            self.assertEqual(self.check(current), ([], None))
+            self.assertEqual(self.check(current), ([], False))
             current += [call("Edit", {"file_path": "a.md"}, 13, "edit"), result(14, "edit")]
             self.assertEqual(self.check(current)[0], ["a.md"])
 
@@ -194,7 +185,7 @@ class CheckDocRead(DocReadBase):
         other["attachment"]["hookEvent"] = "PreToolUse"
         path = self.transcript([user("이전"), blocked(), None, user("현재"), blocked(), other])
         session = hook.read_session(path)
-        self.assertEqual(hook.previous_stop_reason(session), hook.REASON_HEAD)
+        self.assertEqual(hook.previous_stop_reason(session), hook.REASON)
         self.assertEqual(hook.previous_stop_reason(session[:3]), "")
         self.assertEqual(hook.previous_stop_reason(session[:4]), "")
 
@@ -205,44 +196,47 @@ class CheckDocRead(DocReadBase):
         self.assertEqual(self.check([user("수정"), call("Bash", {"command": "cat a.md"}, 10), result(12)])[0], [])
         self.touch("a.md", "# 제목\n", 11)
         rows = [user("수정"), call("Edit", {"file_path": "a.md"}, 10), result(12), blocked(13)]
-        self.assertIn(hook.REASON_HEAD, self.check(rows)[1])
+        self.assertTrue(self.check(rows)[1])
         rows += [call("Bash", {"command": "cat a.md"}, 15, "read"), result(16, "read")]
-        self.assertIsNone(self.check(rows)[1])
+        self.assertFalse(self.check(rows)[1])
 
     # 수정 문서에서 참조하는 링크와 다른 문서에서 참조하는 링크를 함께 검사한다.
-    def test_reports_broken_links(self):
+    def test_broken_links(self):
         self.touch("a.md", "# 새 제목\n\n[링크](c.md#없는-절)\n", 11)
         self.touch("c.md", "# 있는 절\n\n[처음](a.md#제목) [본문](a.md#새-제목)\n", -60)
-        _, reason = self.check([user("수정"), call("Edit", {"file_path": "a.md"}, 10), result(12)])
-        self.assertIn("a.md:3 c.md#없는-절", reason)
-        self.assertIn("c.md:3 a.md#제목", reason)
-        self.assertNotIn("a.md#새-제목", reason)
+        edited, other = self.root / "a.md", self.root / "c.md"
+        self.assertEqual(hook.broken_links(edited), [(3, "c.md#없는-절")])
+        self.assertEqual(hook.broken_links(other, {edited}), [(3, "a.md#제목")])
+        for name, text in (("a.md", "# 새 제목\n"), ("c.md", "# 있는 절\n\n[본문](a.md#새-제목)\n")):
+            self.assertTrue(hook.needs_review([edited], [edited, other], []))
+            self.touch(name, text, 12)
+        self.assertFalse(hook.needs_review([edited], [edited, other], []))
 
     # 수정 전 읽기, 부분 읽기, 실패한 읽기는 수정 후 전체 읽기로 인정하지 않는다.
     def test_last_write_requires_full_read(self):
         file = {"file_path": str(self.root / "a.md")}
         edit = call("Edit", {**file, "old_string": "설명", "new_string": "안내"}, 3, "edit")
         rows = [user("수정"), call("Read", file), result(), edit, result(4, "edit")]
-        self.assertIn(hook.REASON_HEAD, self.check(rows)[1])
+        self.assertTrue(self.check(rows)[1])
         partial = call("Read", {**file, "limit": 1}, 5, "partial")
-        self.assertIn(hook.REASON_HEAD, self.check(rows + [partial, result(6, "partial")])[1])
+        self.assertTrue(self.check(rows + [partial, result(6, "partial")])[1])
         read = call("Read", file, 7, "read")
         failed = result(8, "read")
         failed["message"]["content"][0]["is_error"] = True
-        self.assertIn(hook.REASON_HEAD, self.check(rows + [read, failed])[1])
+        self.assertTrue(self.check(rows + [read, failed])[1])
         rows += [read, result(8, "read")]
-        self.assertIsNone(self.check(rows)[1])
-        self.assertIn(hook.REASON_HEAD, self.check(rows + [edit, result(10, "edit")])[1])
+        self.assertFalse(self.check(rows)[1])
+        self.assertTrue(self.check(rows + [edit, result(10, "edit")])[1])
 
-    # 여러 문서를 수정하면 마지막 수정 후 읽지 않은 문서만 안내한다.
+    # 여러 문서를 수정하면 읽지 않은 문서가 하나라도 있을 때 안내한다.
     def test_multiple_documents(self):
         self.touch("new.md", "내용", 1)
         rows = [user("수정"), call("Write", {"file_path": "new.md"}), result(),
                 call("Write", {"file_path": "a.md"}, 3, "write"), result(4, "write"),
                 call("PowerShell", {"command": "Get-Content a.md"}, 5, "read"), result(6, "read")]
-        reason = self.check(rows)[1]
-        self.assertIn("new.md", reason)
-        self.assertNotIn("a.md", reason)
+        self.assertTrue(self.check(rows)[1])
+        rows += [call("PowerShell", {"command": "Get-Content new.md"}, 7, "rest"), result(8, "rest")]
+        self.assertFalse(self.check(rows)[1])
 
 
 if __name__ == "__main__":

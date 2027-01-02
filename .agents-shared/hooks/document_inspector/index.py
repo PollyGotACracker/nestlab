@@ -1,11 +1,10 @@
-"""Stop: 수정한 Markdown 문서 전체를 읽고 문장과 링크를 검토하도록 한다."""
+"""Stop: 수정한 Markdown 문서 전체를 읽고 지침과 스킬의 규칙을 대조하도록 한다."""
 from __future__ import annotations
 
 import json
 import os
 import re
 import shlex
-import subprocess
 import sys
 from pathlib import Path
 
@@ -19,24 +18,13 @@ from sub_record import call_paths
 from sub_write import SHELLS
 
 sys.path.insert(0, str(TOOLS_DIR))
+from document_validator.sub_links import broken_links
 from document_validator.sub_sentence import check_sentence
 
 # Markdown 파일 탐색에서 뺄 폴더
 SKIP_DIRS = {".git", "node_modules", LOG_DIR.name}
-# 문장과 링크 검사 결과의 최대 표시 건수
-MAX_ITEMS = 10
 
-# 코드 블록과 인라인 코드
-FENCE = re.compile(r"^(```|~~~).*?^\1", re.S | re.M)
-INLINE_CODE = re.compile(r"`[^`\n]*`")
-# Markdown 링크와 제목 줄
-LINK = re.compile(r"\[[^\]\n]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
-HEADING = re.compile(r"^#{1,6}\s+(.+?)\s*#*\s*$", re.M)
-
-REASON_HEAD = "문서 전체의 품질을 검증하십시오: "
-REASON_DIFF = "\n원본과 대조하십시오: {paths}"
-REASON_LINKS = "\n끊긴 링크를 수정하십시오: {items}"
-REASON_SENTENCE = "문장 검사:"
+REASON = "수정한 문서 전체를 읽고 원본, 적용된 지침과 스킬의 규칙을 하나씩 대조하여 충돌을 수정하십시오."
 
 
 # 셸 호출의 커맨드 입력 키. Claude는 command, Codex는 cmd이다.
@@ -133,83 +121,20 @@ def edited_docs(cwd: Path, session: list[dict]) -> tuple[list[Path], list[Path]]
     return sorted(found), sorted(unread)
 
 
-# git 커맨드를 실행하고 표준 출력을 반환한다. 실패하면 None이다.
-def git(cwd: Path, *args: str) -> str | None:
-    done = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, encoding="utf-8")
-    return done.stdout if done.returncode == 0 else None
-
-
-# 코드 블록과 인라인 코드를 같은 줄 수의 빈 내용으로 바꾼다.
-def without_code(text: str) -> str:
-    text = FENCE.sub(lambda m: "\n" * m[0].count("\n"), text)
-    return INLINE_CODE.sub("", text)
-
-
-# 문서 제목들의 GitHub 앵커 집합을 반환한다. 같은 제목은 -1, -2를 붙인 앵커도 넣는다.
-def anchors(text: str) -> set[str]:
-    out, seen = set(), {}
-    for title in HEADING.findall(without_code(text)):
-        slug = re.sub(r"[^\w\- ]", "", title.strip().lower()).replace(" ", "-")
-        out.add(f"{slug}-{seen[slug]}" if slug in seen else slug)
-        seen[slug] = seen.get(slug, 0) + 1
-    return out
-
-
-# 문서의 상대 링크 중 대상 파일이 없거나 대상 제목이 없는 (행 번호, 링크) 목록을 반환한다. only가 있으면 그 파일을 가리키는 링크만 본다.
-def broken_links(path: Path, only: set[Path] | None = None) -> list[tuple[int, str]]:
-    text = path.read_text(encoding="utf-8", errors="replace")
-    out = []
-    for n, line in enumerate(without_code(text).splitlines(), 1):
-        for target in LINK.findall(line):
-            if "://" in target or target.startswith(("mailto:", "<")):
-                continue
-            file, _, anchor = target.partition("#")
-            dest = (path.parent / file).resolve() if file else path.resolve()
-            if LOG_DIR.name in map(os.path.normcase, dest.parts):
-                continue
-            if only is not None and dest not in only:
-                continue
-            if not dest.exists():
-                out.append((n, target))
-            elif anchor and dest.suffix.lower() == ".md" and anchor.lower() not in anchors(dest.read_text(encoding="utf-8", errors="replace")):
-                out.append((n, target))
-    return out
-
-
-# 문서 전체 읽기 여부와 문장, 링크 검사 결과로 차단 사유를 반환한다.
-def reason_for(paths: list[Path], cwd: Path, files: list[Path], unread: list[Path], reminded: bool = False) -> str | None:
-    # 추적 여부나 diff와 관계없이 생성하거나 수정한 파일 전체를 검사한다.
-    texts = {p: p.read_text(encoding="utf-8-sig", errors="replace") for p in paths}
-    issues = [(level, f"{p.as_posix()}:{line} [{level}] {message}") for p, text in texts.items()
-              for line, level, message in check_sentence(text)]
-    if reminded and not unread:
-        issues = [item for item in issues if item[0] == "오류"]
-        if not issues:
-            return None
-
-    names = lambda items: ", ".join(p.as_posix() for p in items)
-    top = (git(cwd, "rev-parse", "--show-toplevel") or "").strip()
-    listed = (git(cwd, "ls-files", "-z", "--full-name", "--", *map(str, paths)) or "") if top else ""
-    tracked = {(Path(top) / name).resolve() for name in listed.split("\0") if name}
-
-    reason = REASON_HEAD + names(unread) if unread else ""
-    compare = [p for p in unread if p in tracked]
-    if compare:
-        reason += REASON_DIFF.format(paths=names(compare))
+# 마지막 수정 뒤 읽지 않은 문서, 문장 오류나 끊긴 링크가 있으면 True를 반환한다.
+# 이미 안내한 턴에서는 읽지 않은 문서와 문장 오류만 다시 확인한다.
+def needs_review(paths: list[Path], files: list[Path], unread: list[Path], reminded: bool = False) -> bool:
+    if unread:
+        return True
+    has_error = any(level == "오류" for p in paths
+                    for _, level, _ in check_sentence(p.read_text(encoding="utf-8-sig", errors="replace")))
+    if has_error or reminded:
+        return has_error
 
     # 수정한 문서의 링크와 해당 문서를 가리키는 링크를 검사한다.
     edited = set(paths)
-    links = [f"{p.as_posix()}:{n} {target}" for p in paths for n, target in broken_links(p)]
-    links += [f"{f.as_posix()}:{n} {target}" for f in files if f.resolve() not in edited
-              for n, target in broken_links(f, edited)]
-    if links:
-        reason += REASON_LINKS.format(items=", ".join(links[:MAX_ITEMS]))
-    if issues:
-        issues.sort(key=lambda item: item[0] != "오류")
-        reason += "\n" + REASON_SENTENCE + "\n" + "\n".join(msg for _, msg in issues[:MAX_ITEMS])
-        if len(issues) > MAX_ITEMS:
-            reason += f"\n외 {len(issues) - MAX_ITEMS}건"
-    return reason.strip() or None
+    return (any(map(broken_links, paths))
+            or any(broken_links(f, edited) for f in files if f.resolve() not in edited))
 
 
 # Stop 입력을 읽고 수정한 문서가 있으면 block을 출력한다. 검사 오류는 통과시킨다.
@@ -222,13 +147,11 @@ def main() -> int:
         paths, unread = edited_docs(cwd, session)
         if not paths:
             return 0
-        previous = previous_stop_reason(session)
-        reminded = any(label.strip() in previous for label in (REASON_HEAD, REASON_SENTENCE, REASON_LINKS.split(":")[0]))
-        reason = reason_for(paths, cwd, md_files(cwd), unread, reminded)
+        review = needs_review(paths, md_files(cwd), unread, REASON in previous_stop_reason(session))
     except Exception:
         return 0
-    if reason:
-        json.dump({"decision": "block", "reason": f"{reason}\n직전 응답을 반복하지 말고 누락된 내용만 보완하십시오."},
+    if review:
+        json.dump({"decision": "block", "reason": f"{REASON}\n직전 응답을 반복하지 말고 누락된 내용만 보완하십시오."},
                   sys.stdout, ensure_ascii=False)
     return 0
 

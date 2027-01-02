@@ -11,6 +11,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from document_validator import sub_config as config
 from document_validator.sub_config import ROOT, SKIP_DIRS
+from document_validator.sub_links import broken_links
 from document_validator.sub_paths import build_name_index
 from document_validator.sub_rules import check_file, instruction_target
 from document_validator.sub_sentence import HOME_PATH, PRIVATE, check_sentence
@@ -18,10 +19,10 @@ from document_validator.sub_sentence import HOME_PATH, PRIVATE, check_sentence
 HOOKS = Path(__file__).resolve().parents[2] / ".agents-shared" / "hooks" / "common"
 # 지침 위반 유형별 수정 방법
 FIXES = {
+    "검토": "생성 파일 또는 외부 경로인지 확인하십시오.",
     config.KIND_PATH: "실제 경로로 수정하십시오.",
     config.KIND_SECTION: "절 제목과 일치하도록 수정하십시오.",
     config.KIND_CROSS: "다른 지침의 절 참조를 제거하십시오.",
-    config.KIND_RULE_ID: "규칙 식별자를 제거하십시오.",
     config.KIND_NEGATIVE: "긍정형으로 수정하십시오.",
     config.KIND_AGENT: "에이전트 이름을 제거하십시오.",
     config.KIND_RECORD: "작업 기록 식별자를 제거하십시오.",
@@ -48,7 +49,7 @@ def hook_main() -> int:
             resolved = path.resolve()
             if resolved.is_relative_to(root):
                 rel = resolved.relative_to(root).as_posix()
-                if instruction_target(rel):
+                if resolved.suffix.lower() == ".md" or instruction_target(rel):
                     paths.append((path, rel))
         if not paths:
             return 0
@@ -60,7 +61,7 @@ def hook_main() -> int:
             if new is None:
                 continue
             before = {(kind, detail) for _, _, kind, detail in check_file(rel, names, {}, root=root)} if path.is_file() else set()
-            found += [v for v in check_file(rel, names, {}, new, root) if (v[2], v[3]) not in before]
+            found += [v for v in check_file(rel, names, {}, new, root) if v[2] != "검토" and (v[2], v[3]) not in before]
     except Exception:
         return 0
 
@@ -91,13 +92,10 @@ def raise_error(error: OSError):
     raise error
 
 
-# 검사 범위와 유형을 선택하고 위반 건수에 따라 종료 코드를 반환한다.
+# 검사 범위를 선택하고 위반 건수에 따라 종료 코드를 반환한다.
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="nestlab doc validate", allow_abbrev=False,
-                                     description="지침과 Markdown 문장을 검사합니다. 유형을 생략하면 두 검사를 실행합니다.")
-    parser.add_argument("-i", "--inst", dest="instruction", action="store_true", help="지침 검사")
-    parser.add_argument("--instruction", action="store_true", help=argparse.SUPPRESS)
-    parser.add_argument("-s", "--sentence", action="store_true", help="문장 검사")
+                                     description="Markdown 문서의 참조와 문장을 함께 검사합니다.")
     parser.add_argument("-t", "--target", type=Path, default=Path.cwd(), help="검사할 파일 또는 폴더(기본값: 현재 폴더)")
     args = parser.parse_args(argv)
     target = args.target.resolve()
@@ -114,20 +112,21 @@ def main(argv=None) -> int:
         for path in files(target):
             rel = path.relative_to(root).as_posix()
             markdown = path.suffix.lower() == ".md"
-            sentence = markdown and (args.sentence or not args.instruction)
-            instruction = (args.instruction or not args.sentence) and (
-                instruction_target(rel) or (path == target and (markdown and args.instruction or path.suffix == ".py")))
-            if not sentence and not instruction:
+            if not markdown and not (instruction_target(rel) or path == target and path.suffix == ".py"):
                 continue
             source = path.read_text(encoding="utf-8-sig")
             checked += 1
-            if instruction:
-                if markdown and names is None:
-                    names = build_name_index(root)
-                for _, line, kind, detail in check_file(rel, names or set(), headings, source, root):
-                    print(f"{rel}:{line}: [{kind}] {safe_detail(detail)} {FIXES[kind]}")
+            if markdown and names is None:
+                names = build_name_index(root)
+            for _, line, kind, detail in check_file(rel, names or set(), headings, source, root):
+                print(f"{rel}:{line}: [{kind}] {safe_detail(detail)} {FIXES[kind]}")
+                errors += kind != "검토"
+            if markdown:
+                for line, link in broken_links(path):
+                    file = link.partition("#")[0]
+                    kind = config.KIND_PATH if file and not (path.parent / file).exists() else config.KIND_SECTION
+                    print(f"{rel}:{line}: [{kind}] {safe_detail(link)} {FIXES[kind]}")
                     errors += 1
-            if sentence:
                 for line, level, message in check_sentence(source):
                     print(f"{rel}:{line}: [{level}] {message}")
                     errors += level == "오류"
@@ -135,7 +134,7 @@ def main(argv=None) -> int:
         print(f"파일 읽기 실패: {error}", file=sys.stderr)
         return 2
     if target.is_file() and not checked:
-        parser.error("선택한 검사 유형에 맞는 파일을 지정하십시오.")
+        parser.error("Markdown 또는 Python 파일을 지정하십시오.")
     print(f"검사 파일: {checked}, 위반 합계: {errors}")
     return int(bool(errors))
 

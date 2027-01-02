@@ -16,17 +16,14 @@ from .sub_config import (
     KIND_NEGATIVE,
     KIND_PATH,
     KIND_RECORD,
-    KIND_RULE_ID,
     KIND_SECTION,
     NEGATIVE,
     RECORD_ID,
-    RULE_ID,
-    RULE_ID_SCOPE,
     SECTION_REF,
     ROOT,
     SOURCE_DIRS,
 )
-from .sub_paths import as_repo_path, path_exists
+from .sub_paths import as_repo_path, path_exists, runtime_reference
 from .sub_sections import read_headings, section_targets
 
 
@@ -84,7 +81,6 @@ def check_file(
         return violations
 
     in_fence = False
-    check_rule_id = rel.startswith(RULE_ID_SCOPE)
     check_agent = path.name == "SKILL.md"
     example_indent = -1  # 문제 표현을 인용한 목록의 들여쓰기이며, 없으면 -1이다.
     # 줄마다 코드 블록 밖에서 경로와 절 참조를 검사한다.
@@ -96,7 +92,8 @@ def check_file(
             for match in INLINE_CODE.finditer(line):
                 candidate = as_repo_path(match.group(1), names)
                 if candidate and not path_exists(candidate, path.parent, names, root):
-                    violations.append((rel, lineno, KIND_PATH, match.group(1)))
+                    kind = "검토" if runtime_reference(candidate, line, names) else KIND_PATH
+                    violations.append((rel, lineno, kind, match.group(1)))
 
             # 절 참조가 가리키는 제목이 있는지 확인한다.
             for match in SECTION_REF.finditer(line):
@@ -112,11 +109,6 @@ def check_file(
                         continue
                     shown = ", ".join(t.relative_to(root).as_posix() for t in targets)
                     violations.append((rel, lineno, KIND_SECTION, f"{title} -> {shown}"))
-
-        # Rule ID와 부정형 표현은 코드 블록 안에서도 검사한다.
-        if check_rule_id:
-            for match in RULE_ID.finditer(line):
-                violations.append((rel, lineno, KIND_RULE_ID, match.group(0)))
 
         # 스킬 본문의 에이전트명은 코드 블록 안에서도 위반으로 판정한다.
         if check_agent:
@@ -148,5 +140,5 @@ def instruction_target(rel: str) -> bool:
         return rel.startswith(SOURCE_DIRS)
     return path.suffix.lower() == ".md" and (
         path.name in {"AGENTS.md", "AGENTS.global.md", "SKILL.md", "SOUL.md", "CLAUDE.md"}
-        or "agents" in path.parts or rel.startswith(("rules/", RULE_ID_SCOPE))
+        or "agents" in path.parts or rel.startswith(("rules/", "discord/prompts/"))
     )

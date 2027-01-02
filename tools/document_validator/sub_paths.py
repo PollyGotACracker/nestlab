@@ -81,6 +81,19 @@ def as_repo_path(token: str, names: set[str]) -> str | None:
     return None
 
 
+# 생성 파일, 외부 저장소와 실행 환경의 경로는 로컬 파일만으로 존재 여부를 판정하지 않는다.
+def runtime_reference(candidate: str, line: str, names: set[str]) -> bool:
+    path = Path(candidate)
+    if "/" not in candidate and f"log-{candidate}" in names:
+        return True
+    if re.fullmatch(r"(?:claude|codex)/[\w.-]+", candidate) and not has_repo_ext(path.name):
+        return True
+    if path.name in {"config.json", "config.yaml", "settings.json", "nestlab-terminal.json",
+                      "reminders.json", "MEMORY.md"}:
+        return True
+    return candidate.endswith("/") and (path.name.startswith(".") or "브랜치" in line or "외부 저장소" in line)
+
+
 # 패턴 하나가 저장소 루트나 문서 폴더 기준으로 있는지 확인한다.
 def single_path_exists(pattern: str, base_dir: Path, names: set[str], root: Path) -> bool:
     pattern = pattern.rstrip("/") or pattern
