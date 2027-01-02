@@ -11,6 +11,7 @@ from pathlib import Path
 HOOKS = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(HOOKS / "common"), str(HOOKS)]
 
+from sub_path import in_temp
 from sub_paths import LOG_DIR, TOOLS_DIR
 from sub_runner import setup_runner
 from sub_session import transcript_of, agent_transcript, previous_stop_reason, read_session, turn
@@ -99,8 +100,9 @@ def md_files(root: Path) -> list[Path]:
     return files
 
 
-# 이번 턴에 수정한 문서와 마지막 수정 뒤 전체 읽기가 남은 문서를 반환한다.
+# 이번 턴에 수정한 문서와 마지막 수정 뒤 전체 읽기가 남은 문서를 반환한다. 작업 폴더 밖의 임시 문서는 제외한다.
 def edited_docs(cwd: Path, session: list[dict]) -> tuple[list[Path], list[Path]]:
+    root = cwd.resolve()
     current = turn(session)[2]
     outcomes = {i: ok for e in current for i, ok in e.get("outcomes", {}).items()}
     found, unread = set(), set()
@@ -113,7 +115,7 @@ def edited_docs(cwd: Path, session: list[dict]) -> tuple[list[Path], list[Path]]
             args = args if isinstance(args, dict) else {}
             for target in call_paths(name, args):
                 p = (cwd / target).resolve()
-                if included(p) and p.is_file():
+                if included(p) and p.is_file() and (p.is_relative_to(root) or not in_temp(str(p))):
                     found.add(p)
                     unread.add(p)
             for p in fully_read(name, args, cwd):

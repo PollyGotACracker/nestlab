@@ -97,6 +97,16 @@ class CheckDocRead(DocReadBase):
         rows += [call("Read", {"file_path": "a.md"}, 17, "read"), result(18, "read")]
         self.assertEqual(self.check(rows), (["a.md"], False))
 
+    # 작업 폴더 밖의 임시 문서는 건너뛰고, 임시 폴더에 있는 작업 폴더의 문서는 검사한다.
+    def test_skip_temp_documents(self):
+        with tempfile.TemporaryDirectory() as other:
+            draft = Path(other).resolve() / "draft.md"
+            draft.write_text("작업하겠습니다.", encoding="utf-8")
+            rows = [user("초안"), call("Write", {"file_path": str(draft)}), result()]
+            self.assertEqual(self.check(rows), ([], False))
+            rows += [call("Edit", {"file_path": "a.md"}, 3, "edit"), result(4, "edit")]
+            self.assertEqual(self.check(rows), (["a.md"], True))
+
     # 새 파일 작성과 추가 패치 모두 전체 읽기 뒤에도 문장 오류가 있으면 경로와 항목 없이 규칙 대조를 안내한다.
     def test_created_document_stop(self):
         self.touch("new.md", "# 제목\n\n작업하겠습니다.", 1)
