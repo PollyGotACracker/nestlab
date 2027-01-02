@@ -25,9 +25,9 @@ openclaw agents add <역할> --workspace "$(cygpath -m ~/.openclaw/workspace-<�
 # workspace 폴더 생성
 mkdir -p ~/.openclaw/workspace-<역할>
 # AGENTS.md 생성
-cat AGENTS.global.md ".claude/agents/<역할>/AGENTS.md" > ~/.openclaw/workspace-<역할>/AGENTS.md
+cat AGENTS.global.md ".agents-shared/agents/<역할>/AGENTS.md" > ~/.openclaw/workspace-<역할>/AGENTS.md
 # SOUL.md 복사
-cp ".claude/agents/<역할>/SOUL.md" ~/.openclaw/workspace-<역할>/SOUL.md
+cp ".agents-shared/agents/<역할>/SOUL.md" ~/.openclaw/workspace-<역할>/SOUL.md
 ```
 
 ```bash
@@ -35,7 +35,7 @@ cp ".claude/agents/<역할>/SOUL.md" ~/.openclaw/workspace-<역할>/SOUL.md
 openclaw agents list --bindings
 ```
 
-- `<역할>`은 `.claude/agents/` 아래 폴더 이름이다.
+- `<역할>`은 `.agents-shared/agents/` 아래 폴더 이름이다.
 - `AGENTS.global.md`, 에이전트 `AGENTS.md`, `SOUL.md`를 수정하면 두 번째 코드 블록을 다시 실행한다.
   cf. [OpenClaw multi-agent](https://docs.openclaw.ai/concepts/multi-agent), [OpenClaw agent workspace](https://docs.openclaw.ai/concepts/agent-workspace)
 

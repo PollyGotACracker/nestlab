@@ -1,6 +1,6 @@
 ---
 title: Nestlab 설정 공통 설치
-description: "사용자 환경에 nestlab 훅을 설치하고 에이전트와 스킬을 연결한다."
+description: "사용자 환경에 nestlab 훅, 에이전트와 스킬을 설치한다."
 type: document
 created: 2026-10-10
 modified: 2027-01-01
@@ -16,7 +16,7 @@ Python 3.11 이상과 Git을 설치하고 사용할 AI 도구를 한 번 실행�
 
 ## 저장소 복제
 
-에이전트와 스킬은 저장소의 원본을 참조하므로 계속 사용할 위치에서 실행한다.
+설치 관리자가 저장소에서 원본을 읽으므로 계속 사용할 위치에서 실행한다.
 
 ```bash
 # 저장소 복제
@@ -88,29 +88,29 @@ nestlab terminal check
 
 `설치 완료`가 표시된 편집기에서 새 통합 터미널을 연다.
 
-## 에이전트 연결
+## 에이전트 설치
 
-Claude Code와 Codex가 역할별 지침을 읽도록 에이전트 폴더 전체를 링크한다. `충돌`이 표시되면 해당 위치의 기존 파일이나 폴더를 확인한다.
+Claude Code와 Codex가 역할별 지침을 읽도록 에이전트 폴더를 실행기별로 복사한다. `충돌`이 표시되면 해당 위치의 기존 파일이나 폴더를 확인한다.
 
 ```bash
-# 에이전트 폴더 연결
-nestlab agent link
-# 도구별 연결 상태 확인
+# 에이전트 폴더 설치
+nestlab agent install
+# 도구별 설치 상태 확인
 nestlab agent check
 ```
 
-## 스킬 연결
+## 스킬 설치
 
-각 도구에서 공용 작업 절차를 사용할 수 있도록 스킬별로 원본 폴더를 링크한다.
+각 도구에서 공용 작업 절차를 사용할 수 있도록 스킬별로 원본 폴더를 복사한다.
 
 ```bash
-# 전체 스킬 연결
-nestlab skill link --all --global
-# 도구별 연결 수와 충돌 여부 확인
+# 전체 스킬 설치
+nestlab skill install --all --global
+# 도구별 설치 수와 충돌 여부 확인
 nestlab skill check --global
 ```
 
-## 도구별 연결
+## 도구별 설치
 
 새 터미널에서 `nestlab --help`를 실행한다. 커맨드를 찾지 못하면 사용자 홈의 `.local/bin`을 `PATH`에 추가한다. 사용할 도구의 안내에 따라 설정을 마친다.
 
@@ -120,15 +120,15 @@ nestlab skill check --global
 - [OpenClaw](openclaw.md)
 - [Hermes](hermes.md)
 
-## 연결 해제
+## 설치본 제거
 
-연결을 해제해도 원본 파일은 유지된다.
+에이전트와 스킬의 원본은 유지한다. 설치 후 수정한 사본은 충돌로 표시하고 보존한다.
 
 ```bash
-# 에이전트 폴더 연결 해제
-nestlab agent unlink
-# 전체 스킬 연결 해제
-nestlab skill unlink --all --global
+# 에이전트 폴더 제거
+nestlab agent uninstall
+# 전체 스킬 제거
+nestlab skill uninstall --all --global
 ```
 
 ## 전역 설정 제거

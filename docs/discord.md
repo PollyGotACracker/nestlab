@@ -351,7 +351,7 @@ Bot이 접근할 수 있는 포럼의 ID를 `archive_forum_id`와 `request_chann
   - 캐릭터별 기억과 사용자가 해당 캐릭터에게 지정한 설정
 - 포럼에서 수정한 메시지는 기억에도 반영한다. 봇을 시작할 때 보관된 게시글까지 동기화한다.
 - 지식 저장소를 연결했다면 캐릭터에게 기억을 보여 달라고 요청할 때 아직 반영하지 않은 변경이 있는 경우 업로드 승인을 요청한다. 채널마다 한 건만 대기하며, 같은 요청자의 저장소 작업이 승인 대기 중이면 새로 요청하지 않는다.
-  - 기억을 요청한 사용자가 정확히 `승인`이라고 보내면 `.claude/agents/<role>/MEMORY.md`를 새 브랜치에 커밋하고 PR을 생성한다. `master` 병합은 사용자가 수행한다.
+  - 기억을 요청한 사용자가 정확히 `승인`이라고 보내면 `.agents-shared/agents/<role>/MEMORY.md`를 새 브랜치에 커밋하고 PR을 생성한다. `master` 병합은 사용자가 수행한다.
   - `취소`라고 보내면 대기를 삭제한다. 다른 메시지와 다른 사용자의 `승인`은 무시한다.
   - 이미 업로드한 기억의 원본 메시지를 삭제하면 다음 `승인` 때 `MEMORY.md`에 삭제를 반영한다.
   - 같은 포럼 게시글에 동일한 요청자의 저장소 작업과 기억 업로드가 모두 대기 중이면 `승인`은 두 작업 모두 실행하지 않고 `취소`는 두 작업을 모두 취소한다.
@@ -483,7 +483,7 @@ git status --short discord/config.json
 
 위 표에서 `chat.turn_delay_seconds`는 0 이상, `reminders.timezone_offset_hours`는 -12에서 14 사이, 나머지 숫자는 1 이상이어야 한다. 문자열 값은 비워 둘 수 없다.
 
-[캐릭터별 역할](discord-spec.md#에이전트)에 맞게 `role`을 지정한다. `name`은 `.claude/agents/<role>/AGENTS.md` 상단의 `name`과 일치해야 한다. `korean_name`은 채팅에서 사용하는 표시 이름이다.
+[캐릭터별 역할](discord-spec.md#에이전트)에 맞게 `role`을 지정한다. `name`은 `.agents-shared/agents/<role>/AGENTS.md` 상단의 `name`과 일치해야 한다. `korean_name`은 채팅에서 사용하는 표시 이름이다.
 
 `agents[].tools`에는 기본 도구를 지정한다. 역할 전용 도구는 자동으로 추가된다.
 

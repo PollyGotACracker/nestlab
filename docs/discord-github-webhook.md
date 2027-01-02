@@ -14,8 +14,8 @@ GitHub push 발생 시 Discord 채널로 알림을 보내는 Hugo(휴고) webhoo
 
 - 작업 위치: Discord
 
-1. 알림을 수신할 채널에서 `채널 설정 → 연동 → 웹후크 → 새 웹후크`를 생성한다.
-2. `웹후크 URL 복사`를 누른다. 끝에 `/github`를 추가하지 않는다.
+1. 알림을 수신할 채널에서 `채널 설정 → 연동 → 웹훅 → 새 웹훅`를 생성한다.
+2. `웹훅 URL 복사`를 누른다. 끝에 `/github`를 추가하지 않는다.
 
 ```text
 https://discord.com/api/webhooks/...

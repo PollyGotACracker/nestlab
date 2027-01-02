@@ -21,7 +21,7 @@ Obsidian 기반 지식저장소: [Nodebase](https://github.com/PollyGotACracker/
 | reviewer   | ricky(리키)  | 프로젝트 작업: 자료 및 주장 반증, 구현 및 문서 검증           |
 | documenter | pepper(페퍼) | 프로젝트 작업: 기록, 지침 및 문서 작성, Archive 작업          |
 
-각 에이전트의 역할과 persona는 .claude/agents/ 폴더를 참고한다.
+각 에이전트의 역할과 persona는 .agents-shared/agents/ 폴더를 참고한다.
 
 ### Agent 기본값 및 호출
 
@@ -84,8 +84,8 @@ Discord 채널의 웹훅 봇 목록
 
 - [저장소 전용 훅과 공용 훅](#저장소-전용-훅과-공용-훅)
 - [전역 설정 설치](docs/setup.md#전역-설정-설치)
-- [에이전트 연결](docs/setup.md#에이전트-연결)
-- [스킬 연결](docs/setup.md#스킬-연결)
+- [에이전트 설치](docs/setup.md#에이전트-설치)
+- [스킬 설치](docs/setup.md#스킬-설치)
 - [작업 요청과 기록](docs/workflow.md)
 - [터미널 설정](docs/terminal.md)
 - [작업 상태표시줄 보기](docs/statusline.md)
@@ -97,7 +97,7 @@ Discord 채널의 웹훅 봇 목록
 - `.agents-shared/hooks/`: 여러 저장소에서 사용할 공용 훅이다. [전역 설정 설치](docs/setup.md#전역-설정-설치) 시 복사본을 설치한다.
   공용 훅을 변경한 뒤에는 사용자가 터미널에서 직접 설치해야 전역에 반영된다.
 
-기존 `shared/` 경로로 연결한 스킬은 [스킬 연결](docs/setup.md#스킬-연결) 절차로 새 원본에 다시 연결한다.
+이전 공용 폴더에 연결한 스킬은 [스킬 설치](docs/setup.md#스킬-설치) 절차로 새 원본에서 다시 설치한다.
 
 ## 환경별 연결
 
@@ -125,15 +125,12 @@ Discord 채널의 웹훅 봇 목록
 
 ```text
 ./
-├── .agent-logs/                   # 작업 관련 로그
-│   ├── incident/                  # 사건 로그
-│   ├── task/index.md              # 작업 색인
-│   └── task/<작업-id>/             # 작업 문서(경과, 조사, 반증, 명세)
-├── .agents-shared/                # 여러 저장소에서 사용하는 공용 파일
+├── .agent-logs/                   # 에이전트 로그
+├── .agents-shared/                # 외부 경로에서 사용하는 공용 파일
 │   ├── hooks/                     # 전역 설치 대상 훅과 테스트
 │   ├── settings/                  # Claude Code와 Codex 설정 원본
 │   ├── skills/<skill>/SKILL.md    # 공용 스킬 원본
-│   ├── templates/workflow/        # 작업 문서와 질문, 보고, 승인 요청 템플릿 원본
+│   ├── templates/workflow/        # 작업 로그와 질문, 보고, 승인 요청 템플릿 원본
 │   ├── terminal/                  # 터미널 설정과 실행 스크립트
 │   └── tools/                     # 공용 실행 도구
 ├── .claude/                       # Claude Code 설정
